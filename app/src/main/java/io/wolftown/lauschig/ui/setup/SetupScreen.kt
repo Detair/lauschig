@@ -320,7 +320,8 @@ private fun AddressField(
         OutlinedTextField(
             value, onValue, fieldModifier.testTag(tag), enabled = enabled, singleLine = true,
             label = { Text(stringResource(label)) },
-            placeholder = { Text(stringResource(placeholder)) },
+            // Not the placeholder slot: with a label that one stays hidden until the field has the focus.
+            visualTransformation = ExampleWhenEmpty(stringResource(placeholder), MaterialTheme.colorScheme.onSurfaceVariant),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
         )
     }
