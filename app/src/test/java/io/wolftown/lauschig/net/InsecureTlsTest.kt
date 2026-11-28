@@ -10,9 +10,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.internal.tls.OkHostnameVerifier
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.tls.HandshakeCertificates
@@ -30,6 +30,8 @@ import java.net.ConnectException
 import java.util.concurrent.CopyOnWriteArraySet
 import javax.net.ssl.SSLHandshakeException
 import javax.net.ssl.SSLPeerUnverifiedException
+import javax.net.ssl.X509ExtendedTrustManager
+import java.security.cert.X509Certificate
 
 private const val LOOPBACK = "127.0.0.1"
 
@@ -62,6 +64,13 @@ class InsecureTlsTest {
     private fun MockWebServer.key() = at("/").tlsKey()
 
     private fun client(allowed: () -> Set<String>) = OkHttpClient.Builder().acceptingInsecureTls(allowed).build()
+
+    /** Without OkHttp's own retry: each test sees the first failure of a request, not that of a second try. */
+    private fun noRetryClient(allowed: () -> Set<String>) =
+        OkHttpClient.Builder().acceptingInsecureTls(allowed).retryOnConnectionFailure(false).build()
+
+    /** OkHttp's default hostname check, as a client without the exception has it. */
+    private val defaultVerifier = OkHttpClient().hostnameVerifier
 
     private fun OkHttpClient.get(server: MockWebServer, path: String = "/"): String =
         newCall(Request.Builder().url(server.at(path)).build()).execute().use { it.body.string() }
@@ -123,8 +132,91 @@ class InsecureTlsTest {
         // A session whose certificate names another host: without the exception the verifier refuses it like OkHttp's own.
         val server = selfSigned("wrong.example").apply { answers("ok") }
         val session = sessionOf(server)
-        assertFalse(OkHostnameVerifier.verify(LOOPBACK, session))
-        assertFalse(InsecureTlsTrust { emptySet() }.hostnameVerifier.verify(LOOPBACK, session))
+        assertFalse(defaultVerifier.verify(LOOPBACK, session))
+        assertFalse(InsecureTlsTrust({ emptySet() }).hostnameVerifier.verify(LOOPBACK, session))
+    }
+
+    @Test fun theNameCheck_withTheKeyOfAnotherHost_refuses() {
+        val server = selfSigned("wrong.example").apply { answers("ok") }
+        val session = sessionOf(server)
+        assertFalse(InsecureTlsTrust({ setOf("other.example:${server.at("/").port}") }).hostnameVerifier.verify(LOOPBACK, session))
+    }
+
+    @Test fun theNameCheck_withTheSameHostButAnotherPort_refuses() {
+        val server = selfSigned("wrong.example").apply { answers("ok") }
+        val session = sessionOf(server)
+        assertFalse(InsecureTlsTrust({ setOf("$LOOPBACK:${server.at("/").port + 1}") }).hostnameVerifier.verify(LOOPBACK, session))
+    }
+
+    @Test fun theNameCheck_refusesASessionItAcceptedBefore_onceTheKeyIsGone() {
+        val server = selfSigned("wrong.example").apply { answers("ok") }
+        val session = sessionOf(server)
+        val allowed = CopyOnWriteArraySet(setOf(server.key()))
+        val verifier = InsecureTlsTrust({ allowed.toSet() }).hostnameVerifier
+        assertTrue(verifier.verify(LOOPBACK, session))
+        allowed.clear()
+        assertFalse(verifier.verify(LOOPBACK, session))
+    }
+
+    @Test fun aSetThatCannotBeRead_isStrict() {
+        val server = selfSigned("wrong.example").apply { answers("ok") }
+        val session = sessionOf(server)
+        assertFalse(InsecureTlsTrust({ throw IllegalStateException("store unreadable") }).hostnameVerifier.verify(LOOPBACK, session))
+        val other = selfSigned().apply { answers("ok") }
+        assertFails<SSLHandshakeException> { noRetryClient { throw IllegalStateException("store unreadable") }.get(other) }
+        assertEquals(0, other.requestCount)
+    }
+
+    @Test fun aCertificateThatBecomesValid_isNotRefusedAfterTheExceptionGoes() {
+        // A server certificate signed by a root the platform does not know yet (later: a user CA installed, the clock put right).
+        val root = HeldCertificate.Builder().certificateAuthority(0).build()
+        val leaf = HeldCertificate.Builder().addSubjectAlternativeName(LOOPBACK).signedBy(root).build()
+        val server = MockWebServer().apply {
+            useHttps(HandshakeCertificates.Builder().heldCertificate(leaf, root.certificate).build().sslSocketFactory(), tunnelProxy = false)
+            start()
+            servers += this
+            answers("1", "2", "3", "4", "5")
+        }
+        val jvm = platformTrustManager() as X509ExtendedTrustManager
+        val withRoot = HandshakeCertificates.Builder().addTrustedCertificate(root.certificate).build().trustManager as X509ExtendedTrustManager
+        var rootInstalled = false
+        val platform = object : X509ExtendedTrustManager() {
+            val now get() = if (rootInstalled) withRoot else jvm
+            override fun checkServerTrusted(c: Array<out X509Certificate>, a: String, s: java.net.Socket?) = now.checkServerTrusted(c, a, s)
+            override fun checkServerTrusted(c: Array<out X509Certificate>, a: String, e: javax.net.ssl.SSLEngine?) = now.checkServerTrusted(c, a, e)
+            override fun checkServerTrusted(c: Array<out X509Certificate>, a: String) = now.checkServerTrusted(c, a)
+            override fun checkClientTrusted(c: Array<out X509Certificate>, a: String, s: java.net.Socket?) = now.checkClientTrusted(c, a, s)
+            override fun checkClientTrusted(c: Array<out X509Certificate>, a: String, e: javax.net.ssl.SSLEngine?) = now.checkClientTrusted(c, a, e)
+            override fun checkClientTrusted(c: Array<out X509Certificate>, a: String) = now.checkClientTrusted(c, a)
+            override fun getAcceptedIssuers(): Array<X509Certificate> = now.acceptedIssuers
+        }
+        val allowed = CopyOnWriteArraySet(setOf(server.key()))
+        val trust = InsecureTlsTrust({ allowed.toSet() }, platform)
+        val c = OkHttpClient.Builder()
+            .sslSocketFactory(trust.socketFactory, trust.trustManager)
+            .hostnameVerifier(trust.hostnameVerifier)
+            .addNetworkInterceptor(trust.withdrawnGuard)
+            .retryOnConnectionFailure(false)
+            .build()
+        assertEquals("1", c.get(server))
+        assertEquals(1, trust.waivedEntries.size)
+        // The exception goes: refused.
+        allowed.clear()
+        c.connectionPool.evictAll()
+        assertTrue(assertFails<IOException> { c.get(server) }.isCertificateFailure())
+        // The root becomes trusted: a full handshake passes the platform, and the certificate is no longer held against the server.
+        rootInstalled = true
+        c.connectionPool.evictAll()
+        // A resumed session (no trust check) may still be refused once; it is invalidated then, and the next is a full handshake.
+        val answer = runCatching { c.get(server) }.getOrElse { first ->
+            assertTrue("only a resumed session may be refused, got $first", first is SSLPeerUnverifiedException)
+            c.connectionPool.evictAll()
+            c.get(server)
+        }
+        assertEquals("2", answer)
+        assertEquals(emptySet<String>(), trust.waivedEntries)
+        c.connectionPool.evictAll()
+        assertEquals("3", c.get(server))
     }
 
     @Test fun t5_aRedirectFromAServerWithTheExceptionToOneWithout_fails() {
@@ -149,17 +241,16 @@ class InsecureTlsTest {
     @Test fun t6b_aPooledConnection_isNotUsedOnceTheExceptionIsGone() {
         val server = selfSigned().apply { answers("1", "2", "3", "4") }
         val allowed = CopyOnWriteArraySet(setOf(server.key()))
-        val c = client { allowed.toSet() }
+        val c = noRetryClient { allowed.toSet() }
         assertEquals("1", c.get(server))
         assertEquals("2", c.get(server))
         assertEquals("the second request reused the connection", 1, c.connectionPool.connectionCount())
         // Switched off (or another account signed in): the open connection must not carry on.
         allowed.clear()
-        val e = assertFails<IOException> { c.get(server) }
-        assertTrue("withdrawn or refused, got $e", e is InsecureTlsWithdrawnException || e.isCertificateFailure())
+        assertFails<InsecureTlsWithdrawnException> { c.get(server) }
         // And a new connection (also one that would resume the TLS session) is checked again, and refused.
         val again = assertFails<IOException> { c.get(server) }
-        assertTrue("refused, got $again", again.isCertificateFailure() || again is InsecureTlsWithdrawnException)
+        assertTrue("refused at the certificate, got $again", again.isCertificateFailure())
         assertEquals(2, server.requestCount)
         // Back on: works again.
         allowed += server.key()
@@ -173,12 +264,13 @@ class InsecureTlsTest {
             "aaaaaaaaaaaaaaaa", "u1", "fabian", false, ServerAddresses(null, server.at("/")), emptySet(), setOf(server.key()),
         )
         store.acc.value = withException
-        val api = ApiProvider(flowOf(), OkHttpClient(), store, CoroutineScope(Dispatchers.Unconfined))
+        val noRetry = OkHttpClient.Builder().retryOnConnectionFailure(false).build()
+        val api = ApiProvider(flowOf(), noRetry, store, CoroutineScope(Dispatchers.Unconfined))
         assertEquals("1", api.unauthenticatedClient().get(server))
         // Another account on the same server, without the exception.
         store.acc.value = withException.copy(serverId = "bbbbbbbbbbbbbbbb", userId = "u2", allowInsecureTls = emptySet())
-        assertFails<IOException> { api.unauthenticatedClient().get(server) }
-        assertFails<IOException> { api.unauthenticatedClient().get(server) }
+        assertFails<InsecureTlsWithdrawnException> { api.unauthenticatedClient().get(server) }
+        assertTrue(assertFails<IOException> { api.unauthenticatedClient().get(server) }.isCertificateFailure())
         assertEquals(1, server.requestCount)
         // The client for a saved profile follows that profile, not the signed-in account.
         assertEquals("2", api.unauthenticatedClient(withException).get(server))
@@ -205,8 +297,24 @@ class InsecureTlsTest {
     @Test fun theAudibleClient_hasNoTrustManagerOfItsOwn() {
         val audible = AudibleClient.okHttp()
         assertFalse(audible.x509TrustManager?.javaClass?.name.orEmpty().contains("InsecureTls"))
-        assertSame(OkHostnameVerifier, audible.hostnameVerifier)
+        assertSame(defaultVerifier, audible.hostnameVerifier)
         assertTrue(audible.networkInterceptors.isEmpty())
+    }
+
+    @Test fun aKeyThatIsNotOneOfTheAccountsAddresses_countsForNothing_inApiProvider() {
+        val server = selfSigned().apply { answers("1") }
+        val store = FakeAccountStore()
+        // Stored exception for this server, but the account's address is another one.
+        store.acc.value = Account(
+            "aaaaaaaaaaaaaaaa", "u1", "fabian", false, ServerAddresses(null, "https://abs.example.org/".toHttpUrl()), emptySet(), setOf(server.key()),
+        )
+        val api = ApiProvider(flowOf(), OkHttpClient.Builder().retryOnConnectionFailure(false).build(), store, CoroutineScope(Dispatchers.Unconfined))
+        assertFails<SSLHandshakeException> { api.unauthenticatedClient().get(server) }
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test fun theWithdrawnMessage_namesNoServer() {
+        assertFalse(InsecureTlsWithdrawnException().message.orEmpty().contains("127.0.0.1"))
     }
 
     @Test fun certificateFailures_areToldApartFromOtherFailures() {

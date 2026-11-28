@@ -7,6 +7,7 @@ import io.wolftown.lauschig.absapi.library.LibraryApi
 import io.wolftown.lauschig.absapi.me.MeApi
 import io.wolftown.lauschig.account.Account
 import io.wolftown.lauschig.account.AccountStore
+import io.wolftown.lauschig.account.effectiveInsecureTls
 import io.wolftown.lauschig.connection.ConnectionState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -124,7 +125,7 @@ class ApiProvider(
      */
     fun unauthenticatedClient(account: Account): OkHttpClient =
         baseClient.newBuilder()
-            .acceptingInsecureTls { account.allowInsecureTls }
+            .acceptingInsecureTls { account.effectiveInsecureTls }
             .addNetworkInterceptor(CleartextGuardInterceptor { account.allowCleartext })
             .build()
 
@@ -149,11 +150,11 @@ class ApiProvider(
 
 /**
  * The certificate exception of the account signed in right now, read at each call (OkHttp's threads, local store only, like
- * [CleartextGuardInterceptor]). Unreadable: none.
+ * [CleartextGuardInterceptor]), and only for its own current https addresses ([effectiveInsecureTls]). Unreadable: none.
  */
 internal fun signedInInsecureTls(store: AccountStore): () -> Set<String> = {
     try {
-        runBlocking { store.account.first()?.allowInsecureTls }.orEmpty()
+        runBlocking { store.account.first()?.effectiveInsecureTls }.orEmpty()
     } catch (_: Exception) {
         emptySet()
     }

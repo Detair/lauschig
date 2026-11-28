@@ -58,3 +58,14 @@ fun HttpUrl.cleartextKey(): String = "$scheme://$host:$port"
  * handshake names its server. The port is always written, also the default 443.
  */
 fun HttpUrl.tlsKey(): String = "$host:$port"
+
+/**
+ * [Account.allowInsecureTls] limited to the account's current https addresses: a key that is not one of its own servers
+ * counts for nothing, whatever is stored. What every client uses.
+ */
+val Account.effectiveInsecureTls: Set<String>
+    get() {
+        if (allowInsecureTls.isEmpty()) return emptySet()
+        val own = listOfNotNull(addresses.local, addresses.public).filter { it.isHttps }.map { it.tlsKey() }.toSet()
+        return allowInsecureTls intersect own
+    }

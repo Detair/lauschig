@@ -4,7 +4,6 @@ import io.wolftown.lauschig.account.tlsKey
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Response
-import okhttp3.internal.tls.OkHostnameVerifier
 import java.io.IOException
 import java.net.Socket
 import java.security.KeyStore
@@ -27,9 +26,9 @@ import javax.net.ssl.X509TrustManager
 /**
  * Thrown instead of using a pooled connection whose certificate was only accepted through the exception, once that exception
  * no longer covers the server (switched off, or another account signed in). The connection is closed; the next request
- * makes a new one, which is checked again.
+ * makes a new one, which is checked again. The message names no server: it may end up in the diagnostic log.
  */
-class InsecureTlsWithdrawnException(host: String) : IOException("The certificate exception for $host no longer applies")
+class InsecureTlsWithdrawnException : IOException("The certificate exception no longer applies to this connection")
 
 /**
  * The certificate exception ("Zertifikatsfehler akzeptieren"): for exactly the servers `host:port` ([tlsKey]) that [allowed]
@@ -42,7 +41,10 @@ class InsecureTlsWithdrawnException(host: String) : IOException("The certificate
  * - A connection accepted only through the exception is remembered (server and certificate); should the exception no longer
  *   cover that server, the connection is closed before its next request ([InsecureTlsWithdrawnException]), and a resumed TLS
  *   session with that certificate is refused, so neither the connection pool nor session resumption keeps it alive.
- * - With [allowed] empty the client accepts exactly what the platform accepts.
+ * - With [allowed] empty the client accepts the same certificates as a client without this function. It is not identical in
+ *   every respect: OkHttp builds its certificate chain cleaner from the given trust manager, which on Android falls back to the
+ *   basic cleaner (matters only for certificate pinning, which the app does not use), and the own socket factory makes the
+ *   connections a pool entry of their own, so they are never shared or coalesced (HTTP/2) with connections of other clients.
  *
  * Call it once per builder. It sets the socket factory and the hostname verifier and adds one network interceptor.
  */
@@ -73,11 +75,16 @@ internal fun platformTrustManager(): X509TrustManager {
 }
 
 /** The parts of one [acceptingInsecureTls]; internal for the tests. */
-internal class InsecureTlsTrust(private val allowed: () -> Set<String>) {
-    private val platform: X509TrustManager = platformTrustManager()
-
+internal class InsecureTlsTrust(
+    private val allowed: () -> Set<String>,
+    /** The platform's trust manager; a seam for tests only. */
+    private val platform: X509TrustManager = platformTrustManager(),
+) {
     /** `host:port` + SHA-256 of the leaf certificate, for every server accepted only through the exception. */
     private val waived: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /** For the tests: what is remembered right now. */
+    internal val waivedEntries: Set<String> get() = waived.toSet()
 
     /** The current set; a failure to read it counts as an empty set (strict). */
     private fun allowedNow(): Set<String> = try {
@@ -99,7 +106,7 @@ internal class InsecureTlsTrust(private val allowed: () -> Set<String>) {
                 session.invalidate()
                 false
             }
-            OkHostnameVerifier.verify(hostname, session) -> true
+            defaultHostnameVerifier.verify(hostname, session) -> true
             key != null && leaf != null && key in allowedNow() -> {
                 waived += waivedEntry(key, leaf)
                 true
@@ -122,7 +129,7 @@ internal class InsecureTlsTrust(private val allowed: () -> Set<String>) {
                     connection.socket().close()
                 } catch (_: IOException) {
                 }
-                throw InsecureTlsWithdrawnException(url.host)
+                throw InsecureTlsWithdrawnException()
             }
         }
         chain.proceed(chain.request())
@@ -131,10 +138,15 @@ internal class InsecureTlsTrust(private val allowed: () -> Set<String>) {
     private fun waivedEntry(key: String, leaf: Certificate): String =
         key + "|" + MessageDigest.getInstance("SHA-256").digest(leaf.encoded).joinToString("") { "%02x".format(it) }
 
-    /** The platform decides; only a refusal for a server in [allowed] is turned into an acceptance, and remembered. */
+    /**
+     * The platform decides; only a refusal for a server in [allowed] is turned into an acceptance, and remembered. A chain the
+     * platform accepts in a full handshake is forgotten as waived: it has become valid (a user CA installed, the clock put
+     * right), and must not stay refused after the exception goes.
+     */
     private fun decide(chain: Array<out X509Certificate>, key: String?, platformCheck: () -> Unit) {
         try {
             platformCheck()
+            if (key != null && chain.isNotEmpty()) waived -= waivedEntry(key, chain[0])
         } catch (e: CertificateException) {
             if (key == null || chain.isEmpty() || key !in allowedNow()) throw e
             waived += waivedEntry(key, chain[0])
@@ -175,6 +187,9 @@ internal class InsecureTlsTrust(private val allowed: () -> Set<String>) {
     }
 
     companion object {
+        /** OkHttp's own hostname check, taken from a default client instead of its internal class. */
+        private val defaultHostnameVerifier: HostnameVerifier by lazy { OkHttpClient.Builder().build().hostnameVerifier }
+
         /** `host:port` as [tlsKey] writes it; null when the handshake does not name the server. */
         fun keyOf(host: String?, port: Int): String? {
             val h = host?.trim()?.removePrefix("[")?.removeSuffix("]")?.lowercase(Locale.ROOT)
