@@ -22,6 +22,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsNotSelected
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -37,6 +39,26 @@ class SetupScreenTest {
         LauschigTheme {
             SetupScreen(state, {}, {}, {}, {}, {}, {}, {}, {}, {}, onBack = { backs++ })
         }
+    }
+
+    @Test fun bothAddresses_haveTheirSchemeChoice_withTheDefaults_andReportAChange() {
+        val picked = mutableListOf<String>()
+        rule.setContent {
+            LauschigTheme {
+                SetupScreen(
+                    SetupUiState(), {}, {}, {}, {}, {}, {}, {}, {}, {},
+                    onLocalScheme = { picked += "local:" + it.name }, onPublicScheme = { picked += "public:" + it.name },
+                )
+            }
+        }
+        rule.onNodeWithTag("setupLocalScheme").assertExists()
+        rule.onNodeWithTag("setupPublicScheme").assertExists()
+        rule.onNodeWithTag("setupLocalScheme_http").assertIsSelected()
+        rule.onNodeWithTag("setupLocalScheme_https").assertIsNotSelected()
+        rule.onNodeWithTag("setupPublicScheme_https").assertIsSelected()
+        rule.onNodeWithTag("setupLocalScheme_https").performClick()
+        rule.onNodeWithTag("setupPublicScheme_http").performClick()
+        assertEquals(listOf("local:HTTPS", "public:HTTP"), picked)
     }
 
     @Test fun theFirstForm_asAlways_withoutAWayBack() {
@@ -111,11 +133,13 @@ class SetupScreenTest {
 
     /** Task 3.6. */
     @Test fun aForgottenPin_saysWhoAndWhatHappens_withAWayBack_andTheAddressesAreFixed() {
-        show(SetupUiState(unlockServerId = "aaaaaaaaaaaaaaaa", unlockName = "kind", username = "kind", public = "https://abs.example.org"))
+        show(SetupUiState(unlockServerId = "aaaaaaaaaaaaaaaa", unlockName = "kind", username = "kind", public = "abs.example.org"))
         rule.onNodeWithText("Remove the protection").assertExists()
         rule.onNodeWithText("Sign in as kind. The protection of this profile is then removed and you switch to it.").assertExists()
         rule.onNodeWithTag("setupLocal").assertIsNotEnabled()
         rule.onNodeWithTag("setupPublic").assertIsNotEnabled()
+        listOf("setupLocalScheme_http", "setupLocalScheme_https", "setupPublicScheme_http", "setupPublicScheme_https")
+            .forEach { rule.onNodeWithTag(it).assertIsNotEnabled() }
         rule.onNodeWithTag("ssidCheckbox").assertIsNotEnabled()
         rule.onNodeWithContentDescription("Back").performClick()
         assertEquals(1, backs)
@@ -215,7 +239,7 @@ class SetupScreenTest {
     }
 
     @Test fun onTheWayOfAForgottenPin_thereIsNoScanButton() {
-        showForScan(SetupUiState(unlockServerId = "aaaaaaaaaaaaaaaa", unlockName = "kind", public = "https://abs.example.org"))
+        showForScan(SetupUiState(unlockServerId = "aaaaaaaaaaaaaaaa", unlockName = "kind", public = "abs.example.org"))
         rule.onNodeWithTag("setupScreen").assertExists()
         rule.onNodeWithTag("scanQr").assertDoesNotExist()
     }
@@ -227,7 +251,7 @@ class SetupScreenTest {
     }
 
     @Test fun afterAScan_theFormAsksToCheckTheAddresses() {
-        showForScan(SetupUiState(public = "https://abs.example.org", scanNote = SetupScanNote.Filled))
+        showForScan(SetupUiState(public = "abs.example.org", scanNote = SetupScanNote.Filled))
         rule.onNodeWithContentDescription("Addresses taken from the QR code. Check them before you sign in.").assertExists()
     }
 

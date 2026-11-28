@@ -51,14 +51,18 @@ import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Text
 import io.wolftown.lauschig.R
 import io.wolftown.lauschig.tv.TvDimens
+import io.wolftown.lauschig.tv.common.TvSchemeChoice
 import io.wolftown.lauschig.tv.common.TvTextField
 import io.wolftown.lauschig.ui.common.AnnouncedLine
+import io.wolftown.lauschig.ui.setup.AddressScheme
 import io.wolftown.lauschig.ui.setup.SetupUiState
 import io.wolftown.lauschig.ui.setup.SetupViewModel
 import io.wolftown.lauschig.ui.setup.message
 
 internal const val TAG_LOCAL = "tvSetupLocal"
 internal const val TAG_PUBLIC = "tvSetupPublic"
+internal const val TAG_LOCAL_SCHEME = "tvSetupLocalScheme"
+internal const val TAG_PUBLIC_SCHEME = "tvSetupPublicScheme"
 internal const val TAG_USERNAME = "tvSetupUsername"
 internal const val TAG_PASSWORD = "tvSetupPassword"
 internal const val TAG_LOGIN = "tvSetupLogin"
@@ -95,6 +99,8 @@ fun TvSetupRoute(onDone: () -> Unit, viewModel: SetupViewModel = hiltViewModel()
             state = state,
             onLocal = viewModel::onLocalChanged,
             onPublic = viewModel::onPublicChanged,
+            onLocalScheme = viewModel::onLocalSchemeChanged,
+            onPublicScheme = viewModel::onPublicSchemeChanged,
             onUsername = viewModel::onUsernameChanged,
             onPassword = viewModel::onPasswordChanged,
             onLogin = viewModel::login,
@@ -152,6 +158,8 @@ fun TvSetupScreen(
     onLogin: () -> Unit,
     onConfirmCleartext: () -> Unit,
     onDismissCleartext: () -> Unit,
+    onLocalScheme: (AddressScheme) -> Unit = {},
+    onPublicScheme: (AddressScheme) -> Unit = {},
 ) {
     val focus = remember { SetupFocus.entries.associateWith { FocusRequester() } }
     // The view model fills in a known account's addresses and name a moment after the form shows. Until the person presses
@@ -210,9 +218,11 @@ fun TvSetupScreen(
                 )
             // The address fields are hidden here, so the person would type a password without seeing where it goes: the
             // account's addresses, read-only and not focusable, in the style of the TV's question about a phone's packet.
-            if (state.addressesFixed) FixedServers(listOf(state.local, state.public).filter { it.isNotBlank() })
+            if (state.addressesFixed) FixedServers(listOf(state.localAddress, state.publicAddress).filter { it.isNotBlank() })
             if (!state.addressesFixed) {
+                TvSchemeChoice(state.localScheme, { settled = true; onLocalScheme(it) }, TAG_LOCAL_SCHEME)
                 Field(SetupFocus.LOCAL, state.local, onLocal, R.string.setup_local_address, TAG_LOCAL, R.string.setup_local_placeholder, KeyboardType.Uri)
+                TvSchemeChoice(state.publicScheme, { settled = true; onPublicScheme(it) }, TAG_PUBLIC_SCHEME)
                 Field(SetupFocus.PUBLIC, state.public, onPublic, R.string.setup_public_address, TAG_PUBLIC, R.string.setup_public_placeholder, KeyboardType.Uri)
             }
             Field(SetupFocus.USERNAME, state.username, onUsername, R.string.setup_username, TAG_USERNAME)

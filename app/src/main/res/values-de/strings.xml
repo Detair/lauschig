@@ -25,11 +25,11 @@
     <string name="start_progress_percent">%1$d %%</string>
     <string name="start_continue_left">noch %1$s</string>
     <string name="setup_title">Mit Audiobookshelf verbinden</string>
-    <string name="setup_intro">Gib die Serveradresse ein. Du kannst eine lokale Adresse für zu Hause und eine öffentliche für unterwegs angeben.</string>
+    <string name="setup_intro">Gib die Serveradresse ein. Du kannst eine lokale Adresse für zu Hause und eine öffentliche für unterwegs angeben. Wähle http oder https und gib dann nur die Adresse ein.</string>
     <string name="setup_local_address">Lokale Adresse (optional)</string>
     <string name="setup_local_placeholder">192.168.1.10:13378</string>
     <string name="setup_public_address">Öffentliche Adresse (optional)</string>
-    <string name="setup_public_placeholder">https://abs.example.org</string>
+    <string name="setup_public_placeholder">abs.example.org</string>
     <string name="setup_ssid_binding">Lokale Adresse nur in diesen WLANs verwenden</string>
     <string name="setup_ssid_unreadable">Das aktuelle WLAN konnte nicht gelesen werden. Erlaube den Standortzugriff und verbinde dich mit deinem Heim-WLAN, um diese Option zu nutzen.</string>
     <string name="setup_username">Benutzername</string>

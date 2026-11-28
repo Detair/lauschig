@@ -61,8 +61,11 @@ sealed interface SetupScanNote {
 }
 
 data class SetupUiState(
+    /** The text of the local address field, without the scheme ([localScheme] holds it). */
     val local: String = "",
     val public: String = "",
+    val localScheme: AddressScheme = AddressScheme.HTTP,
+    val publicScheme: AddressScheme = AddressScheme.HTTPS,
     val username: String = "",
     val password: String = "",
     val ssidBinding: Boolean = false,
@@ -97,8 +100,23 @@ data class SetupUiState(
     val addressesFixed: Boolean
         get() = unlockServerId != null
 
+    /** The whole local address as typed (scheme and field), or "" while the field is blank. */
+    val localAddress: String
+        get() = if (local.isBlank()) "" else localScheme.prefix + local.trim()
+
+    /** The whole public address as typed, or "" while the field is blank. */
+    val publicAddress: String
+        get() = if (public.isBlank()) "" else publicScheme.prefix + public.trim()
+
     val canLogin: Boolean
         get() = !loading && (local.isNotBlank() || public.isNotBlank()) && username.isNotBlank() && password.isNotEmpty()
+}
+
+/** Both address fields set from whole addresses (an account's, a QR code's): each splits into its scheme choice and field. Blank: the default choice. */
+private fun SetupUiState.withAddresses(local: String, public: String): SetupUiState {
+    val (localScheme, localText) = splitAddress(local, AddressScheme.HTTP)
+    val (publicScheme, publicText) = splitAddress(public, AddressScheme.HTTPS)
+    return copy(local = localText, localScheme = localScheme, public = publicText, publicScheme = publicScheme)
 }
 
 /** The form's mode, from its route: it survives a rotation, a process death and the browser of an SSO sign-in. */
@@ -164,9 +182,7 @@ class SetupViewModel(
             val ssids = a.addresses.homeSsids
             _state.update {
                 if (it.local.isNotEmpty() || it.public.isNotEmpty() || it.username.isNotEmpty()) it
-                else it.copy(
-                    local = a.addresses.local?.toString()?.trimEnd('/').orEmpty(),
-                    public = a.addresses.public?.toString()?.trimEnd('/').orEmpty(),
+                else it.withAddresses(a.addresses.local?.toString()?.trimEnd('/').orEmpty(), a.addresses.public?.toString()?.trimEnd('/').orEmpty()).copy(
                     username = if (adding) "" else a.username,
                     ssidBinding = ssids.isNotEmpty(),
                     currentSsid = ssids.firstOrNull(),
@@ -191,9 +207,7 @@ class SetupViewModel(
         confirmed += a.allowCleartext
         val ssids = a.addresses.homeSsids
         _state.update {
-            it.copy(
-                local = a.addresses.local?.toString()?.trimEnd('/').orEmpty(),
-                public = a.addresses.public?.toString()?.trimEnd('/').orEmpty(),
+            it.withAddresses(a.addresses.local?.toString()?.trimEnd('/').orEmpty(), a.addresses.public?.toString()?.trimEnd('/').orEmpty()).copy(
                 username = a.username,
                 unlockName = a.username,
                 ssidBinding = ssids.isNotEmpty(),
@@ -206,13 +220,31 @@ class SetupViewModel(
 
     fun onLocalChanged(v: String) {
         if (_state.value.addressesFixed) return
-        _state.update { it.copy(local = v, error = null, scanNote = null) }
+        _state.update {
+            val (scheme, text) = splitAddress(v, it.localScheme)
+            it.copy(local = text, localScheme = scheme, error = null, scanNote = null)
+        }
         checkStatus()
     }
 
     fun onPublicChanged(v: String) {
         if (_state.value.addressesFixed) return
-        _state.update { it.copy(public = v, error = null, scanNote = null) }
+        _state.update {
+            val (scheme, text) = splitAddress(v, it.publicScheme)
+            it.copy(public = text, publicScheme = scheme, error = null, scanNote = null)
+        }
+        checkStatus()
+    }
+
+    fun onLocalSchemeChanged(scheme: AddressScheme) {
+        if (_state.value.addressesFixed) return
+        _state.update { it.copy(localScheme = scheme, error = null, scanNote = null) }
+        checkStatus()
+    }
+
+    fun onPublicSchemeChanged(scheme: AddressScheme) {
+        if (_state.value.addressesFixed) return
+        _state.update { it.copy(publicScheme = scheme, error = null, scanNote = null) }
         checkStatus()
     }
 
@@ -226,7 +258,7 @@ class SetupViewModel(
         if (_state.value.addressesFixed) return
         when (val result = ServerQr.read(text)) {
             is ServerQrResult.Addresses -> {
-                _state.update { it.copy(local = result.local, public = result.public, error = null, scanNote = SetupScanNote.Filled) }
+                _state.update { it.withAddresses(result.local, result.public).copy(error = null, scanNote = SetupScanNote.Filled) }
                 checkStatus()
             }
             is ServerQrResult.Rejected -> _state.update { it.copy(scanNote = SetupScanNote.Refused(result.reason)) }
@@ -260,8 +292,8 @@ class SetupViewModel(
     fun login() {
         val s = _state.value
         if (!s.canLogin) return
-        val local = parse(s.local, "http")
-        val public = parse(s.public, "https")
+        val local = parse(s.local, s.localScheme)
+        val public = parse(s.public, s.publicScheme)
         if ((s.local.isNotBlank() && local == null) || (s.public.isNotBlank() && public == null)) {
             _state.update { it.copy(error = SetupError.INVALID_ADDRESS) }
             return
@@ -304,7 +336,7 @@ class SetupViewModel(
         statusJob = viewModelScope.launch {
             delay(STATUS_DEBOUNCE_MS)
             val s = _state.value
-            val urls = listOfNotNull(parse(s.public, "https"), parse(s.local, "http"))
+            val urls = listOfNotNull(parse(s.public, s.publicScheme), parse(s.local, s.localScheme))
                 .filter { it.isHttps || it.cleartextKey() in confirmed }
             var status: StatusResponse? = null
             for (url in urls) {
@@ -331,8 +363,8 @@ class SetupViewModel(
     fun loginWithSso() {
         val s = _state.value
         if (s.loading) return
-        val local = parse(s.local, "http")
-        val public = parse(s.public, "https")
+        val local = parse(s.local, s.localScheme)
+        val public = parse(s.public, s.publicScheme)
         if ((s.local.isNotBlank() && local == null) || (s.public.isNotBlank() && public == null) || (local == null && public == null)) {
             _state.update { it.copy(error = SetupError.INVALID_ADDRESS) }
             return
@@ -594,11 +626,11 @@ class SetupViewModel(
 
     private fun fail(error: SetupError) = _state.update { it.copy(loading = false, error = error) }
 
-    /** Blank -> null. A missing scheme gets [defaultScheme] (http for the usually unencrypted local address). */
-    private fun parse(raw: String, defaultScheme: String): HttpUrl? {
+    /** Blank -> null. A field without a scheme gets the one chosen in front of it; another scheme in the text makes it invalid. */
+    private fun parse(raw: String, scheme: AddressScheme): HttpUrl? {
         val t = raw.trim()
         if (t.isEmpty()) return null
-        val withScheme = if ("://" in t) t else "$defaultScheme://$t"
+        val withScheme = if ("://" in t) t else scheme.prefix + t
         return withScheme.toHttpUrlOrNull()
     }
 
