@@ -41,6 +41,8 @@
     <string name="setup_cleartext_title">Unverschlüsselte Verbindung</string>
     <string name="setup_cleartext_message">Diese Adresse nutzt http:// und ist unverschlüsselt. Passwort und Hördaten können von anderen im Netzwerk mitgelesen werden.\n\n%1$s\n\nFahre nur in einem vertrauenswürdigen Netzwerk fort.</string>
     <string name="setup_cleartext_confirm">Unverschlüsselt verwenden</string>
+    <string name="setup_insecure_tls">Zertifikatsfehler akzeptieren</string>
+    <string name="setup_insecure_tls_warning">Die App prüft dann nicht mehr, ob sie wirklich mit deinem Server spricht. Nur für eigene Server mit selbstsigniertem Zertifikat.</string>
     <string name="setup_error_invalid_address">Diese Adresse ist ungültig.</string>
     <string name="setup_error_unreachable">Der Server ist nicht erreichbar.</string>
     <string name="setup_error_wrong_login">Benutzername oder Passwort ist falsch.</string>
@@ -1158,6 +1160,7 @@
     <string name="setup_unlock_title">Schutz aufheben</string>
     <string name="setup_unlock_intro">Melde dich als %1$s an. Der Schutz dieses Profils ist dann aufgehoben, und du wechselst hinein.</string>
     <string name="setup_error_unlock_other">Das ist ein anderes Konto. Es hat sich nichts geändert.</string>
+    <string name="setup_error_certificate">Das Zertifikat des Servers wurde nicht akzeptiert. Bei einem selbstsignierten Zertifikat kannst du oben ‚Zertifikatsfehler akzeptieren‘ einschalten.</string>
     <plurals name="pin_wrong">
         <item quantity="one">Falsche PIN. Noch ein Versuch bis zur Wartezeit.</item>
         <item quantity="other">Falsche PIN. Noch %d Versuche bis zur Wartezeit.</item>

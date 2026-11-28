@@ -61,8 +61,11 @@ private class FakeLogin(var behaviour: (HttpUrl) -> LoginResponse) : LoginClient
     var statusResult: (HttpUrl) -> StatusResponse = { throw IOException("no status") }
     /** A server that has not answered yet. */
     var gate: CompletableDeferred<Unit>? = null
-    override suspend fun status(baseUrl: HttpUrl, insecureTls: Set<String>): StatusResponse = statusResult(baseUrl)
+    /** The certificate exception each call was given, in order (status, login and refresh alike). */
+    val insecureSets = mutableListOf<Set<String>>()
+    override suspend fun status(baseUrl: HttpUrl, insecureTls: Set<String>): StatusResponse { insecureSets += insecureTls; return statusResult(baseUrl) }
     override suspend fun login(baseUrl: HttpUrl, request: LoginRequest, insecureTls: Set<String>): LoginResponse {
+        insecureSets += insecureTls
         calls += baseUrl
         gate?.await()
         return behaviour(baseUrl)
@@ -73,6 +76,7 @@ private class FakeLogin(var behaviour: (HttpUrl) -> LoginResponse) : LoginClient
     /** A server that has not answered the exchange yet. */
     var refreshGate: CompletableDeferred<Unit>? = null
     override suspend fun refresh(baseUrl: HttpUrl, refreshToken: String, insecureTls: Set<String>): LoginResponse {
+        insecureSets += insecureTls
         refreshes += baseUrl to refreshToken
         refreshGate?.await()
         return refreshBehaviour(baseUrl)
@@ -1451,5 +1455,169 @@ class SetupViewModelTest {
         login.refreshBehaviour = { throw IOException("timeout") }
         assertEquals(HandoverReply.SERVER_UNREACHABLE, phoneVm().signInFromPhone(handover()))
         assertTrue(endedSessions.isEmpty())
+    }
+
+    // --- The certificate exception (spec Paket 2, tests 7, 8, 10 and the rules around them).
+
+    private fun certificateRefused(): (HttpUrl) -> LoginResponse = {
+        throw javax.net.ssl.SSLHandshakeException("PKIX path building failed").apply { initCause(java.security.cert.CertificateException("self-signed")) }
+    }
+
+    @Test fun insecureTls_theSwitchShowsOnlyWithAFilledHttpsAddress() {
+        val v = vm()
+        assertFalse(v.state.value.insecureTlsOffered)
+        v.onLocalChanged("192.168.1.5:13378")
+        assertFalse("http only", v.state.value.insecureTlsOffered)
+        v.onPublicSchemeChanged(AddressScheme.HTTPS)
+        assertFalse("https chosen, but empty", v.state.value.insecureTlsOffered)
+        v.onPublicChanged("abs.example.org")
+        assertTrue(v.state.value.insecureTlsOffered)
+        assertFalse("off by default", v.state.value.insecureTls)
+    }
+
+    @Test fun t7_switchOn_theAccountHasTheHttpsServers_notTheHttpOnes() {
+        val v = vm()
+        v.fill(local = "192.168.1.5:13378", public = "abs.example.org:8443")
+        v.onInsecureTlsChanged(true)
+        v.login()
+        v.confirmCleartext()
+        assertEquals(setOf("abs.example.org:8443"), store.acc.value!!.allowInsecureTls)
+        assertEquals("the call carried the same set", setOf("abs.example.org:8443"), login.insecureSets.last())
+    }
+
+    @Test fun t7_switchOn_bothHttps_bothServersAsHostAndPort() {
+        val v = vm()
+        v.fill(local = "https://nas.lan", public = "https://abs.example.org")
+        v.onInsecureTlsChanged(true)
+        v.login()
+        assertEquals(setOf("nas.lan:443", "abs.example.org:443"), store.acc.value!!.allowInsecureTls)
+    }
+
+    @Test fun t7_switchOff_theAccountHasNone_andNoCallGetsAny() {
+        val v = vm()
+        v.fill(public = "https://abs.example.org")
+        v.onInsecureTlsChanged(true)
+        v.onInsecureTlsChanged(false)
+        v.login()
+        assertEquals(emptySet<String>(), store.acc.value!!.allowInsecureTls)
+        assertTrue(login.insecureSets.all { it.isEmpty() })
+    }
+
+    @Test fun t8_aRefusedCertificateWithoutTheSwitch_saysSo() {
+        login.behaviour = certificateRefused()
+        val v = vm()
+        v.fill(public = "https://abs.example.org")
+        v.login()
+        assertEquals(SetupError.CERTIFICATE, v.state.value.error)
+        assertNull(store.acc.value)
+    }
+
+    @Test fun t8_aRefusedCertificate_staysTheMessage_whenTheOtherAddressIsJustDead() {
+        val v = vm()
+        v.fill(local = "https://nas.lan", public = "https://abs.example.org")
+        login.behaviour = { if (it.host == "nas.lan") throw IOException("timeout") else certificateRefused()(it) }
+        v.login()
+        assertEquals(SetupError.CERTIFICATE, v.state.value.error)
+    }
+
+    @Test fun t8_withTheSwitchOn_aRefusedCertificateIsJustUnreachable() {
+        login.behaviour = certificateRefused()
+        val v = vm()
+        v.fill(public = "https://abs.example.org")
+        v.onInsecureTlsChanged(true)
+        v.login()
+        assertEquals(SetupError.UNREACHABLE, v.state.value.error)
+    }
+
+    @Test fun t10_signingInAgain_prefillsTheSwitchFromTheAccount() {
+        store.acc.value = existingAccount().copy(allowInsecureTls = setOf("abs.example.org:443"))
+        store.reauth.value = true
+        val v = vm()
+        assertTrue(v.state.value.insecureTls)
+        // Switched off and signed in: the exception is gone.
+        v.onPasswordChanged("secret")
+        v.onInsecureTlsChanged(false)
+        v.login()
+        assertEquals(emptySet<String>(), store.acc.value!!.allowInsecureTls)
+    }
+
+    @Test fun t10_anAccountWithoutTheException_prefillsTheSwitchOff() {
+        store.acc.value = existingAccount()
+        store.reauth.value = true
+        assertFalse(vm().state.value.insecureTls)
+    }
+
+    @Test fun insecureTls_oneMoreProfile_startsStrict() {
+        store.acc.value = existingAccount().copy(allowInsecureTls = setOf("abs.example.org:443"))
+        assertFalse(addVm().state.value.insecureTls)
+    }
+
+    @Test fun insecureTls_aScannedCode_switchesTheExceptionOff() {
+        store.acc.value = existingAccount().copy(allowInsecureTls = setOf("abs.example.org:443"))
+        store.reauth.value = true
+        val v = vm()
+        assertTrue(v.state.value.insecureTls)
+        v.onQrScanned("lauschig://server?v=1&public=https%3A%2F%2Fother.example.org")
+        assertFalse(v.state.value.insecureTls)
+    }
+
+    @Test fun insecureTls_thePhonesHandover_neverBringsIt() = runBlocking {
+        val v = vm()
+        v.fill(public = "https://abs.example.org")
+        v.onInsecureTlsChanged(true)
+        assertEquals(HandoverReply.SIGNED_IN, v.signInFromPhone(handover()))
+        assertTrue("the exchange asked strictly", login.insecureSets.last().isEmpty())
+        assertEquals(emptySet<String>(), store.acc.value!!.allowInsecureTls)
+    }
+
+    @Test fun insecureTls_theStatusQuestion_carriesTheSet() {
+        login.statusResult = { StatusResponse("2.37.1", listOf("local"), AuthFormData()) }
+        val v = vm()
+        v.onPublicChanged("https://abs.example.org")
+        v.onInsecureTlsChanged(true)
+        dispatcher.scheduler.advanceTimeBy(1_000)
+        assertEquals(setOf("abs.example.org:443"), login.insecureSets.last())
+    }
+
+    @Test fun insecureTls_sso_carriesTheSetInTheSavedAttempt_andIntoTheAccount() {
+        val v = vm()
+        v.onPublicChanged("https://abs.example.org")
+        v.onInsecureTlsChanged(true)
+        v.loginWithSso()
+        assertEquals(setOf("abs.example.org:443"), oidc.lastFlow.insecureTls)
+        // The process may die while the browser is open: the answer is saved as the attempt was started.
+        oidc.finishResult = { OidcResult("https://abs.example.org/".toHttpUrl(), ok(), oidc.lastFlow) }
+        val freshBus = OidcCallbackBus()
+        val second = viewModels.own(SetupViewModel(store, login, net, sync, oidc, freshBus, signOut))
+        freshBus.post(OidcCallback("c", "s", null))
+        assertTrue(second.state.value.done)
+        assertEquals(setOf("abs.example.org:443"), store.acc.value!!.allowInsecureTls)
+    }
+
+    @Test fun insecureTls_sso_withTheSwitchOff_carriesNone() {
+        val v = vm()
+        v.onPublicChanged("https://abs.example.org")
+        v.loginWithSso()
+        assertEquals(emptySet<String>(), oidc.lastFlow.insecureTls)
+    }
+
+    @Test fun insecureTls_onTheWayOfAForgottenPin_theSwitchIsTheAccounts() {
+        val kind = existingAccount().copy(allowInsecureTls = setOf("abs.example.org:443"))
+        store.acc.value = kind
+        val v = viewModels.own(SetupViewModel(store, login, net, sync, oidc, bus, signOut, mode = SetupMode.UNLOCK, unlockTarget = kind.serverId))
+        assertTrue(v.state.value.insecureTls)
+        v.onInsecureTlsChanged(false)
+        assertTrue("fixed like the addresses", v.state.value.insecureTls)
+    }
+
+    @Test fun insecureTls_theDiagnosticLogSaysOnlyThatItIsOn() {
+        val lines = mutableListOf<String>()
+        val v = viewModels.own(SetupViewModel(store, login, net, sync, oidc, bus, signOut, diagnostics = { lines += it }))
+        v.fill(public = "https://abs.example.org:8443")
+        v.onInsecureTlsChanged(true)
+        v.login()
+        assertEquals(1, lines.size)
+        assertFalse(lines.single().contains("abs.example.org"))
+        assertFalse(lines.single().contains("8443"))
     }
 }

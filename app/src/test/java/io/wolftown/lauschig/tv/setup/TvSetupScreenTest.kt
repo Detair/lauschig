@@ -161,6 +161,35 @@ class TvSetupScreenTest {
         assertEquals(1, logins)
     }
 
+    @Test fun theCertificateSwitch_standsBelowThePublicAddress_andOkSwitchesIt() {
+        val switched = mutableListOf<Boolean>()
+        rule.setContent {
+            TvTheme {
+                TvSetupScreen(
+                    state = SetupUiState(public = "abs.example.org"), onLocal = {}, onPublic = {}, onUsername = {}, onPassword = {},
+                    onLogin = {}, onConfirmCleartext = {}, onDismissCleartext = {}, onInsecureTls = { switched += it },
+                )
+            }
+        }
+        rule.onNodeWithTag(TAG_USERNAME).assertIsFocused()
+        rule.onNodeWithTag(TAG_INSECURE_TLS_WARNING).assertDoesNotExist()
+        // Up from the name: the switch, between the public address and the name.
+        press(Key.DirectionUp)
+        rule.onNodeWithTag(TAG_INSECURE_TLS).assertIsFocused()
+        press(Key.DirectionCenter)
+        assertEquals(listOf(true), switched)
+    }
+
+    @Test fun theCertificateSwitch_isNotThereWithoutHttps() {
+        show(SetupUiState(local = "192.168.1.20:13378"))
+        rule.onNodeWithTag(TAG_INSECURE_TLS).assertDoesNotExist()
+    }
+
+    @Test fun theCertificateSwitch_on_showsTheWarning() {
+        show(SetupUiState(public = "abs.example.org", insecureTls = true))
+        rule.onNodeWithTag(TAG_INSECURE_TLS_WARNING).assertExists()
+    }
+
     @Test fun aWrongLogin_showsItsText() {
         show(filled.copy(error = SetupError.WRONG_LOGIN))
         // Read out when it appears: the line carries its words as its description (AnnouncedLine).

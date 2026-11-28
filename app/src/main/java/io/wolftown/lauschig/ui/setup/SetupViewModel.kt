@@ -14,6 +14,9 @@ import io.wolftown.lauschig.account.AccountSignOut
 import io.wolftown.lauschig.account.AccountStore
 import io.wolftown.lauschig.account.ServerLogout
 import io.wolftown.lauschig.account.cleartextKey
+import io.wolftown.lauschig.account.tlsKey
+import io.wolftown.lauschig.diagnostics.Log
+import io.wolftown.lauschig.net.isCertificateFailure
 import io.wolftown.lauschig.connection.NetworkInfo
 import io.wolftown.lauschig.connection.ServerAddresses
 import io.wolftown.lauschig.serverqr.ServerQr
@@ -46,7 +49,12 @@ import retrofit2.HttpException
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 
-enum class SetupError { INVALID_ADDRESS, UNREACHABLE, WRONG_LOGIN, SERVER_TOO_OLD, SAVE_FAILED, SSO_REDIRECT_NOT_ALLOWED, SSO_FAILED, UNLOCK_OTHER_ACCOUNT }
+enum class SetupError {
+    INVALID_ADDRESS, UNREACHABLE, WRONG_LOGIN, SERVER_TOO_OLD, SAVE_FAILED, SSO_REDIRECT_NOT_ALLOWED, SSO_FAILED, UNLOCK_OTHER_ACCOUNT,
+
+    /** An https address refused the server's certificate while "Zertifikatsfehler akzeptieren" was off. */
+    CERTIFICATE,
+}
 
 /** What the form says about the last try to scan a server QR code ([SetupViewModel.onQrScanned]). */
 sealed interface SetupScanNote {
@@ -95,6 +103,11 @@ data class SetupUiState(
     val unlockName: String? = null,
     /** About the last scan of a server QR code; gone once an address is typed. */
     val scanNote: SetupScanNote? = null,
+    /**
+     * "Zertifikatsfehler akzeptieren": the form's https addresses are signed in without checking their certificate, and the
+     * account keeps that exception ([Account.allowInsecureTls]). Off by default; never set by a QR code or a phone's handover.
+     */
+    val insecureTls: Boolean = false,
 ) {
     /** The way of a forgotten PIN asks the account's own server: another address could answer anything. */
     val addressesFixed: Boolean
@@ -107,6 +120,10 @@ data class SetupUiState(
     /** The whole public address as typed, or "" while the field is blank. */
     val publicAddress: String
         get() = if (public.isBlank()) "" else publicScheme.prefix + public.trim()
+
+    /** The switch for the certificate exception shows once an address with https:// is filled in. */
+    val insecureTlsOffered: Boolean
+        get() = (local.isNotBlank() && localScheme == AddressScheme.HTTPS) || (public.isNotBlank() && publicScheme == AddressScheme.HTTPS)
 
     val canLogin: Boolean
         get() = !loading && (local.isNotBlank() || public.isNotBlank()) && username.isNotBlank() && password.isNotEmpty()
@@ -141,6 +158,8 @@ class SetupViewModel(
     private val unlock: suspend (Account, accessToken: String, refreshToken: String) -> Unit = { _, _, _ -> },
     /** Another account signed in on the way of a forgotten PIN: nothing changes, and the session it just got is ended. */
     private val endSession: suspend (Account, refreshToken: String) -> Unit = { _, _ -> },
+    /** One line for the diagnostic log; never an address or a host. */
+    private val diagnostics: (String) -> Unit = {},
 ) : ViewModel() {
     @Inject constructor(
         savedState: SavedStateHandle, accounts: AccountStore, loginClient: LoginClient, network: NetworkInfo, sync: SyncTrigger,
@@ -148,6 +167,7 @@ class SetupViewModel(
     ) : this(
         accounts, loginClient, network, sync, oidc, callbacks, signOut, operations::add, setupMode(savedState),
         setupUnlockTarget(savedState), operations::unlock, { account, refresh -> logout.logoutProfile(account, refresh) },
+        { Log.i(TAG, it) },
     )
 
     private val _state = MutableStateFlow(SetupUiState(addProfile = mode == SetupMode.ADD_PROFILE, unlockServerId = unlockTarget))
@@ -187,6 +207,9 @@ class SetupViewModel(
                     ssidBinding = ssids.isNotEmpty(),
                     currentSsid = ssids.firstOrNull(),
                     keptSsids = ssids,
+                    // Signing in again: as the account had it. One more profile starts strict; should the server need it, the
+                    // error says so and the switch is one tap away.
+                    insecureTls = !adding && a.allowInsecureTls.isNotEmpty(),
                 )
             }
             checkStatus()
@@ -213,6 +236,7 @@ class SetupViewModel(
                 ssidBinding = ssids.isNotEmpty(),
                 currentSsid = ssids.firstOrNull(),
                 keptSsids = ssids,
+                insecureTls = a.allowInsecureTls.isNotEmpty(),
             )
         }
         checkStatus()
@@ -249,6 +273,15 @@ class SetupViewModel(
     }
 
     /**
+     * "Zertifikatsfehler akzeptieren". Fixed on the way of a forgotten PIN, like the addresses: that account signs in as it is.
+     */
+    fun onInsecureTlsChanged(on: Boolean) {
+        if (_state.value.addressesFixed) return
+        _state.update { it.copy(insecureTls = on, error = null) }
+        checkStatus()
+    }
+
+    /**
      * The text of a scanned QR code (docs/server-qr-code.md). A server code fills the two address fields, as if typed, and
      * nothing else: the form is not sent and nobody is signed in by it. After that everything is as with typed addresses
      * (the check for SSO, the question before plain http). Any other code changes no field. Not on the way of a forgotten
@@ -258,7 +291,8 @@ class SetupViewModel(
         if (_state.value.addressesFixed) return
         when (val result = ServerQr.read(text)) {
             is ServerQrResult.Addresses -> {
-                _state.update { it.withAddresses(result.local, result.public).copy(error = null, scanNote = SetupScanNote.Filled) }
+                // A code never carries the certificate exception: new addresses from it start strict (E3).
+                _state.update { it.withAddresses(result.local, result.public).copy(error = null, scanNote = SetupScanNote.Filled, insecureTls = false) }
                 checkStatus()
             }
             is ServerQrResult.Rejected -> _state.update { it.copy(scanNote = SetupScanNote.Refused(result.reason)) }
@@ -339,9 +373,10 @@ class SetupViewModel(
             val urls = listOfNotNull(parse(s.public, s.publicScheme), parse(s.local, s.localScheme))
                 .filter { it.isHttps || it.cleartextKey() in confirmed }
             var status: StatusResponse? = null
+            val insecure = insecureTlsKeys(s, urls)
             for (url in urls) {
                 status = try {
-                    loginClient.status(url)
+                    loginClient.status(url, insecure)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
@@ -378,6 +413,7 @@ class SetupViewModel(
                 addProfile = s.addProfile,
                 unlockServerId = s.unlockServerId,
                 freshLogin = needsFreshLogin(s),
+                insecureTls = insecureTlsKeys(s, listOfNotNull(local, public)),
             )
             var failure = SetupError.UNREACHABLE
             for (url in listOfNotNull(public, local)) {
@@ -470,6 +506,7 @@ class SetupViewModel(
                 // So is what it started as: the form may have come back another way, the old account must not be signed out.
                 val s = _state.value.copy(
                     ssidBinding = f.ssidBinding, currentSsid = f.currentSsid, keptSsids = f.keptSsids, addProfile = f.addProfile, unlockServerId = f.unlockServerId,
+                    insecureTls = f.insecureTls.isNotEmpty(),
                 )
                 complete(s, l, p, result.response)?.let(::fail)
             } finally {
@@ -480,18 +517,20 @@ class SetupViewModel(
 
     private suspend fun attempt(s: SetupUiState, local: HttpUrl?, public: HttpUrl?) {
         val request = LoginRequest(s.username.trim(), s.password)
+        val insecure = insecureTlsKeys(s, listOfNotNull(local, public))
         var failure = SetupError.UNREACHABLE
         for (url in listOfNotNull(local, public)) {
             try {
-                complete(s, local, public, loginClient.login(url, request))?.let(::fail)
+                complete(s, local, public, loginClient.login(url, request, insecure))?.let(::fail)
                 return
             } catch (e: CancellationException) {
                 throw e
             } catch (e: HttpException) {
                 // The server answered: wrong credentials are final, other errors try the next address.
                 if (e.code() == 401 || e.code() == 403) return fail(SetupError.WRONG_LOGIN)
-            } catch (_: Exception) {
-                failure = SetupError.UNREACHABLE
+            } catch (e: Exception) {
+                // A refused certificate says so, unless another address answered; with the switch on it stays "unreachable".
+                if (url.isHttps && !s.insecureTls && e.isCertificateFailure()) failure = SetupError.CERTIFICATE
             }
         }
         fail(failure)
@@ -521,6 +560,7 @@ class SetupViewModel(
         if (local == null && public == null) return HandoverReply.FAILED
         for (url in listOfNotNull(local, public)) {
             val response = try {
+                // Never with the certificate exception: a handover must not switch the check off (E3).
                 loginClient.refresh(url, handover.refresh)
             } catch (e: CancellationException) {
                 throw e
@@ -532,7 +572,8 @@ class SetupViewModel(
                 continue
             }
             // No SSID binding: the TV cannot read the Wi-Fi's name, and the handover carries none.
-            val form = s.copy(ssidBinding = false, keptSsids = emptySet(), currentSsid = null)
+            // Nor the certificate exception: whatever the form's switch says, a handover never brings it (E3).
+            val form = s.copy(ssidBinding = false, keptSsids = emptySet(), currentSsid = null, insecureTls = false)
             val error = try {
                 complete(form, local, public, response)
             } catch (e: CancellationException) {
@@ -606,6 +647,8 @@ class SetupViewModel(
             }
             stored
         }
+        // No host, no address: only that the exception is on.
+        if (saved && account.allowInsecureTls.isNotEmpty()) diagnostics("signed in with the certificate exception on: certificates of its https servers are not checked")
         return if (saved) null else SetupError.SAVE_FAILED
     }
 
@@ -621,8 +664,13 @@ class SetupViewModel(
             isAdmin = user.type == "admin" || user.type == "root",
             addresses = addresses,
             allowCleartext = listOfNotNull(local, public).filter { !it.isHttps }.map { it.cleartextKey() }.toSet(),
+            allowInsecureTls = insecureTlsKeys(s, listOfNotNull(local, public)),
         )
     }
+
+    /** With the switch on, the https ones of [urls] as `host:port`; with it off, none. Never an http:// address. */
+    private fun insecureTlsKeys(s: SetupUiState, urls: List<HttpUrl>): Set<String> =
+        if (s.insecureTls) urls.filter { it.isHttps }.map { it.tlsKey() }.toSet() else emptySet()
 
     private fun fail(error: SetupError) = _state.update { it.copy(loading = false, error = error) }
 
@@ -639,6 +687,7 @@ class SetupViewModel(
 
     private companion object {
         val LEADING_SCHEME = Regex("^[A-Za-z][A-Za-z0-9+.-]*://")
+        const val TAG = "Setup"
         const val STATUS_DEBOUNCE_MS = 500L
         const val RESUME_GRACE_MS = 1_000L
     }
