@@ -14,6 +14,14 @@ abstract class HistoryDao {
     @Query("SELECT * FROM history_sessions WHERE serverId = :serverId AND itemKey = :itemKey")
     abstract fun observeForKey(serverId: String, itemKey: String): Flow<List<HistorySessionEntity>>
 
+    /** Cached sessions of one title started at or after [since] (epoch ms), for the listening log. */
+    @Query("SELECT * FROM history_sessions WHERE serverId = :serverId AND itemKey = :itemKey AND startedAt >= :since")
+    abstract fun observeForKeySince(serverId: String, itemKey: String, since: Long): Flow<List<HistorySessionEntity>>
+
+    /** Cached sessions of every title started at or after [since] (epoch ms), for the listening log. */
+    @Query("SELECT * FROM history_sessions WHERE serverId = :serverId AND startedAt >= :since")
+    abstract fun observeSince(serverId: String, since: Long): Flow<List<HistorySessionEntity>>
+
     @Query("DELETE FROM history_sessions WHERE serverId = :serverId AND itemKey = :itemKey")
     protected abstract suspend fun deleteForKey(serverId: String, itemKey: String)
 

@@ -270,6 +270,14 @@ interface SessionDao {
     @Query("SELECT * FROM local_sessions WHERE serverId = :serverId AND startedAt >= :since")
     fun observeSince(serverId: String, since: Long): Flow<List<LocalSessionEntity>>
 
+    /** This device's sessions of the servers [serverIds] (an account and the device library) started at or after [since]. */
+    @Query("SELECT * FROM local_sessions WHERE serverId IN (:serverIds) AND startedAt >= :since")
+    fun observeSinceIn(serverIds: List<String>, since: Long): Flow<List<LocalSessionEntity>>
+
+    /** This device's sessions of one playable started at or after [since] (epoch ms). */
+    @Query("SELECT * FROM local_sessions WHERE serverId = :serverId AND itemId = :itemKey AND startedAt >= :since")
+    fun observeForKeySince(serverId: String, itemKey: String, since: Long): Flow<List<LocalSessionEntity>>
+
     /** This device's sessions of one account started in [from, to) (epoch ms). */
     @Query("SELECT * FROM local_sessions WHERE serverId = :serverId AND startedAt >= :from AND startedAt < :to")
     suspend fun between(serverId: String, from: Long, to: Long): List<LocalSessionEntity>

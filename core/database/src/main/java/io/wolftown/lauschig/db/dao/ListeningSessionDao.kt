@@ -20,6 +20,10 @@ interface ListeningSessionDao {
     @Query("SELECT * FROM listening_sessions WHERE serverId = :serverId AND startedAt >= :since")
     fun observeSince(serverId: String, since: Long): Flow<List<ListeningSessionEntity>>
 
+    /** Sessions of one title started at or after [since] (epoch ms), for the listening log. */
+    @Query("SELECT * FROM listening_sessions WHERE serverId = :serverId AND itemKey = :itemKey AND startedAt >= :since")
+    fun observeForKeySince(serverId: String, itemKey: String, since: Long): Flow<List<ListeningSessionEntity>>
+
     /** Sessions started in [from, to) (epoch ms). */
     @Query("SELECT * FROM listening_sessions WHERE serverId = :serverId AND startedAt >= :from AND startedAt < :to")
     suspend fun between(serverId: String, from: Long, to: Long): List<ListeningSessionEntity>
