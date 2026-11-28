@@ -9,6 +9,8 @@ import java.security.MessageDigest
  *
  * @property serverId stable id used as part of every Room primary key; see [computeServerId].
  * @property allowCleartext addresses (normalized URL strings) for which the user explicitly confirmed plain HTTP.
+ * @property allowInsecureTls the account's https servers ([tlsKey], `host:port`) whose certificate is not checked: the user
+ *   switched on "Zertifikatsfehler akzeptieren" when signing in. Empty for every other account. See `net/InsecureTls.kt`.
  */
 data class Account(
     val serverId: String,
@@ -17,6 +19,7 @@ data class Account(
     val isAdmin: Boolean,
     val addresses: ServerAddresses,
     val allowCleartext: Set<String>,
+    val allowInsecureTls: Set<String> = emptySet(),
 ) {
     companion object {
         /**
@@ -49,3 +52,9 @@ val Account.displayHost: String
  * `scheme://host:port` (no path), so every URL on a confirmed server matches.
  */
 fun HttpUrl.cleartextKey(): String = "$scheme://$host:$port"
+
+/**
+ * The form in which an https server is stored in [Account.allowInsecureTls]: `host:port` (no scheme, no path), the way a TLS
+ * handshake names its server. The port is always written, also the default 443.
+ */
+fun HttpUrl.tlsKey(): String = "$host:$port"

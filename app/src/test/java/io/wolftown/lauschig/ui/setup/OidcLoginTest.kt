@@ -14,6 +14,9 @@ import okhttp3.OkHttpClient
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import io.wolftown.lauschig.account.tlsKey
+import okhttp3.tls.HandshakeCertificates
+import okhttp3.tls.HeldCertificate
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -103,6 +106,37 @@ class OidcLoginTest {
         enqueueStart()
         o.start(base)
         return server.takeRequest().requestUrl!!.queryParameter("state")!!
+    }
+
+    /** A self-signed https server, addressed as 127.0.0.1 (only one route, so its own failure is the one reported). */
+    private fun selfSignedServer(): MockWebServer {
+        val held = HeldCertificate.Builder().addSubjectAlternativeName("127.0.0.1").build()
+        return MockWebServer().apply {
+            useHttps(HandshakeCertificates.Builder().heldCertificate(held).build().sslSocketFactory(), tunnelProxy = false)
+            start()
+        }
+    }
+
+    @Test fun theCertificateException_ofTheAttempt_coversStartAndFinish_andNothingElse() = runBlocking {
+        val tls = selfSignedServer()
+        try {
+            val tlsBase = tls.url("/").newBuilder().host("127.0.0.1").build()
+            val o = oidc()
+            // Without the exception: the server is not reached.
+            assertEquals(OidcStart.Unreachable, o.start(tlsBase))
+            assertEquals(0, tls.requestCount)
+            // With it (saved in the attempt): start and finish both go through, also after the process came back.
+            tls.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "https://idp.example/auth"))
+            val flow = OidcFlowContext(public = tlsBase.toString(), insecureTls = setOf(tlsBase.tlsKey()))
+            assertEquals(OidcStart.Launch("https://idp.example/auth"), o.start(tlsBase, flow))
+            val state = tls.takeRequest().requestUrl!!.queryParameter("state")!!
+            tls.enqueue(MockResponse().setBody(loginJson))
+            val result = oidc().finish(OidcCallback("code", state, null))
+            assertEquals("acc", result.response.user.accessToken)
+            assertEquals(setOf(tlsBase.tlsKey()), result.flow.insecureTls)
+        } finally {
+            tls.shutdown()
+        }
     }
 
     @Test fun finish_wrongState_rejected() = runBlocking {

@@ -2,7 +2,11 @@ package io.wolftown.lauschig.connection
 
 import io.wolftown.lauschig.absapi.AbsClientFactory
 import io.wolftown.lauschig.absapi.auth.AuthApi
+import io.wolftown.lauschig.account.AccountStore
+import io.wolftown.lauschig.net.acceptingInsecureTls
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import retrofit2.HttpException
@@ -15,10 +19,23 @@ import javax.inject.Singleton
  * download still counts as reachable. Any failure counts as unreachable.
  */
 @Singleton
-class OkHttpReachabilityProbe @Inject constructor() : ReachabilityProbe {
+class OkHttpReachabilityProbe(
+    /** Servers whose certificate is not checked: those of the signed-in and of every saved account, read at each handshake. */
+    insecureTls: () -> Set<String> = { emptySet() },
+) : ReachabilityProbe {
+    // The probe also asks the servers of saved profiles (the logout of a removed one), so every account's exception counts here.
+    @Inject constructor(store: AccountStore) : this({
+        try {
+            runBlocking { store.account.first()?.allowInsecureTls.orEmpty() + store.saved.first().flatMap { it.allowInsecureTls } }
+        } catch (_: Exception) {
+            emptySet()
+        }
+    })
+
     private val client = OkHttpClient.Builder()
         .callTimeout(8, TimeUnit.SECONDS)
         .connectTimeout(3, TimeUnit.SECONDS)
+        .acceptingInsecureTls(insecureTls)
         .build()
 
     override suspend fun isReachable(url: HttpUrl): Boolean = check(url).ok

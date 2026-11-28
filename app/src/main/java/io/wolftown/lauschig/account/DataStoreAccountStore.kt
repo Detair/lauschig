@@ -54,6 +54,8 @@ class DataStoreAccountStore(
         val public: String?,
         val homeSsids: Set<String>,
         val allowCleartext: Set<String>,
+        /** Missing in accounts stored before the certificate exception: they have none. */
+        val allowInsecureTls: Set<String> = emptySet(),
     )
 
     /** A saved account: its metadata, its encrypted tokens and its re-auth flag. */
@@ -191,13 +193,14 @@ class DataStoreAccountStore(
 
     private fun Account.toDto() = Dto(
         serverId, userId, username, isAdmin,
-        addresses.local?.toString(), addresses.public?.toString(), addresses.homeSsids, allowCleartext,
+        addresses.local?.toString(), addresses.public?.toString(), addresses.homeSsids, allowCleartext, allowInsecureTls,
     )
 
     private fun Dto.toAccount() = Account(
         serverId, userId, username, isAdmin,
         ServerAddresses(local?.toHttpUrlOrNull(), public?.toHttpUrlOrNull(), homeSsids),
         allowCleartext,
+        allowInsecureTls,
     )
 
     private companion object {

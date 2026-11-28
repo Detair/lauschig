@@ -61,8 +61,8 @@ private class FakeLogin(var behaviour: (HttpUrl) -> LoginResponse) : LoginClient
     var statusResult: (HttpUrl) -> StatusResponse = { throw IOException("no status") }
     /** A server that has not answered yet. */
     var gate: CompletableDeferred<Unit>? = null
-    override suspend fun status(baseUrl: HttpUrl): StatusResponse = statusResult(baseUrl)
-    override suspend fun login(baseUrl: HttpUrl, request: LoginRequest): LoginResponse {
+    override suspend fun status(baseUrl: HttpUrl, insecureTls: Set<String>): StatusResponse = statusResult(baseUrl)
+    override suspend fun login(baseUrl: HttpUrl, request: LoginRequest, insecureTls: Set<String>): LoginResponse {
         calls += baseUrl
         gate?.await()
         return behaviour(baseUrl)
@@ -72,7 +72,7 @@ private class FakeLogin(var behaviour: (HttpUrl) -> LoginResponse) : LoginClient
     var refreshBehaviour: (HttpUrl) -> LoginResponse = { LoginResponse(AbsUser("u1", "fabian", "user", "tv-acc", "tv-ref")) }
     /** A server that has not answered the exchange yet. */
     var refreshGate: CompletableDeferred<Unit>? = null
-    override suspend fun refresh(baseUrl: HttpUrl, refreshToken: String): LoginResponse {
+    override suspend fun refresh(baseUrl: HttpUrl, refreshToken: String, insecureTls: Set<String>): LoginResponse {
         refreshes += baseUrl to refreshToken
         refreshGate?.await()
         return refreshBehaviour(baseUrl)

@@ -39,11 +39,11 @@ import java.io.IOException
 private class FakeLogin : LoginClient {
     val calls = mutableListOf<Pair<HttpUrl, LoginRequest>>()
     var behaviour: (HttpUrl) -> LoginResponse = { LoginResponse(AbsUser(USER_ID, "fabian", "user", "tv-access", TV_REFRESH)) }
-    override suspend fun login(baseUrl: HttpUrl, request: LoginRequest): LoginResponse {
+    override suspend fun login(baseUrl: HttpUrl, request: LoginRequest, insecureTls: Set<String>): LoginResponse {
         calls += baseUrl to request
         return behaviour(baseUrl)
     }
-    override suspend fun status(baseUrl: HttpUrl): StatusResponse = throw IOException("not asked")
+    override suspend fun status(baseUrl: HttpUrl, insecureTls: Set<String>): StatusResponse = throw IOException("not asked")
     /** The phone's own exchange of the handed-over token, only to end the TV's session (spec E19). */
     val refreshes = mutableListOf<Pair<HttpUrl, String>>()
     /** Tokens a logout really deleted: the server refuses them from then on, like Audiobookshelf. */
@@ -52,7 +52,7 @@ private class FakeLogin : LoginClient {
         if (token in loggedOut) throw httpError(401)
         LoginResponse(AbsUser(USER_ID, "fabian", "user", "a2", CURRENT_REFRESH))
     }
-    override suspend fun refresh(baseUrl: HttpUrl, refreshToken: String): LoginResponse {
+    override suspend fun refresh(baseUrl: HttpUrl, refreshToken: String, insecureTls: Set<String>): LoginResponse {
         refreshes += baseUrl to refreshToken
         return refreshBehaviour(refreshToken)
     }
