@@ -843,6 +843,66 @@ class PlayerControllerTest {
         assertEquals(PlayerUiState(), c.state.value)
     }
 
+    // --- playAt (log entries, bookmarks) ------------------------------------------------------------------------------
+
+    @Test fun playAt_theHeldTitle_seeksAndPlays_withoutReloading() = runTest {
+        val f = FakeFacade()
+        val c = controller(f, item(threeFiles))
+        c.play(s, "it")
+        c.pause()
+        c.playAt(s, "it", 700.0)
+        assertEquals(1, f.setCalls)
+        assertEquals(1 to 100_000L, f.snap.mediaIndex to f.snap.positionMs)
+        assertTrue(f.snap.isPlaying)
+    }
+
+    /** The morning after: the service is gone, the mini player still shows the title. A seek would find nothing. */
+    @Test fun playAt_aTitleOnlyShownAfterTheServiceStopped_startsItThere() = runTest {
+        val f = FakeFacade()
+        val c = controller(f, item(threeFiles, ProgressEntity(s, "it", 100.0, 1800.0, false, 1)))
+        c.play(s, "it")
+        c.pause()
+        f.disconnect()
+        f.items = emptyList()
+        assertEquals("it", c.state.value.itemId)
+        c.playAt(s, "it", 700.0)
+        assertEquals(2, f.setCalls)
+        assertEquals(1 to 100_000L, f.started)
+        assertTrue(c.state.value.isPlaying)
+    }
+
+    @Test fun playAt_aTitleShownOnAProfilesReturn_startsItThere() = runTest {
+        val f = FakeFacade()
+        val c = controller(f, item(threeFiles, ProgressEntity(s, "it", 100.0, 1800.0, false, 1)))
+        c.showPaused(s, "it")
+        assertEquals("it", c.state.value.itemId)
+        c.playAt(s, "it", 500.0)
+        assertEquals(0 to 500_000L, f.started)
+        assertTrue(c.state.value.isPlaying)
+    }
+
+    @Test fun playAt_whileTheTitleStillLoads_startsItAtTheNewPlace() = runTest {
+        val f = FakeFacade()
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val c = controller(f, { item(threeFiles) }, loadById = { _, _ -> gate.await(); item(threeFiles) })
+        c.play(s, "it")
+        c.playAt(s, "it", 700.0)
+        gate.complete(Unit)
+        assertEquals(1, f.setCalls)
+        assertEquals(1 to 100_000L, f.started)
+        assertTrue(c.state.value.isPlaying)
+    }
+
+    @Test fun playAt_anotherTitleThanTheHeldOne_startsIt() = runTest {
+        val f = FakeFacade()
+        val other = ItemWithDetails(ItemEntity(s, "other", "lib", "Other", durationSec = 1000.0), emptyList(), listOf(AudioFileEntity(s, "other", 0, "ino", 1000.0, 1, "mp3", "/d/o.mp3")), null, null)
+        val c = controller(f, { null }, loadById = { _, id -> if (id == "other") other else item(threeFiles) })
+        c.play(s, "it")
+        c.playAt(s, "other", 300.0)
+        assertEquals("other", c.state.value.itemId)
+        assertEquals(0 to 300_000L, f.started)
+    }
+
     // Task 1.2: back on a profile its last title waits, paused, in the mini player.
 
     @Test fun showPaused_showsTheTitleAtItsPosition_withoutTouchingThePlayer() = runTest {

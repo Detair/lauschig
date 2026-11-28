@@ -136,10 +136,8 @@ class TitleExtrasViewModel(
         jumps.jump(serverId.value, e.serverId, e.itemKey, if (fromStart) e.startSec else e.endSec)
     }
 
-    /** Plays [key] from [sec]: seeks and resumes if it is loaded, otherwise starts it there. */
-    fun jumpTo(key: String, sec: Double) = withServer(key) { sid ->
-        if (player.state.value.itemId == key) player.seekToAndPlay(sec) else player.play(sid, key, sec)
-    }
+    /** Plays [key] from [sec]: seeks and resumes if the player holds it, otherwise starts it there ([PlayerController.playAt]). */
+    fun jumpTo(key: String, sec: Double) = withServer(key) { sid -> player.playAt(sid, key, sec) }
 
     val queueRows: StateFlow<List<QueueRow>> = serverId.flatMapLatest { sid ->
         if (sid == null) flowOf(emptyList())

@@ -39,6 +39,12 @@ import java.time.ZoneOffset
 private class JumpPlayer : PlayerController {
     override val state = MutableStateFlow(PlayerUiState())
     val calls = mutableListOf<String>()
+    /** A start or seek takes: the state then shows the title playing there. */
+    var works = true
+    override fun playAt(serverId: String, itemId: String, startSec: Double) {
+        calls += "playAt $serverId $itemId $startSec"
+        if (works) state.value = PlayerUiState(itemId = itemId, positionSec = startSec, isPlaying = true)
+    }
     override fun play(serverId: String, itemId: String, startSec: Double?) { calls += "play $serverId $itemId $startSec" }
     override fun togglePlayPause() {}
     override fun pause() {}
@@ -56,7 +62,7 @@ class LogbookViewModelTest {
     private lateinit var db: LauschigDatabase
     private val s = "aaaaaaaaaaaaaaaa"
     private val player = JumpPlayer()
-    private val jumps = LogbookJumps(player)
+    private val jumps = LogbookJumps(player, kotlinx.coroutines.CoroutineScope(Dispatchers.Unconfined), confirmTimeoutMs = 300)
     private val viewModels = TestViewModels()
     private val today = LocalDate.of(2026, 11, 28)
     private val noon = today.atTime(12, 0).toInstant(ZoneOffset.UTC).toEpochMilli()
@@ -137,6 +143,20 @@ class LogbookViewModelTest {
         assertFalse(third.hasOlder)
     }
 
+    /** A period that holds only rows the log never shows (too short) is passed over in the same tap. */
+    @Test fun loadOlder_goesOnPastAnEmptyPeriod_untilAnEntryComes() = runBlocking {
+        db.listenLogDao().upsert(entry("recent", "li_1", noon - 10 * day))
+        db.listenLogDao().upsert(entry("tiny", "li_1", noon - 100 * day).copy(listenedSec = 2.0))
+        db.listenLogDao().upsert(entry("old", "li_1", noon - 300 * day))
+        val vm = vm()
+        assertTrue(vm.awaitState { it.ids().isNotEmpty() }.hasOlder)
+        vm.loadOlder()
+        val state = vm.awaitState { it.ids().size == 2 }
+        assertEquals(listOf("recent", "old"), state.ids())
+        assertEquals(4, state.pages)
+        assertFalse(state.hasOlder)
+    }
+
     @Test fun jumpToTheStart_startsTheTitleThere_andUndoReturnsToTheTitleBefore() = runBlocking {
         db.listenLogDao().upsert(entry("one", "li_1", noon - 1_000, start = 11_525.0, end = 13_000.0))
         val vm = vm()
@@ -145,19 +165,18 @@ class LogbookViewModelTest {
 
         vm.jump(item, fromStart = true)
 
-        assertEquals(listOf("play $s li_1 11525.0"), player.calls)
+        assertEquals(listOf("playAt $s li_1 11525.0"), player.calls)
         val pending = jumps.pending.value!!
         assertEquals(11_525.0, pending.toSec, 0.0)
         assertEquals(LogbookUndo(s, "li_2", 50.0), pending.undo)
 
-        player.state.value = PlayerUiState(itemId = "li_1", positionSec = 11_525.0)
         jumps.undo(pending)
-        assertEquals("play $s li_2 50.0", player.calls.last())
+        assertEquals("playAt $s li_2 50.0", player.calls.last())
         jumps.consume(pending)
         assertNull(jumps.pending.value)
     }
 
-    @Test fun jumpToTheEnd_ofTheLoadedTitle_seeksThere_andUndoSeeksBack() = runBlocking {
+    @Test fun jumpToTheEnd_ofTheShownTitle_goesThroughPlayAt_andUndoToo() = runBlocking {
         db.listenLogDao().upsert(entry("one", "li_1", noon - 1_000, start = 100.0, end = 400.0))
         val vm = vm()
         val item = vm.awaitState { it.ids().isNotEmpty() }.days.single().items.single()
@@ -165,9 +184,35 @@ class LogbookViewModelTest {
 
         vm.jump(item, fromStart = false)
 
-        assertEquals(listOf("seekAndPlay 400.0"), player.calls)
+        assertEquals(listOf("playAt $s li_1 400.0"), player.calls)
         jumps.undo(jumps.pending.value!!)
-        assertEquals("seekAndPlay 21600.0", player.calls.last())
+        assertEquals("playAt $s li_1 21600.0", player.calls.last())
+    }
+
+    /** The morning after: the title is only shown, the start fails or does nothing; no "jumped to". */
+    @Test fun aJumpThatStartsNothing_offersNoUndo() = runBlocking {
+        db.listenLogDao().upsert(entry("one", "li_1", noon - 1_000, start = 100.0, end = 400.0))
+        val vm = vm()
+        val item = vm.awaitState { it.ids().isNotEmpty() }.days.single().items.single()
+        player.state.value = PlayerUiState(itemId = "li_1", positionSec = 21_600.0)
+        player.works = false
+
+        vm.jump(item, fromStart = true)
+        kotlinx.coroutines.delay(600)
+
+        assertEquals(listOf("playAt $s li_1 100.0"), player.calls)
+        assertNull(jumps.pending.value)
+    }
+
+    @Test fun aJumpThatEndsInAnError_offersNoUndo() = runBlocking {
+        db.listenLogDao().upsert(entry("one", "li_1", noon - 1_000))
+        val vm = vm()
+        val item = vm.awaitState { it.ids().isNotEmpty() }.days.single().items.single()
+        player.works = false
+        vm.jump(item, fromStart = true)
+        player.state.value = PlayerUiState(itemId = "li_1", positionSec = 100.0, error = io.wolftown.lauschig.R.string.error_not_downloaded_offline)
+        kotlinx.coroutines.delay(600)
+        assertNull(jumps.pending.value)
     }
 
     @Test fun withNothingLoaded_thereIsNoUndo() = runBlocking {
