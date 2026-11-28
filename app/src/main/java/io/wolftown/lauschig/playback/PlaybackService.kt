@@ -64,6 +64,7 @@ import io.wolftown.lauschig.queue.QueueAdvancer
 import io.wolftown.lauschig.queue.queueEntryState
 import io.wolftown.lauschig.queue.queueOwner
 import io.wolftown.lauschig.sync.LibrarySync
+import io.wolftown.lauschig.sync.SyncStamps
 import io.wolftown.lauschig.sync.SyncTrigger
 import io.wolftown.lauschig.widget.WidgetPublisher
 import io.wolftown.lauschig.widget.WidgetSource
@@ -113,6 +114,7 @@ class PlaybackService : MediaLibraryService() {
     @Inject lateinit var progressDao: ProgressDao
     @Inject lateinit var sessionDao: SessionDao
     @Inject lateinit var listenLogDao: ListenLogDao
+    @Inject lateinit var syncStamps: SyncStamps
     @Inject lateinit var streamMonitor: StreamMonitor
     @Inject lateinit var titleAudioDao: TitleAudioDao
     @Inject lateinit var playbackSettings: PlaybackSettings
@@ -253,7 +255,9 @@ class PlaybackService : MediaLibraryService() {
             appScope.launch { lastPlayed.set(LastPlayed(serverId, itemId, at), account ?: accountStore.account.first()?.serverId) }
         }).also { it.start() }
 
-        val tracker = ProgressTracker(progressDao, sessionDao, clock = System::currentTimeMillis, scope = scope, recorder = ListenLogRecorder(listenLogDao))
+        val tracker = ProgressTracker(progressDao, sessionDao, clock = System::currentTimeMillis, scope = scope, recorder = ListenLogRecorder(listenLogDao, noteStarted = { now ->
+            if (syncStamps.get(ListenLogRecorder.STARTED_STAMP) == null) syncStamps.set(ListenLogRecorder.STARTED_STAMP, now)
+        }))
         bridge = PlaybackProgressBridge(p, tracker, { serverId, itemId -> loadPlayable(itemDao, episodeDao, serverId, itemId) }, scope)
             .also { p.addListener(it) }
         // Where the sleep timer stopped stays marked in the listening log.

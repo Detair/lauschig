@@ -20,6 +20,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -348,5 +349,121 @@ class PlaybackProgressBridgeTest {
         br.onPositionDiscontinuity(old, p.positionInfo(), Player.DISCONTINUITY_REASON_SEEK); runCurrent()
         assertEquals(10.0, db.progressDao().get(s, "A")!!.currentTimeSec, 0.0)
         assertEquals(800.0, logOfA().single().endSec, 0.0)
+    }
+    private suspend fun logOf(id: String) = db.listenLogDao().observeForKey(s, id, 0).first().sortedBy { it.startedAt }
+
+    /** ExoPlayer buffers (not playing, still meaning to) and plays on. */
+    private fun TestScope.bufferAndResume(p: FakePlayerState, br: PlaybackProgressBridge) {
+        p.playing = false; p.playWhenReady = true; p.state = Player.STATE_BUFFERING
+        br.onIsPlayingChanged(false); runCurrent()
+        p.playing = true; p.state = Player.STATE_READY
+        br.onIsPlayingChanged(true); runCurrent()
+    }
+
+    @Test fun naturalFileTransition_withBuffering_staysOneEntry() = runTest {
+        val p = FakePlayerState().apply { items = factory.build(a, null); index = 0; positionMs = 580_000; playing = true }
+        val br = bridge(p)
+        br.onIsPlayingChanged(true); runCurrent()
+        advanceTimeBy(20_000); p.positionMs = 600_000; runCurrent()
+        val old = p.positionInfo()
+        p.index = 1; p.positionMs = 0
+        br.onPositionDiscontinuity(old, p.positionInfo(), Player.DISCONTINUITY_REASON_AUTO_TRANSITION)
+        br.onMediaItemTransition(p.items[1], Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
+        bufferAndResume(p, br)
+        advanceTimeBy(10_000); p.positionMs = 10_000; runCurrent()
+        val e = logOfA().single()
+        assertEquals(580.0, e.startSec, 0.0)
+        assertEquals(610.0, e.endSec, 0.0)
+    }
+
+    @Test fun severalShortSeeksInARow_stayOneEntry() = runTest {
+        val (p, br) = playingA() // 800 s
+        seekWhilePlaying(p, br, toIndex = 1, toMs = 230_000) // +30
+        seekWhilePlaying(p, br, toIndex = 1, toMs = 250_000) // +20
+        seekWhilePlaying(p, br, toIndex = 1, toMs = 235_000) // -15
+        advanceTimeBy(10_000); p.positionMs = 245_000; runCurrent()
+        val e = logOfA().single()
+        assertEquals(800.0, e.startSec, 0.0)
+        assertEquals(845.0, e.endSec, 0.0)
+    }
+
+    @Test fun theRewindOnResume_continuesTheEntry() = runTest {
+        val (p, br) = playingA()
+        advanceTimeBy(15_000); p.positionMs = 220_000; runCurrent()
+        p.playing = false
+        br.onIsPlayingChanged(false); runCurrent()
+        advanceTimeBy(2 * 60_000)
+        // Resumed; the comfort layer rewinds 10 s right then, while the player means to play.
+        p.playing = true
+        br.onIsPlayingChanged(true)
+        val old = p.positionInfo()
+        p.positionMs = 210_000; p.playWhenReady = true
+        br.onPositionDiscontinuity(old, p.positionInfo(), Player.DISCONTINUITY_REASON_SEEK)
+        runCurrent()
+        advanceTimeBy(10_000); p.positionMs = 220_000; runCurrent()
+        val e = logOfA().single()
+        assertEquals(800.0, e.startSec, 0.0)
+        assertEquals(820.0, e.endSec, 0.0)
+    }
+
+    @Test fun sleepMark_beforeThePauseArrives_andAfterIt() = runTest {
+        val (p, br) = playingA()
+        advanceTimeBy(10_000); runCurrent()
+        br.markSleepTimer() // the timer's pause is still on its way
+        p.playing = false
+        br.onIsPlayingChanged(false); runCurrent()
+        assertEquals(io.wolftown.lauschig.db.entities.ListenLogEntity.END_SLEEP_TIMER, logOfA().single().endReason)
+
+        advanceTimeBy(60_000)
+        p.playing = true
+        br.onIsPlayingChanged(true); runCurrent() // a new entry: the marked one stays
+        advanceTimeBy(10_000); runCurrent()
+        p.playing = false
+        br.onIsPlayingChanged(false); runCurrent()
+        br.markSleepTimer(); runCurrent() // after the pause
+        val (first, second) = logOfA()
+        assertEquals(io.wolftown.lauschig.db.entities.ListenLogEntity.END_SLEEP_TIMER, first.endReason)
+        assertEquals(io.wolftown.lauschig.db.entities.ListenLogEntity.END_SLEEP_TIMER, second.endReason)
+    }
+
+    @Test fun anotherTitleMidPlay_endsTheFirstEntry_andBeginsOneForTheNew() = runTest {
+        val (p, br) = playingA() // 5 s at 800 s
+        advanceTimeBy(10_000); runCurrent()
+        val old = p.switchToB()
+        br.onPositionDiscontinuity(old, p.positionInfo(), Player.DISCONTINUITY_REASON_REMOVE)
+        br.onMediaItemTransition(p.items[0], Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
+        br.onIsPlayingChanged(false)
+        runCurrent()
+        p.playing = true; p.state = Player.STATE_READY
+        br.onIsPlayingChanged(true); runCurrent()
+        advanceTimeBy(10_000); p.positionMs = 909_000; runCurrent()
+        val a = logOfA().single()
+        assertEquals(800.0, a.endSec, 0.0)
+        assertEquals(15.0, a.listenedSec, 0.001)
+        val b = logOf("B").single()
+        assertEquals(899.0, b.startSec, 0.0)
+        assertEquals(909.0, b.endSec, 0.0)
+    }
+
+    @Test fun theEnd_afterABufferingPause_stillClosesTheEntryAsHeardToTheEnd() = runTest {
+        val p = FakePlayerState().apply { items = factory.build(a, null); index = 1; positionMs = 280_000; playing = true }
+        val br = bridge(p)
+        br.onIsPlayingChanged(true); runCurrent()
+        advanceTimeBy(18_000); p.positionMs = 298_000; runCurrent()
+        // Buffering just before the end: the tracker stops counting.
+        p.playing = false; p.playWhenReady = true; p.state = Player.STATE_BUFFERING
+        br.onIsPlayingChanged(false); runCurrent()
+        val sessionBefore = db.sessionDao().unsynced(s).single()
+        p.positionMs = 300_000; p.state = Player.STATE_ENDED
+        br.onPlaybackStateChanged(Player.STATE_ENDED); runCurrent()
+        val e = logOfA().single()
+        assertEquals(io.wolftown.lauschig.db.entities.ListenLogEntity.END_FINISHED, e.endReason)
+        assertEquals(900.0, e.endSec, 0.0)
+        assertEquals(18.0, e.listenedSec, 0.001)
+        // The session as before the log: the listening time is unchanged, the position the end.
+        val session = db.sessionDao().unsynced(s).single()
+        assertEquals(sessionBefore.timeListeningSec, session.timeListeningSec, 0.0)
+        assertEquals(900.0, session.currentTimeSec, 0.0)
+        assertTrue(db.progressDao().get(s, "A")!!.isFinished)
     }
 }

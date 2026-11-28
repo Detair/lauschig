@@ -111,12 +111,16 @@ class LogbookRepositoryTest {
         db.episodeDao().replaceForItem(s, "pod", listOf(EpisodeEntity(s, "pod", "ep", "Folge 3")))
         db.listenLogDao().upsert(ListenLogEntity("a", s, "li_1", "x", 3, 4, 150.0, 190.0, 40.0))
         db.listenLogDao().upsert(ListenLogEntity("b", s, "pod~ep", "y", 2, 3, 0.0, 40.0, 40.0))
+        db.listenLogDao().upsert(ListenLogEntity("noEpisodeRow", s, "pod~gone", "z", 0, 1, 0.0, 40.0, 40.0))
         db.listeningSessionDao().upsertAll(listOf(ListeningSessionEntity(s, "gone", "", "Gelöscht", null, 1, 2, 30.0, 100.0, 40.0)))
         val repo = LogbookRepository(
             { flowOf(null) }, db.historyDao(), db.sessionDao(), db.listeningSessionDao(), db.listenLogDao(), db.itemDao(), db.episodeDao(), db.chapterDao(),
             coverPath = { sid, id -> "/covers/$sid/$id.jpg" }, io = kotlinx.coroutines.Dispatchers.Unconfined,
         )
-        val (a, b, gone) = repo.observeItems(s, null, since = 0).first()
+        val (a, b, gone, noEpisodeRow) = repo.observeItems(s, null, since = 0).first()
+        // An episode without its own row cannot be played: the podcast alone is not enough.
+        assertEquals("Der Podcast", noEpisodeRow.title)
+        assertFalse(noEpisodeRow.known)
         assertEquals("Das Buch", a.title)
         assertEquals("Zwei", a.chapterTitle)
         assertEquals("/covers/$s/li_1.jpg", a.coverPath)

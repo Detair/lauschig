@@ -17,6 +17,7 @@ import io.wolftown.lauschig.sync.ListeningSessionSync
 import io.wolftown.lauschig.ui.nav.Logbook
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -29,7 +30,6 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Instant
@@ -54,6 +54,8 @@ data class LogbookUiState(
     val online: Boolean = true,
     /** The local date the day labels ("today", "yesterday") count from. */
     val today: LocalDate? = null,
+    /** How many periods of [LogbookViewModel.DAYS_PER_PAGE] days this state shows. */
+    val pages: Int = 1,
 )
 
 /**
@@ -97,7 +99,7 @@ class LogbookViewModel(
         combine(repo.observeItems(owner, key, since), repo.observeOldest(owner, key), online) { items, oldest, on ->
             LogbookUiState(
                 loading = false, days = groupByDay(items, z), canFilter = openedFor != null, filtered = q.filtered,
-                hasOlder = oldest != null && oldest < since, online = on, today = today,
+                hasOlder = oldest != null && oldest < since, online = on, today = today, pages = q.pages,
             )
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LogbookUiState(canFilter = openedFor != null, filtered = openedFor != null))
@@ -121,7 +123,25 @@ class LogbookViewModel(
         if (openedFor != null) filterOn.value = on
     }
 
-    fun loadOlder() = pages.update { it + 1 }
+    private var olderJob: Job? = null
+
+    /**
+     * "Load older": the next [DAYS_PER_PAGE] days. The oldest start counts rows the log never shows (too short, the server
+     * copy of this device's session), so a period may bring nothing: then it goes on to the next, until an entry comes
+     * or nothing older is left (at most [MAX_OLDER_STEPS] periods per tap).
+     */
+    fun loadOlder() {
+        if (olderJob?.isActive == true) return
+        olderJob = viewModelScope.launch {
+            val shown = state.value.days.sumOf { it.items.size }
+            repeat(MAX_OLDER_STEPS) {
+                val target = pages.value + 1
+                pages.value = target
+                val s = state.first { !it.loading && it.pages == target }
+                if (s.days.sumOf { it.items.size } > shown || !s.hasOlder) return@launch
+            }
+        }
+    }
 
     /** Plays the entry's title from its start ([fromStart]) or its end; a title the device does not know stays untouched. */
     fun jump(item: LogbookItem, fromStart: Boolean) {
@@ -133,6 +153,7 @@ class LogbookViewModel(
     companion object {
         private const val TAG = "LogbookViewModel"
         const val DAYS_PER_PAGE = 90
+        private const val MAX_OLDER_STEPS = 40
         private const val ONLINE_WAIT_MS = 10_000L
 
         /** Entries by the local day they started on (an entry over midnight stays on its first day), newest first. */

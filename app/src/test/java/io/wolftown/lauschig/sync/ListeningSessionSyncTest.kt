@@ -101,7 +101,7 @@ class ListeningSessionSyncTest {
         UserListeningSessionDto(
             id = id, libraryItemId = item, episodeId = episode, mediaType = if (episode == null) "book" else "podcast",
             displayTitle = if (episode == null) "Buch" else "Folge", displayAuthor = "Autor", mediaMetadata = SessionMediaMetadataDto(if (episode == null) "Buch" else "Podcast"),
-            duration = 3600.0, timeListening = listened, currentTime = 120.0, startedAt = startedAt, updatedAt = updatedAt,
+            duration = 3600.0, timeListening = listened, startTime = 0.0, currentTime = 120.0, startedAt = startedAt, updatedAt = updatedAt,
             deviceInfo = DeviceInfoDto(clientName = "Lauschig", model = "Pixel 8"),
         )
 
@@ -720,5 +720,13 @@ class ListeningSessionSyncTest {
         assertEquals(listOf(1 to 0), server.asked) // nothing newer: no page read
         assertEquals(HistoryLoad.INCOMPLETE, history())
         assertTrue(rows().all { it.startTimeSec == null })
+    }
+
+    @Test fun aSessionWithoutAStart_staysWithoutOne() = runTest {
+        server.sessions = listOf(session("noStart", now).copy(startTime = null))
+        sync().sync(s)
+        assertNull(rows().single().startTimeSec)
+        // A full run from the first page is enough for the stamp, whatever the server leaves out.
+        assertEquals(HistoryLoad.NONE, history())
     }
 }

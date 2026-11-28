@@ -270,4 +270,32 @@ class ListenLogRecorderTest {
         assertEquals(705.0, session.currentTimeSec, 0.0)
         assertTrue(entries().isEmpty())
     }
+    @Test fun theFirstEntry_notesWhenThisDeviceBeganToRecord_oncePerProcess() = runTest {
+        val noted = mutableListOf<Long>()
+        val t = ProgressTracker(
+            db.progressDao(), db.sessionDao(), clock = { currentTime }, scope = backgroundScope, newId = { "sess${sessionIds++}" },
+            recorder = ListenLogRecorder(db.listenLogDao(), newId = { "e${entryIds++}" }, noteStarted = { noted += it }),
+        )
+        advanceTimeBy(5_000)
+        t.play(); listen(10); t.onPaused()
+        advanceTimeBy(20 * 60_000)
+        t.play(); listen(10); t.onPaused()
+        assertEquals(listOf(5_000L), noted)
+        // The session of that first entry began at the noted time, not before.
+        assertEquals(5_000L, sessions().first().startedAt)
+    }
+
+    @Test fun theEnd_whileNotCounting_closesTheEntry_withoutAddingTime() = runTest {
+        val t = tracker()
+        pos = 970.0
+        t.play(duration = 1000.0); listen(20)
+        t.onPaused() // buffering just before the end
+        val before = sessions().single()
+        t.onEnded()
+        val e = entries().single()
+        assertEquals(ListenLogEntity.END_FINISHED, e.endReason)
+        assertEquals(1000.0, e.endSec, 0.0)
+        assertEquals(20.0, e.listenedSec, 0.001)
+        assertEquals(before.timeListeningSec, sessions().single().timeListeningSec, 0.0)
+    }
 }

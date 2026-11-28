@@ -17,7 +17,16 @@ import io.wolftown.lauschig.playback.PlayableKey
 import io.wolftown.lauschig.ui.common.CoverPathCache
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import io.wolftown.lauschig.db.entities.ListenLogEntity
+import io.wolftown.lauschig.db.entities.LocalSessionEntity
+import io.wolftown.lauschig.playback.ListenLogRecorder
+import io.wolftown.lauschig.sync.SyncStamps
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -56,47 +65,81 @@ class LogbookRepository(
     /** The downloaded cover of a library item, if there is one (touches the file system). */
     private val coverPath: (serverId: String, itemId: String) -> String? = { _, _ -> null },
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    /**
+     * Since when this device records its log (epoch ms; [ListenLogRecorder.STARTED_STAMP]); null if it never did. Only
+     * sessions that began before are shown as coarse entries of their own (rule 2 of [LogbookAggregation]).
+     */
+    private val logSince: suspend () -> Long? = { null },
+    /** Quiet time before a burst of writes (a save writes the session and the entry) is shown once. */
+    private val settleMs: Long = SETTLE_MS,
 ) {
     @Inject constructor(
         apiProvider: ApiProvider, history: HistoryDao, sessions: SessionDao, listening: ListeningSessionDao, log: ListenLogDao,
-        items: ItemDao, episodes: EpisodeDao, chapters: ChapterDao, covers: CoverPathCache,
-    ) : this(apiProvider::meApi, history, sessions, listening, log, items, episodes, chapters, covers::pathFor)
+        items: ItemDao, episodes: EpisodeDao, chapters: ChapterDao, covers: CoverPathCache, stamps: SyncStamps,
+    ) : this(
+        apiProvider::meApi, history, sessions, listening, log, items, episodes, chapters, covers::pathFor,
+        logSince = { stamps.get(ListenLogRecorder.STARTED_STAMP) },
+    )
 
     /**
      * Entries started at or after [since] (epoch ms), newest first. With [itemKey] those of that title on [serverId] (the
      * device library's id for a device title); without, every title of the account [serverId] and of the device library.
      */
-    fun observe(serverId: String, itemKey: String?, since: Long): Flow<List<LogbookEntry>> {
+    fun observe(serverId: String, itemKey: String?, since: Long): Flow<List<LogbookEntry>> = flow {
+        val recordingSince = logSince()
+        val build = { segments: List<ListenLogEntity>, local: List<LocalSessionEntity>, server: List<ServerSession> ->
+            LogbookAggregation.build(segments, local, server, recordingSince)
+        }
         if (itemKey != null) {
             val server = if (DeviceLibrary.isLocal(serverId, itemKey)) flowOf(emptyList())
             else combine(listening.observeForKeySince(serverId, itemKey, since), history.observeForKeySince(serverId, itemKey, since), LogbookAggregation::mergeServer)
-            return combine(log.observeForKey(serverId, itemKey, since), sessions.observeForKeySince(serverId, itemKey, since), server, LogbookAggregation::build)
+            emitAll(combine(log.observeForKey(serverId, itemKey, since), sessions.observeForKeySince(serverId, itemKey, since), server, build))
+        } else {
+            val owners = owners(serverId)
+            val server = if (DeviceLibrary.isLocal(serverId)) flowOf(emptyList())
+            else combine(listening.observeSince(serverId, since), history.observeSince(serverId, since), LogbookAggregation::mergeServer)
+            emitAll(combine(log.observeSince(owners, since), sessions.observeSinceIn(owners, since), server, build))
         }
-        val owners = owners(serverId)
-        val server = if (DeviceLibrary.isLocal(serverId)) flowOf(emptyList())
-        else combine(listening.observeSince(serverId, since), history.observeSince(serverId, since), LogbookAggregation::mergeServer)
-        return combine(log.observeSince(owners, since), sessions.observeSinceIn(owners, since), server, LogbookAggregation::build)
     }
 
-    /** [observe] with the titles, covers and chapters; the lookups run off the main thread. */
-    fun observeItems(serverId: String, itemKey: String?, since: Long): Flow<List<LogbookItem>> =
-        observe(serverId, itemKey, since).map { describe(it) }.flowOn(io)
+    /**
+     * [observe] with the titles, covers and chapters, off the main thread. While a title plays, every save writes the
+     * session and the entry: the burst is shown once ([settleMs]), an unchanged list not again, and a title's name,
+     * cover and chapters are looked up once per collection (a title or chapters not known yet are asked again).
+     */
+    @OptIn(FlowPreview::class)
+    fun observeItems(serverId: String, itemKey: String?, since: Long): Flow<List<LogbookItem>> = flow {
+        val titles = HashMap<Pair<String, String>, Title>()
+        val chapterLists = HashMap<Pair<String, String>, List<ChapterEntity>>()
+        emitAll(
+            observe(serverId, itemKey, since).debounce(settleMs).distinctUntilChanged()
+                .map { describe(it, titles, chapterLists) }.distinctUntilChanged(),
+        )
+    }.flowOn(io)
 
     /** The oldest start the log of [observe] could show, null for none: whether older entries are left to load. */
     fun observeOldest(serverId: String, itemKey: String?): Flow<Long?> =
-        if (itemKey != null) log.observeOldestForKey(serverId, itemKey) else log.observeOldest(owners(serverId), serverId)
+        (if (itemKey != null) log.observeOldestForKey(serverId, itemKey) else log.observeOldest(owners(serverId), serverId)).distinctUntilChanged()
 
     private fun owners(serverId: String) = listOf(serverId, DeviceLibrary.SERVER_ID).distinct()
 
     private class Title(val title: String?, val coverPath: String?, val coverVersion: Long, val known: Boolean)
 
-    private suspend fun describe(entries: List<LogbookEntry>): List<LogbookItem> {
-        val titles = HashMap<Pair<String, String>, Title>()
-        val chapterLists = HashMap<Pair<String, String>, List<ChapterEntity>>()
+    /** [titles] and [chapterLists] keep what was found across emissions; what was not found is asked again next time. */
+    private suspend fun describe(
+        entries: List<LogbookEntry>,
+        titles: MutableMap<Pair<String, String>, Title>,
+        chapterLists: MutableMap<Pair<String, String>, List<ChapterEntity>>,
+    ): List<LogbookItem> {
+        val missingTitles = HashMap<Pair<String, String>, Title>()
+        val missingChapters = HashSet<Pair<String, String>>()
         return entries.map { e ->
             val key = e.serverId to e.itemKey
-            val t = titles.getOrPut(key) { title(e.serverId, e.itemKey) }
-            val chapterList = if (e.itemKey.isEmpty()) emptyList() else chapterLists.getOrPut(key) { chapters.forItem(e.serverId, e.itemKey) }
+            val t = titles[key] ?: missingTitles[key] ?: title(e.serverId, e.itemKey).also { if (it.known) titles[key] = it else missingTitles[key] = it }
+            val chapterList = when {
+                e.itemKey.isEmpty() || key in missingChapters -> emptyList()
+                else -> chapterLists[key] ?: chapters.forItem(e.serverId, e.itemKey).also { if (it.isEmpty()) missingChapters += key else chapterLists[key] = it }
+            }
             val chapter = chapterList.lastOrNull { it.startSec <= e.startSec + CHAPTER_SLACK_SEC }
             LogbookItem(e, t.title ?: e.serverTitle, t.coverPath, t.coverVersion, chapter?.title, t.known)
         }
@@ -109,7 +152,9 @@ class LogbookRepository(
         val episodeId = parsed.episodeId
         val episode = if (episodeId != null) episodes.get(serverId, parsed.libraryItemId, episodeId) else null
         val name = episode?.title?.takeIf { it.isNotBlank() } ?: item.title.takeIf { it.isNotBlank() }
-        return Title(name, coverPath(serverId, parsed.libraryItemId), item.coverUpdatedAt, known = true)
+        // An episode plays only with its own row (`loadPlayable`); the podcast alone is not enough.
+        val known = episodeId == null || episode != null
+        return Title(name, coverPath(serverId, parsed.libraryItemId), item.coverUpdatedAt, known)
     }
 
     /** Replaces the per-title cache with the server's newest [LIMIT] sessions; offline is a no-op, a failure throws and keeps the cache. */
@@ -130,6 +175,9 @@ class LogbookRepository(
 
     companion object {
         const val LIMIT = 100
+
+        /** Long enough to join the writes of one save, short enough not to be seen. */
+        const val SETTLE_MS = 200L
 
         /** A start a hair before a chapter's (float noise, a seek that landed just short) still counts as in it. */
         private const val CHAPTER_SLACK_SEC = 0.5

@@ -25,6 +25,11 @@ class ListenLogRecorder(
     private val gapMs: Long = GAP_MS,
     private val jumpSec: Double = JUMP_SEC,
     private val minListenedSec: Double = MIN_LISTENED_SEC,
+    /**
+     * Notes once when this device began to record (the logbook shows only older sessions without entries as coarse
+     * entries, see `LogbookAggregation`); keeps an earlier time. Called before the first entry of each process.
+     */
+    private val noteStarted: suspend (now: Long) -> Unit = {},
 ) {
     /** The entry being recorded, or the last one recorded (it may be continued). */
     private var current: ListenLogEntity? = null
@@ -37,6 +42,9 @@ class ListenLogRecorder(
 
     /** The short entries a previous process left behind were deleted. */
     private var cleaned = false
+
+    /** [noteStarted] ran in this process. */
+    private var noted = false
 
     /** Playback (re)started at [positionSec] in the tracker's session [sessionId]: continues the last entry or begins one. */
     suspend fun begin(sessionId: String, serverId: String, itemKey: String, positionSec: Double, now: Long) {
@@ -79,6 +87,19 @@ class ListenLogRecorder(
         start(e.sessionId, e.serverId, e.itemKey, toSec, now, keepCarry = true)
     }
 
+    /**
+     * The title [itemKey] of [serverId] ended while the tracker was not counting (it buffered just before the end): the
+     * last entry of that title, if it is the current one, ends at [endSec] and is marked heard to the end. No listening
+     * time is added.
+     */
+    suspend fun finish(serverId: String, itemKey: String, endSec: Double, now: Long) {
+        val e = current ?: return
+        if (e.serverId != serverId || e.itemKey != itemKey || e.endReason == ListenLogEntity.END_FINISHED) return
+        val done = e.copy(endedAt = now, endSec = endSec, endReason = ListenLogEntity.END_FINISHED)
+        current = done
+        dao.upsert(done)
+    }
+
     /** The sleep timer stopped the playback: marks the current entry, or the last one if it ended at most a minute ago. */
     suspend fun markSleepTimer(now: Long) {
         val e = current ?: return
@@ -90,6 +111,10 @@ class ListenLogRecorder(
 
     private suspend fun start(sessionId: String, serverId: String, itemKey: String, positionSec: Double, now: Long, keepCarry: Boolean = false) {
         if (!keepCarry) carriedSec = 0.0
+        if (!noted) {
+            noteStarted(now)
+            noted = true
+        }
         val previous = current
         val entry = ListenLogEntity(newId(), serverId, itemKey, sessionId, now, now, positionSec, positionSec, 0.0)
         current = entry
@@ -110,6 +135,9 @@ class ListenLogRecorder(
 
         /** Shorter entries are deleted and never shown. */
         const val MIN_LISTENED_SEC = 5.0
+
+        /** Device stamp (`SyncStamps`, no server suffix: it outlives a sign-out) of [noteStarted]. */
+        const val STARTED_STAMP = "listen_log_since"
 
         /** The sleep timer marks an entry that ended at most this long ago. */
         const val SLEEP_MARK_WINDOW_MS = 60_000L

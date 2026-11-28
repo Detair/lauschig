@@ -148,8 +148,10 @@ class ProgressTracker(
         val finished = ended || finishedAt(pos, t.durationSec)
         progressDao.saveLocal(t.serverId, t.itemId, pos, t.durationSec, finished, now)
         session = session?.copy(currentTimeSec = pos, timeListeningSec = listening, updatedAt = now)?.also { sessionDao.upsert(it) }
-        // Only while playing: a seek while paused moves the progress, not the entry (the next start decides about it).
+        // Only while playing: a seek while paused moves the progress, not the entry (the next start decides about it). The end
+        // of the title always closes the entry, also after a buffering pause just before it.
         if (wasPlaying) record { it.update(pos, delta, now, finished = ended) }
+        else if (ended) record { it.finish(t.serverId, t.itemId, pos, now) }
     }
 
     /** Runs [block] on the listening log; its failure never reaches the caller (the progress is saved already). */

@@ -53,7 +53,8 @@ data class UserListeningSessionDto(
     val mediaMetadata: SessionMediaMetadataDto? = null,
     @Serializable(with = FlexibleDoubleSerializer::class) val duration: Double = 0.0,
     @Serializable(with = FlexibleDoubleSerializer::class) val timeListening: Double = 0.0,
-    @Serializable(with = FlexibleDoubleSerializer::class) val startTime: Double = 0.0,
+    /** Where the session started; null when the server leaves it out (the listening log then estimates it, "about"). */
+    @Serializable(with = FlexibleDoubleSerializer::class) val startTime: Double? = null,
     @Serializable(with = FlexibleDoubleSerializer::class) val currentTime: Double = 0.0,
     val startedAt: Long,
     val updatedAt: Long,

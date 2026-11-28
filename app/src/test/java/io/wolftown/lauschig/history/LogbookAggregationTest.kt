@@ -46,6 +46,17 @@ class LogbookAggregationTest {
         assertNull(e.endReason)
     }
 
+    /** Since the log records, a session without entries had only too short ones (deleted): it shows nothing. */
+    @Test fun rule2_onlyForSessionsFromBeforeTheLog() {
+        val log = LogbookAggregation.build(
+            emptyList(),
+            listOf(local("before", startedAt = 999, listened = 30.0), local("tinyEntriesOnly", startedAt = 1_000, listened = 8.0)),
+            emptyList(),
+            recordingSince = 1_000,
+        )
+        assertEquals(listOf("before"), log.map { it.id })
+    }
+
     @Test fun rule3_theServerCopyOfALocalSession_isDropped() {
         val log = LogbookAggregation.build(
             listOf(segment("a", "sess", 1)),

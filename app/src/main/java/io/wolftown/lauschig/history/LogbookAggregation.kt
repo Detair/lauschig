@@ -53,7 +53,9 @@ data class ServerSession(
  * server sessions. It replaces the history per title, which showed one row per session.
  *
  * 1. Every entry of this device with at least [MIN_LISTENED_SEC] is an entry "this device", exact.
- * 2. A session of this device without an entry (recorded before the log existed, or the log failed) is one coarse entry.
+ * 2. A session of this device without an entry that began before this device recorded its log (`recordingSince`; all
+ *    of them if it never did) is one coarse entry. A later session without an entry is not shown: its entries were all
+ *    too short and deleted (or the log failed), and a coarse entry would show what rule 5 hides.
  * 3. A server session whose id is a session of this device is dropped: 1 or 2 cover it (sessions are uploaded under
  *    their own id).
  * 4. Every other server session is an entry of another device. Without a known start the start is estimated as the end
@@ -63,7 +65,12 @@ data class ServerSession(
 object LogbookAggregation {
     const val MIN_LISTENED_SEC = 5.0
 
-    fun build(segments: List<ListenLogEntity>, local: List<LocalSessionEntity>, server: List<ServerSession>): List<LogbookEntry> {
+    fun build(
+        segments: List<ListenLogEntity>,
+        local: List<LocalSessionEntity>,
+        server: List<ServerSession>,
+        recordingSince: Long? = null,
+    ): List<LogbookEntry> {
         val out = ArrayList<LogbookEntry>(segments.size + local.size + server.size)
         val withSegments = HashSet<String>()
         for (e in segments) {
@@ -76,7 +83,7 @@ object LogbookAggregation {
         val localIds = HashSet<String>()
         for (l in local) {
             localIds += l.id
-            if (l.id in withSegments) continue
+            if (l.id in withSegments || (recordingSince != null && l.startedAt >= recordingSince)) continue
             out += LogbookEntry(
                 l.id, l.serverId, l.itemId, l.startedAt, l.updatedAt, l.startTimeSec, l.currentTimeSec, l.timeListeningSec,
                 deviceName = null, thisDevice = true,
