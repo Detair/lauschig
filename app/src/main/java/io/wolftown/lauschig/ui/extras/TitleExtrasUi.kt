@@ -3,6 +3,7 @@ package io.wolftown.lauschig.ui.extras
 import io.wolftown.lauschig.local.DeviceLibrary
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,7 +17,6 @@ import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.AlertDialog
@@ -46,11 +46,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.wolftown.lauschig.R
 import io.wolftown.lauschig.bookmarks.BookmarkRules
 import io.wolftown.lauschig.db.entities.BookmarkEntity
-import io.wolftown.lauschig.history.History
-import io.wolftown.lauschig.history.HistoryEntry
+import io.wolftown.lauschig.history.LogbookItem
+import io.wolftown.lauschig.ui.logbook.LogbookEntrySheet
+import io.wolftown.lauschig.ui.logbook.logbookItems
 import io.wolftown.lauschig.ui.detail.formatClock
-import java.text.DateFormat
-import java.util.Date
 
 /** "1 h 5 min", "12 min", "40 s". */
 @Composable
@@ -110,28 +109,6 @@ fun LazyListScope.bookmarkItems(
     }
 }
 
-/** History rows (newest first): when, from → to, how long; tap plays from where the session ended. */
-fun LazyListScope.historyItems(entries: List<HistoryEntry>, onJump: (HistoryEntry) -> Unit) {
-    items(entries, key = { "hist:${it.id}" }, contentType = { "history" }) { e -> HistoryRow(e) { onJump(e) } }
-}
-
-@Composable
-private fun HistoryRow(e: HistoryEntry, onClick: () -> Unit) {
-    val format = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
-    val device = if (e.thisDevice) stringResource(R.string.history_this_device) else e.deviceName
-    val detail = listOfNotNull(
-        stringResource(R.string.history_range, formatClock(e.startSec), formatClock(e.endSec)),
-        stringResource(R.string.history_listened, listenedText(e.listenedSec)),
-        device,
-    ).joinToString(" · ")
-    ListItem(
-        headlineContent = { Text(format.format(Date(e.startedAt))) },
-        supportingContent = { Text(detail) },
-        leadingContent = { Icon(Icons.Rounded.History, contentDescription = null) },
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).testTag("history:${e.id}"),
-    )
-}
-
 @Composable
 private fun Hint(text: String, modifier: Modifier = Modifier) = Text(
     text,
@@ -172,23 +149,36 @@ fun BookmarksContent(key: String, positionSec: Double, onDone: () -> Unit, viewM
     }
 }
 
-/** Listening history of [key] (a tab of the contents sheet); refreshed from the server when online, else what is stored. */
+/**
+ * The listening log of [key] (a tab of the contents sheet); refreshed from the server when online, else what is stored.
+ * A tap on an entry offers to play from its start or end ([LogbookEntrySheet]; a jump closes the sheet, [onDone]);
+ * "show all" opens the log page ([onShowAll]).
+ */
 @Composable
-fun HistoryContent(key: String, onDone: () -> Unit, viewModel: TitleExtrasViewModel = hiltViewModel()) {
-    LaunchedEffect(key) { viewModel.refreshHistory(key) }
-    val history by remember(key) { viewModel.history(key) }.collectAsStateWithLifecycle(History(emptyList(), 0.0))
+fun LogbookContent(key: String, onDone: () -> Unit, onShowAll: () -> Unit, viewModel: TitleExtrasViewModel = hiltViewModel()) {
+    LaunchedEffect(key) { viewModel.refreshLogbook(key) }
+    val entries by remember(key) { viewModel.logbook(key) }.collectAsStateWithLifecycle(emptyList())
     val online by viewModel.online.collectAsStateWithLifecycle(true)
+    var open by remember { mutableStateOf<LogbookItem?>(null) }
     Column(Modifier.fillMaxWidth().padding(top = 4.dp).testTag("historyTab")) {
-        HistorySummary(history, online)
-        LazyColumn { historyItems(history.entries) { viewModel.jumpTo(key, it.endSec); onDone() } }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { LogbookSummary(entries, online) }
+            TextButton(onClick = onShowAll, modifier = Modifier.padding(end = 8.dp).testTag("logbookShowAll")) { Text(stringResource(R.string.logbook_show_all)) }
+        }
+        LazyColumn { logbookItems(entries, onOpen = { open = it }, onJump = { item, fromStart -> viewModel.jumpFromLog(item, fromStart); onDone() }) }
+    }
+    open?.let { item ->
+        LogbookEntrySheet(item, onJump = { viewModel.jumpFromLog(item, it); onDone() }, onDismiss = { open = null })
     }
 }
 
 @Composable
-private fun HistorySummary(history: History, online: Boolean) {
-    if (history.entries.isEmpty()) Hint(stringResource(R.string.history_empty))
-    else Hint(stringResource(R.string.history_total, listenedText(history.totalListenedSec)))
-    if (!online) Hint(stringResource(R.string.history_offline_hint))
+private fun LogbookSummary(entries: List<LogbookItem>, online: Boolean) {
+    Column {
+        if (entries.isEmpty()) Hint(stringResource(R.string.logbook_empty))
+        else Hint(stringResource(R.string.history_total, listenedText(entries.sumOf { it.entry.listenedSec })))
+        if (!online) Hint(stringResource(R.string.logbook_offline_hint))
+    }
 }
 
 /** The "play next" queue (a tab of the contents sheet): tap plays now ([onDone] closes the sheet), arrows reorder, cross removes. */
@@ -221,16 +211,18 @@ fun QueueContent(onDone: () -> Unit, viewModel: TitleExtrasViewModel = hiltViewM
 }
 
 /**
- * Detail-page sections: the title's bookmarks (jump/edit/delete; new ones are set in the player) and its listening
- * history (first [HISTORY_PREVIEW] entries, then "show more"). Nothing is shown for a title without either.
+ * Detail-page sections: the title's bookmarks (jump/edit/delete; new ones are set in the player) and its listening log
+ * (the newest [LOGBOOK_PREVIEW] entries, then "show more", which opens the log page filtered to the title). A tap on an
+ * entry opens its sheet ([onOpenEntry]). Nothing is shown for a title without either.
  */
 fun LazyListScope.titleExtrasSections(
     key: String,
     bookmarks: List<BookmarkEntity>,
-    history: History,
-    showAllHistory: Boolean,
+    logbook: List<LogbookItem>,
     online: Boolean,
-    onShowAllHistory: () -> Unit,
+    onShowLogbook: () -> Unit,
+    onOpenEntry: (LogbookItem) -> Unit,
+    onJumpEntry: (LogbookItem, fromStart: Boolean) -> Unit,
     onJump: (Double) -> Unit,
     onEditBookmark: (BookmarkEntity) -> Unit,
     onDeleteBookmark: (BookmarkEntity) -> Unit,
@@ -239,22 +231,24 @@ fun LazyListScope.titleExtrasSections(
         item("bookmarks-title") { SectionTitle(stringResource(R.string.bookmarks_title)) }
         bookmarkItems(bookmarks, onJump = { onJump(it.timeSec) }, onEdit = onEditBookmark, onDelete = onDeleteBookmark)
     }
-    if (history.entries.isNotEmpty()) {
+    if (logbook.isNotEmpty()) {
         item("history-title") {
             Column {
-                SectionTitle(stringResource(R.string.history_title))
-                HistorySummary(history, online)
+                SectionTitle(stringResource(R.string.logbook_title))
+                LogbookSummary(logbook, online)
             }
         }
-        val shown = if (showAllHistory) history.entries else history.entries.take(HISTORY_PREVIEW)
-        historyItems(shown) { onJump(it.endSec) }
-        if (shown.size < history.entries.size) {
-            item("history-more") { TextButton(onClick = onShowAllHistory, modifier = Modifier.padding(horizontal = 8.dp)) { Text(stringResource(R.string.history_show_more)) } }
+        val shown = logbook.take(LOGBOOK_PREVIEW)
+        logbookItems(shown, onOpen = onOpenEntry, onJump = onJumpEntry)
+        if (shown.size < logbook.size) {
+            item("history-more") {
+                TextButton(onClick = onShowLogbook, modifier = Modifier.padding(horizontal = 8.dp).testTag("logbookMore")) { Text(stringResource(R.string.history_show_more)) }
+            }
         }
     }
 }
 
-const val HISTORY_PREVIEW = 5
+const val LOGBOOK_PREVIEW = 5
 
 @Composable
 private fun SectionTitle(text: String) = Text(

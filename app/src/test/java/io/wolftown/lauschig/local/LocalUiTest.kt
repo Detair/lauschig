@@ -22,7 +22,7 @@ import io.wolftown.lauschig.db.entities.LocalFolderEntity
 import io.wolftown.lauschig.download.DownloadFiles
 import io.wolftown.lauschig.download.DownloadManager
 import io.wolftown.lauschig.download.DownloadProgress
-import io.wolftown.lauschig.history.HistoryRepository
+import io.wolftown.lauschig.history.logbookRepository
 import io.wolftown.lauschig.net.FakeAccountStore
 import io.wolftown.lauschig.playback.PlayerController
 import io.wolftown.lauschig.playback.PlayerUiState
@@ -207,7 +207,7 @@ class LocalUiTest {
         }
         val vm = viewModels.own(
             TitleExtrasViewModel(
-                store, db.bookmarkDao(), HistoryRepository({ flowOf(null) }, db.historyDao(), db.sessionDao()), db.queueDao(),
+                store, db.bookmarkDao(), db.logbookRepository(), db.queueDao(),
                 db.itemDao(), db.episodeDao(), Player(), flowOf(ConnectionState.Offline), sync,
             ),
         )

@@ -31,4 +31,17 @@ class SettingsStatsEntryTest {
         rule.onNodeWithTag("openStats").performClick()
         assertEquals(1, opened)
     }
+
+    @Test fun listeningLog_sitsBesideTheStatistics_andOpens() {
+        var opened = 0
+        rule.setContent {
+            LauschigTheme {
+                SettingsScreen(SettingsUiState(), onBack = {}, onOpenCleanup = {}, onNextVolume = {}, onWifiOnly = {}, onCleanupReminder = {}, onOpenLogbook = { opened++ })
+            }
+        }
+        val tree = rule.onRoot().printToString()
+        assertTrue(tree.indexOf("Everything you heard") in tree.indexOf("Listening time, streaks") until tree.indexOf("Playback"))
+        rule.onNodeWithTag("openLogbook").performClick()
+        assertEquals(1, opened)
+    }
 }

@@ -97,6 +97,12 @@ class SleepTimer(
     private var itemId: String? = null
     private var chimeOn = true
 
+    /**
+     * Called right after the timer itself paused the playback at its end (not on cancel, not when a shake extends it);
+     * the playback service marks the listening log's entry there. Set and cleared on the main thread.
+     */
+    var onSleepStopped: (() -> Unit)? = null
+
     init {
         scope.launch { chimeEnabled.collect { chimeOn = it } }
     }
@@ -138,6 +144,7 @@ class SleepTimer(
         if (effect.playChime && chimeOn) chime.play()
         if (effect.pause) {
             player.pause()
+            onSleepStopped?.invoke()
             finish()
             return
         }

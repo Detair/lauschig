@@ -73,7 +73,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** The tabs of the player's contents sheet, in their order. */
+/** The tabs of the player's contents sheet, in their order; [History] is the title's listening log. */
 enum class ContentsTab(val label: Int) {
     Chapters(R.string.player_chapters),
     Queue(R.string.player_queue),
@@ -82,7 +82,7 @@ enum class ContentsTab(val label: Int) {
 }
 
 /**
- * The contents of the queue, bookmark and history tabs (they need Hilt, so the route supplies them). Each gets a
+ * The contents of the queue, bookmark and listening log tabs (they need Hilt, so the route supplies them). Each gets a
  * `done` callback that closes the sheet (after a jump, a start from the queue).
  */
 @Immutable
@@ -125,7 +125,7 @@ fun ContentsBanner(chapters: List<ChapterRow>, onClick: () -> Unit, modifier: Mo
 }
 
 /**
- * One sheet for everything inside the title: chapters, the queue, bookmarks and the listening history, as tabs. It
+ * One sheet for everything inside the title: chapters, the queue, bookmarks and the listening log, as tabs. It
  * keeps one height whatever the tab, so switching never makes it jump.
  */
 @OptIn(ExperimentalMaterial3Api::class)

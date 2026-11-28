@@ -64,11 +64,13 @@ fun ItemDetailEntry(
     modifier: Modifier = Modifier,
     onOpenItem: (itemId: String) -> Unit = {},
     onOpenBrowse: (BrowseKind, String) -> Unit = { _, _ -> },
+    /** The listening log page filtered to a title (its playable key). */
+    onOpenLogbook: (key: String) -> Unit = {},
     kind: ItemKindViewModel = hiltViewModel(),
 ) {
     when (kind.isPodcast.collectAsStateWithLifecycle().value) {
         null -> Unit
         true -> PodcastRoute(onBack, modifier)
-        false -> ItemDetailRoute(onBack, modifier, onOpenItem, onOpenBrowse)
+        false -> ItemDetailRoute(onBack, modifier, onOpenItem, onOpenBrowse, onOpenLogbook)
     }
 }

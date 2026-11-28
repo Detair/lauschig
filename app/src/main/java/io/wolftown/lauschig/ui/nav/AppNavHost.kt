@@ -34,6 +34,7 @@ import io.wolftown.lauschig.ui.tvsetup.TvHandoverRoute
 import io.wolftown.lauschig.ui.discover.DiscoverRoute
 import io.wolftown.lauschig.ui.downloads.DownloadsRoute
 import io.wolftown.lauschig.ui.library.LibraryRoute
+import io.wolftown.lauschig.ui.logbook.LogbookRoute
 import io.wolftown.lauschig.ui.podcast.ItemDetailEntry
 import io.wolftown.lauschig.ui.profiles.ProfilePickerRoute
 import io.wolftown.lauschig.ui.review.YearReviewRoute
@@ -79,6 +80,7 @@ fun AppNavHost(
                     onOpenAdmin = { navController.navigate(ServerAdmin) },
                     onOpenNavigation = { navController.navigate(NavigationSettings) },
                     onOpenStats = { navController.navigate(Stats) },
+                    onOpenLogbook = { navController.navigate(Logbook()) },
                     onOpenProfiles = onOpenProfiles,
                 )
             }
@@ -100,9 +102,11 @@ fun AppNavHost(
                     onBack = { navController.popBackStack() }, onOpenItem = { navController.navigate(ItemDetail(it)) },
                     onOpenAchievements = { navController.navigate(AchievementsPage) { launchSingleTop = true } },
                     onOpenReview = { navController.navigate(YearReviewPage(it)) { launchSingleTop = true } },
+                    onOpenLogbook = { navController.navigate(Logbook()) },
                 )
             }
         }
+        composable<Logbook> { ReadableWidth { LogbookRoute(onBack = { navController.popBackStack() }) } }
         composable<AchievementsPage> { ReadableWidth { AchievementsRoute(onBack = { navController.popBackStack() }) } }
         // Over the whole window: the frame hides its tabs and the mini player (see isOnYearReview); the story centres itself.
         composable<YearReviewPage> { YearReviewRoute(onClose = { navController.popBackStack() }) }
@@ -133,6 +137,7 @@ fun AppNavHost(
                     onBack = { navController.popBackStack() },
                     onOpenItem = { navController.navigate(ItemDetail(it)) },
                     onOpenBrowse = { kind, name -> navController.navigate(Browse(kind, name)) },
+                    onOpenLogbook = { navController.navigate(Logbook(it)) },
                 )
             }
         }

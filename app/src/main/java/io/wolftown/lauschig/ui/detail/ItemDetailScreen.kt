@@ -93,7 +93,7 @@ import io.wolftown.lauschig.R
 import io.wolftown.lauschig.admin.ItemAdminMenu
 import io.wolftown.lauschig.catalog.Catalog
 import io.wolftown.lauschig.db.entities.BookmarkEntity
-import io.wolftown.lauschig.history.History
+import io.wolftown.lauschig.history.LogbookItem
 import io.wolftown.lauschig.ui.adaptive.LocalReadableGutter
 import io.wolftown.lauschig.ui.common.CoverArt
 import io.wolftown.lauschig.ui.common.CoverShapes
@@ -108,6 +108,7 @@ import io.wolftown.lauschig.ui.extras.BookmarkNoteDialog
 import io.wolftown.lauschig.ui.extras.TitleExtrasViewModel
 import io.wolftown.lauschig.ui.extras.listenedText
 import io.wolftown.lauschig.ui.extras.titleExtrasSections
+import io.wolftown.lauschig.ui.logbook.LogbookEntrySheet
 import io.wolftown.lauschig.ui.nav.BrowseKind
 import io.wolftown.lauschig.ui.theme.animateCoverTint
 
@@ -117,17 +118,19 @@ fun ItemDetailRoute(
     modifier: Modifier = Modifier,
     onOpenItem: (itemId: String) -> Unit = {},
     onOpenBrowse: (BrowseKind, String) -> Unit = { _, _ -> },
+    /** The listening log page, filtered to this title (its key). */
+    onOpenLogbook: (key: String) -> Unit = {},
     viewModel: ItemDetailViewModel = hiltViewModel(),
     extrasViewModel: TitleExtrasViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val askNotifications = rememberNotificationPermissionOnce()
     val key = state.itemId
-    LaunchedEffect(key) { if (key.isNotEmpty()) extrasViewModel.refreshHistory(key) }
+    LaunchedEffect(key) { if (key.isNotEmpty()) extrasViewModel.refreshLogbook(key) }
     val bookmarks by remember(key) { extrasViewModel.bookmarks(key) }.collectAsStateWithLifecycle(emptyList())
-    val history by remember(key) { extrasViewModel.history(key) }.collectAsStateWithLifecycle(History(emptyList(), 0.0))
+    val logbook by remember(key) { extrasViewModel.logbook(key.ifEmpty { null }) }.collectAsStateWithLifecycle(emptyList())
     val online by extrasViewModel.online.collectAsStateWithLifecycle(true)
-    var allHistory by rememberSaveable { mutableStateOf(false) }
+    var openEntry by remember { mutableStateOf<LogbookItem?>(null) }
     var editing by remember { mutableStateOf<BookmarkEntity?>(null) }
     val context = LocalContext.current
     ItemDetailScreen(
@@ -147,8 +150,10 @@ fun ItemDetailRoute(
         onOpenBrowse = onOpenBrowse,
         extras = {
             titleExtrasSections(
-                key, bookmarks, history, allHistory, online,
-                onShowAllHistory = { allHistory = true },
+                key, bookmarks, logbook, online,
+                onShowLogbook = { onOpenLogbook(key) },
+                onOpenEntry = { openEntry = it },
+                onJumpEntry = extrasViewModel::jumpFromLog,
                 onJump = { extrasViewModel.jumpTo(key, it) },
                 onEditBookmark = { editing = it },
                 onDeleteBookmark = extrasViewModel::deleteBookmark,
@@ -158,6 +163,7 @@ fun ItemDetailRoute(
     editing?.let { row ->
         BookmarkNoteDialog(stringResource(R.string.bookmark_edit_title), row.note, onSave = { extrasViewModel.editBookmark(row, it); editing = null }, onDismiss = { editing = null })
     }
+    openEntry?.let { item -> LogbookEntrySheet(item, onJump = { extrasViewModel.jumpFromLog(item, it) }, onDismiss = { openEntry = null }) }
 }
 
 /** Below this height the cover moves beside the texts (see [headerBesideCover]). */
@@ -199,7 +205,7 @@ fun ItemDetailScreen(
     topActions: @Composable () -> Unit = {},
     finished: @Composable () -> Unit = {},
     onOpenBrowse: (BrowseKind, String) -> Unit = { _, _ -> },
-    /** Bookmarks and listening history sections (see `titleExtrasSections`). */
+    /** Bookmarks and listening log sections (see `titleExtrasSections`). */
     extras: LazyListScope.() -> Unit = {},
 ) {
     val settledOffline = LocalOfflineDimming.current

@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Pause
@@ -86,7 +87,7 @@ import io.wolftown.lauschig.ui.common.QuickDownload
 import io.wolftown.lauschig.ui.common.coverModel
 import io.wolftown.lauschig.ui.detail.rememberNotificationPermissionOnce
 import io.wolftown.lauschig.ui.extras.BookmarksContent
-import io.wolftown.lauschig.ui.extras.HistoryContent
+import io.wolftown.lauschig.ui.extras.LogbookContent
 import io.wolftown.lauschig.ui.extras.QueueContent
 import io.wolftown.lauschig.ui.theme.TINT_FADE_MS
 import io.wolftown.lauschig.ui.theme.controlColorOn
@@ -102,6 +103,8 @@ fun PlayerRoute(
     onClose: () -> Unit,
     onOpenDetails: (itemId: String) -> Unit,
     modifier: Modifier = Modifier,
+    /** The listening log page, filtered to the playing title (its playable key). */
+    onOpenLogbook: (key: String) -> Unit = {},
     viewModel: PlayerViewModel = hiltViewModel(),
     actions: ItemActionsViewModel = hiltViewModel(),
     comfortViewModel: ComfortViewModel = hiltViewModel(),
@@ -115,6 +118,7 @@ fun PlayerRoute(
         state, onClose, modifier,
         // The player's id is the playable key; details open on the library item (the podcast for an episode).
         onOpenDetails = { itemId?.let { onOpenDetails(PlayableKey.parse(it).libraryItemId) } },
+        onOpenLogbook = { itemId?.let(onOpenLogbook) },
         download = download,
         onDownload = { itemId?.let { actions.download(it); askNotifications() } },
         onDeleteDownload = { itemId?.let(actions::deleteDownload) },
@@ -131,7 +135,7 @@ fun PlayerRoute(
         contents = PlayerContents(
             queue = { done -> QueueContent(done) },
             bookmarks = { done -> itemId?.let { BookmarksContent(it, state.chapterStartSec + state.chapterPositionSec, done) } },
-            history = { done -> itemId?.let { HistoryContent(it, done) } },
+            history = { done -> itemId?.let { key -> LogbookContent(key, done, onShowAll = { done(); onOpenLogbook(key) }) } },
         ),
         comfort = {
             ComfortButtons(
@@ -210,6 +214,8 @@ fun PlayerScreen(
     onChapter: (Int) -> Unit = {},
     onSpeed: (Float) -> Unit = {},
     onOpenDetails: () -> Unit = {},
+    /** The listening log of the playing title (the top bar's log button). */
+    onOpenLogbook: () -> Unit = {},
     download: QuickDownload = QuickDownload.None,
     onDownload: () -> Unit = {},
     onDeleteDownload: () -> Unit = {},
@@ -262,6 +268,9 @@ fun PlayerScreen(
             }
             if (state.itemId != null) {
                 if (!DeviceLibrary.isLocalKey(state.itemId)) DownloadIconButton(download, onDownload = onDownload, onDelete = onDeleteDownload)
+                IconButton(onClick = onOpenLogbook, modifier = Modifier.testTag("playerLogbook")) {
+                    Icon(Icons.Rounded.History, stringResource(R.string.logbook_open))
+                }
                 IconButton(onClick = onOpenDetails, modifier = Modifier.testTag("playerDetails")) { Icon(Icons.Rounded.Info, detailsLabel) }
                 topActions()
             }

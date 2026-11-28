@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import io.wolftown.lauschig.StubMeApi
 import io.wolftown.lauschig.absapi.auth.AbsUser
+import io.wolftown.lauschig.absapi.me.DeviceInfoDto
 import io.wolftown.lauschig.absapi.me.LocalSessionsBody
 import io.wolftown.lauschig.absapi.me.LocalSessionsResult
 import io.wolftown.lauschig.absapi.me.MeApi
@@ -100,7 +101,8 @@ class ListeningSessionSyncTest {
         UserListeningSessionDto(
             id = id, libraryItemId = item, episodeId = episode, mediaType = if (episode == null) "book" else "podcast",
             displayTitle = if (episode == null) "Buch" else "Folge", displayAuthor = "Autor", mediaMetadata = SessionMediaMetadataDto(if (episode == null) "Buch" else "Podcast"),
-            duration = 3600.0, timeListening = listened, currentTime = 120.0, startedAt = startedAt, updatedAt = updatedAt,
+            duration = 3600.0, timeListening = listened, startTime = 0.0, currentTime = 120.0, startedAt = startedAt, updatedAt = updatedAt,
+            deviceInfo = DeviceInfoDto(clientName = "Lauschig", model = "Pixel 8"),
         )
 
     private suspend fun rows(): List<ListeningSessionEntity> = db.listeningSessionDao().observeAll(s).first()
@@ -537,9 +539,9 @@ class ListeningSessionSyncTest {
         sync(maxPages = 1).sync(s) // whatever runs
 
         val keys = ListeningSessionSync.keys(s)
-        assertEquals(9, keys.size)
+        assertEquals(10, keys.size)
         assertTrue(keys.all { it.endsWith(":$s") })
-        assertTrue(keys.count { stamps.get(it) != null } >= 8)
+        assertTrue(keys.count { stamps.get(it) != null } >= 9)
         stamps.removeServer(s)
         assertTrue(keys.all { stamps.get(it) == null })
     }
@@ -554,7 +556,7 @@ class ListeningSessionSyncTest {
         sync().sync(s)
 
         val byId = rows().associateBy { it.id }
-        assertEquals(ListeningSessionEntity(s, "b", "li_1", "Buch", "Autor", now - 60_000, now, 42.0, 3600.0, 120.0), byId["b"])
+        assertEquals(ListeningSessionEntity(s, "b", "li_1", "Buch", "Autor", now - 60_000, now, 42.0, 3600.0, 120.0, startTimeSec = 0.0, deviceName = "Pixel 8"), byId["b"])
         assertEquals("li_pod~ep_1", byId.getValue("e").itemKey)
         assertEquals("Podcast", byId.getValue("e").title) // the podcast, not the episode: the statistics count items
         assertEquals("", byId.getValue("gone").itemKey)
@@ -663,5 +665,68 @@ class ListeningSessionSyncTest {
         sync().sync(s) // resumes at page 1
 
         assertEquals(1L, stamps.get("listening_sessions_unreadable:$s"))
+    }
+    // --- listening log (database version 12) ----------------------------------------------------------------------------
+
+    @Test fun rows_carryTheStart_andTheDeviceName() = runTest {
+        server.sessions = listOf(
+            session("named", now).copy(startTime = 30.0, deviceInfo = DeviceInfoDto(deviceName = "Fabians Handy", model = "Pixel 8", clientName = "Lauschig")),
+            session("model", now - 1).copy(deviceInfo = DeviceInfoDto(deviceName = " ", model = "Pixel 8", clientName = "Lauschig")),
+            session("client", now - 2).copy(deviceInfo = DeviceInfoDto(clientName = "Abs Web")),
+            session("none", now - 3).copy(deviceInfo = null),
+        )
+
+        sync().sync(s)
+
+        val byId = rows().associateBy { it.id }
+        assertEquals(30.0, byId.getValue("named").startTimeSec!!, 0.0)
+        assertEquals("Fabians Handy", byId.getValue("named").deviceName)
+        assertEquals("Pixel 8", byId.getValue("model").deviceName)
+        assertEquals("Abs Web", byId.getValue("client").deviceName)
+        assertEquals(null, byId.getValue("none").deviceName)
+    }
+
+    /** An install from before version 12: complete stamps, rows without start and device. */
+    private suspend fun completeHistoryFromBeforeTheLog() {
+        server.sessions = sessions(30)
+        sync().sync(s)
+        db.listeningSessionDao().upsertAll(rows().map { it.copy(startTimeSec = null, deviceName = null) })
+        stamps.remove(ListeningSessionSync.log12Key(s))
+        server.asked.clear()
+        now += hour
+    }
+
+    @Test fun withoutTheLogStamp_theHistoryIsIncompleteOnce_theNextFullRunFillsTheRows() = runTest {
+        completeHistoryFromBeforeTheLog()
+        assertEquals(HistoryLoad.INCOMPLETE, history())
+
+        sync().sync(s)
+
+        assertEquals(listOf(full to 0), server.asked)
+        assertTrue(rows().all { it.startTimeSec != null && it.deviceName == "Pixel 8" })
+        assertEquals(HistoryLoad.NONE, history())
+        server.asked.clear()
+        now += hour
+        sync().sync(s)
+        assertEquals(listOf(1 to 0), server.asked) // once only
+    }
+
+    @Test fun withoutTheLogStamp_onAMeteredNetwork_waitsForWifi() = runTest {
+        completeHistoryFromBeforeTheLog()
+        unmetered = false
+
+        sync().sync(s)
+
+        assertEquals(listOf(1 to 0), server.asked) // nothing newer: no page read
+        assertEquals(HistoryLoad.INCOMPLETE, history())
+        assertTrue(rows().all { it.startTimeSec == null })
+    }
+
+    @Test fun aSessionWithoutAStart_staysWithoutOne() = runTest {
+        server.sessions = listOf(session("noStart", now).copy(startTime = null))
+        sync().sync(s)
+        assertNull(rows().single().startTimeSec)
+        // A full run from the first page is enough for the stamp, whatever the server leaves out.
+        assertEquals(HistoryLoad.NONE, history())
     }
 }

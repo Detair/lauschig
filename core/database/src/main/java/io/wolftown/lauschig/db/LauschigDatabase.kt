@@ -23,6 +23,7 @@ import io.wolftown.lauschig.db.dao.QueueDao
 import io.wolftown.lauschig.db.dao.LocalLibraryDao
 import io.wolftown.lauschig.db.dao.ListeningSessionDao
 import io.wolftown.lauschig.db.dao.AchievementSeenDao
+import io.wolftown.lauschig.db.dao.ListenLogDao
 import io.wolftown.lauschig.db.entities.AudioFileEntity
 import io.wolftown.lauschig.db.entities.BookmarkEntity
 import io.wolftown.lauschig.db.entities.CollectionEntity
@@ -42,6 +43,7 @@ import io.wolftown.lauschig.db.entities.LocalFolderEntity
 import io.wolftown.lauschig.db.entities.LocalTitleEntity
 import io.wolftown.lauschig.db.entities.ListeningSessionEntity
 import io.wolftown.lauschig.db.entities.AchievementSeenEntity
+import io.wolftown.lauschig.db.entities.ListenLogEntity
 
 @Database(
     entities = [
@@ -50,10 +52,11 @@ import io.wolftown.lauschig.db.entities.AchievementSeenEntity
         ExternalSeriesEntity::class, TitleAudioEntity::class,
         BookmarkEntity::class, QueueEntity::class, HistorySessionEntity::class, CollectionEntity::class, CollectionEntryEntity::class,
         LocalFolderEntity::class, LocalTitleEntity::class, ListeningSessionEntity::class, AchievementSeenEntity::class,
+        ListenLogEntity::class,
     ],
-    version = 11,
+    version = 12,
     exportSchema = true,
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8), AutoMigration(from = 8, to = 9), AutoMigration(from = 9, to = 10), AutoMigration(from = 10, to = 11)],
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8), AutoMigration(from = 8, to = 9), AutoMigration(from = 9, to = 10), AutoMigration(from = 10, to = 11), AutoMigration(from = 11, to = 12)],
 )
 @TypeConverters(Converters::class)
 abstract class LauschigDatabase : RoomDatabase() {
@@ -76,4 +79,5 @@ abstract class LauschigDatabase : RoomDatabase() {
     abstract fun listeningSessionDao(): ListeningSessionDao
     abstract fun achievementSeenDao(): AchievementSeenDao
     abstract fun accountDataDao(): AccountDataDao
+    abstract fun listenLogDao(): ListenLogDao
 }

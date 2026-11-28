@@ -21,6 +21,10 @@ import kotlinx.coroutines.withContext
  * When the queue is replaced (another title), ExoPlayer has already swapped the timeline before the pause /
  * transition callbacks run. The old title is therefore saved from the discontinuity's old position, and its
  * position lambda refuses to read a queue that belongs to another title (the tracker then keeps its last value).
+ *
+ * A seek while the player means to play (`playWhenReady`; ExoPlayer is buffering already when it reports the seek) reaches
+ * the tracker as [ProgressTracker.onSeekWhilePlaying], in book-wide seconds, ahead of the pause and checkpoint the seek's
+ * buffering brings: the listening log ends its entry where the jump started.
  */
 class PlaybackProgressBridge(
     private val player: Player,
@@ -71,6 +75,21 @@ class PlaybackProgressBridge(
     // PositionInfo.mediaItem is the only way to identify the item of a queue that has already been replaced.
     @OptIn(UnstableApi::class)
     override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+        if (reason == Player.DISCONTINUITY_REASON_SEEK && player.playWhenReady) {
+            val from = oldPosition.mediaItem?.key()
+            if (from != null && from == newPosition.mediaItem?.key()) {
+                val fromIndex = oldPosition.mediaItemIndex
+                val fromMs = oldPosition.positionMs
+                val toIndex = newPosition.mediaItemIndex
+                val toMs = newPosition.positionMs
+                queue.trySend {
+                    val c = ctx
+                    if (c != null && c.key == from) {
+                        tracker.onSeekWhilePlaying(c.serverId, c.itemId, c.mapper.toGlobal(fromIndex, fromMs), c.mapper.toGlobal(toIndex, toMs))
+                    }
+                }
+            }
+        }
         if (reason == Player.DISCONTINUITY_REASON_SEEK && !player.isPlaying) {
             // Only persist a paused seek for the title being tracked, never for a title whose queue was replaced.
             val seeked = newPosition.mediaItem?.key()
@@ -91,6 +110,11 @@ class PlaybackProgressBridge(
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
         val itemId = mediaItem?.mediaMetadata?.extras?.getString(MediaItemFactory.EXTRA_ITEM_ID) ?: return
         if (player.isPlaying && itemId != ctx?.itemId) queue.trySend { startTracking() }
+    }
+
+    /** The sleep timer stopped the playback; in line behind the events before it. */
+    fun markSleepTimer() {
+        queue.trySend { tracker.markSleepTimer() }
     }
 
     /**

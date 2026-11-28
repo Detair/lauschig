@@ -41,7 +41,7 @@ import io.wolftown.lauschig.download.DownloadPrompts
 import io.wolftown.lauschig.download.DownloadSettings
 import io.wolftown.lauschig.download.MeteredDownload
 import io.wolftown.lauschig.download.PlayDownloadStarter
-import io.wolftown.lauschig.history.HistoryRepository
+import io.wolftown.lauschig.history.logbookRepository
 import io.wolftown.lauschig.net.FakeAccountStore
 import io.wolftown.lauschig.playback.LastPlayed
 import io.wolftown.lauschig.playback.LastPlayedStore
@@ -192,12 +192,12 @@ class LocalExclusionTest {
     // --- History ---------------------------------------------------------------------------------------------------
 
     @Test fun history_ofLocalTitles_isNeverFetched() = runTest {
-        val repo = HistoryRepository({ flowOf(me) }, db.historyDao(), db.sessionDao())
+        val repo = db.logbookRepository({ flowOf(me) })
         repo.refresh(dev, local)
         repo.refresh(s, local)
         assertTrue(me.calls.isEmpty())
         db.sessionDao().upsert(LocalSessionEntity("sd", dev, local, 0.0, 30.0, 30.0, 1, 2))
-        assertEquals(1, repo.observe(dev, local).first().entries.size)
+        assertEquals(1, repo.observe(dev, local, since = 0).first().size)
     }
 
     // --- Library sync ----------------------------------------------------------------------------------------------

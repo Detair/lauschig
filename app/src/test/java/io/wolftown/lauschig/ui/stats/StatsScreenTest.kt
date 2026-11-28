@@ -90,6 +90,7 @@ class StatsScreenTest {
     @Test fun noListening_showsTheEmptyState_loadingWhileTheServerIsAsked() {
         var state by mutableStateOf(StatsUiState(loading = false, refreshing = true))
         rule.setContent { LauschigTheme { StatsScreen(state, onBack = {}) } }
+        rule.onNodeWithTag("statsLogbook").assertExists()
         rule.onNodeWithTag("loadingState").assertExists()
         rule.onNodeWithText("Nothing listened yet").assertDoesNotExist()
 

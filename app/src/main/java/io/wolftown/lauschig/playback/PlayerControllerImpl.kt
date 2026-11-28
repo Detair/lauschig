@@ -455,6 +455,12 @@ class PlayerControllerImpl(
         refresh()
     }
 
+    override fun playAt(serverId: String, itemId: String, startSec: Double) {
+        val c = current
+        val held = c != null && c.item.item.serverId == serverId && c.item.item.id == itemId && facade.currentKey() == (serverId to itemId)
+        if (held) seekToAndPlay(startSec) else play(serverId, itemId, startSec)
+    }
+
     override fun seekToChapter(index: Int) {
         val c = current ?: return
         val chapter = c.item.chapters.getOrNull(index) ?: return

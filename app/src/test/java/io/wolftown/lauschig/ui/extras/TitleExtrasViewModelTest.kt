@@ -8,7 +8,7 @@ import io.wolftown.lauschig.account.Account
 import io.wolftown.lauschig.connection.ConnectionState
 import io.wolftown.lauschig.connection.ServerAddresses
 import io.wolftown.lauschig.db.LauschigDatabase
-import io.wolftown.lauschig.history.HistoryRepository
+import io.wolftown.lauschig.history.logbookRepository
 import io.wolftown.lauschig.net.FakeAccountStore
 import io.wolftown.lauschig.playback.PlayerController
 import io.wolftown.lauschig.playback.PlayerUiState
@@ -38,6 +38,7 @@ private class Recorder : PlayerController {
     override fun seekBy(deltaSec: Int) {}
     override fun seekTo(globalSec: Double) { calls += "seek $globalSec" }
     override fun seekToAndPlay(globalSec: Double) { calls += "seekAndPlay $globalSec" }
+    override fun playAt(serverId: String, itemId: String, startSec: Double) { calls += "playAt $itemId $startSec" }
     override fun seekToChapter(index: Int) {}
     override fun setSpeed(speed: Float) {}
 }
@@ -73,7 +74,7 @@ class TitleExtrasViewModelTest {
         store.acc.value = Account(s, "u", "n", false, ServerAddresses(null, null), emptySet())
         return viewModels.own(
             TitleExtrasViewModel(
-                store, db.bookmarkDao(), HistoryRepository({ flowOf(null) }, db.historyDao(), db.sessionDao()), queue,
+                store, db.bookmarkDao(), db.logbookRepository(), queue,
                 db.itemDao(), db.episodeDao(), player, flowOf(ConnectionState.Offline), sync,
             ),
         )
@@ -81,13 +82,14 @@ class TitleExtrasViewModelTest {
 
     private fun settle() = runBlocking { kotlinx.coroutines.delay(200) }
 
-    @Test fun jump_loadedTitle_seeksAndPlays_otherTitle_startsThere() {
+    /** The controller decides whether it holds the title (seek) or must start it ([PlayerController.playAt]). */
+    @Test fun bookmarkJump_goesThroughPlayAt_alsoForTheShownTitle() {
         val vm = vm()
         player.state.value = PlayerUiState(itemId = "b1")
         vm.jumpTo("b1", 125.0)
         vm.jumpTo("b2", 30.0)
         settle()
-        assertEquals(listOf("seekAndPlay 125.0", "play b2 30.0"), player.calls)
+        assertEquals(listOf("playAt b1 125.0", "playAt b2 30.0"), player.calls)
     }
 
     @Test fun bookmarkChanges_triggerTheBookmarkSyncOnly_andAddKeepsAnExistingNote() {

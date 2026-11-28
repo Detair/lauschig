@@ -79,7 +79,11 @@ data class DeviceInfoDto(
     val model: String? = null,
     val sdkVersion: String? = null,
     val deviceName: String? = null,
-)
+) {
+    /** What a list of sessions calls the device: its name, else its model, else the client's name; null for none. */
+    fun displayName(): String? =
+        deviceName?.takeIf { it.isNotBlank() } ?: model?.takeIf { it.isNotBlank() } ?: clientName?.takeIf { it.isNotBlank() }
+}
 
 @Serializable
 data class LocalSessionsResult(val results: List<LocalSessionResult>)
