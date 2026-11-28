@@ -63,9 +63,9 @@ import java.net.Socket
 /** No server answers; [refreshes] counts what would have reached one. */
 private class NoServer : LoginClient {
     var refreshes = 0
-    override suspend fun login(baseUrl: HttpUrl, request: LoginRequest): LoginResponse = throw IOException("no server")
-    override suspend fun status(baseUrl: HttpUrl): StatusResponse = throw IOException("no server")
-    override suspend fun refresh(baseUrl: HttpUrl, refreshToken: String): LoginResponse {
+    override suspend fun login(baseUrl: HttpUrl, request: LoginRequest, insecureTls: Set<String>): LoginResponse = throw IOException("no server")
+    override suspend fun status(baseUrl: HttpUrl, insecureTls: Set<String>): StatusResponse = throw IOException("no server")
+    override suspend fun refresh(baseUrl: HttpUrl, refreshToken: String, insecureTls: Set<String>): LoginResponse {
         refreshes++
         throw IOException("no server")
     }

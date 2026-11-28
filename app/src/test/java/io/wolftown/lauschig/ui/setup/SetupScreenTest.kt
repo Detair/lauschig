@@ -61,6 +61,27 @@ class SetupScreenTest {
         assertEquals(listOf("local:HTTPS", "public:HTTP"), picked)
     }
 
+    @Test fun theCertificateSwitch_showsWithAnHttpsAddress_andWarnsWhileOn() {
+        var state by mutableStateOf(SetupUiState(local = "192.168.1.5:13378"))
+        val switched = mutableListOf<Boolean>()
+        rule.setContent {
+            LauschigTheme { SetupScreen(state, {}, {}, {}, {}, {}, {}, {}, {}, {}, onInsecureTls = { switched += it }) }
+        }
+        rule.onNodeWithTag("setupInsecureTls").assertDoesNotExist()
+        state = state.copy(public = "abs.example.org")
+        rule.onNodeWithTag("setupInsecureTls").assertExists()
+        rule.onNodeWithTag("setupInsecureTlsWarning").assertDoesNotExist()
+        rule.onNodeWithTag("setupInsecureTls").performClick()
+        assertEquals(listOf(true), switched)
+        state = state.copy(insecureTls = true)
+        rule.onNodeWithTag("setupInsecureTlsWarning").assertExists()
+    }
+
+    @Test fun theCertificateSwitch_isFixedOnTheWayOfAForgottenPin() {
+        show(SetupUiState(public = "abs.example.org", insecureTls = true, unlockServerId = "aaaaaaaaaaaaaaaa"))
+        rule.onNodeWithTag("setupInsecureTls").assertIsNotEnabled()
+    }
+
     @Test fun theFirstForm_asAlways_withoutAWayBack() {
         show(SetupUiState())
         rule.onNodeWithText("Connect to Audiobookshelf").assertExists()

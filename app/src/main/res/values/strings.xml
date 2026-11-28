@@ -41,6 +41,8 @@
     <string name="setup_cleartext_title">Unencrypted connection</string>
     <string name="setup_cleartext_message">This address uses http:// and is unencrypted. Your password and listening data can be read by others on the network.\n\n%1$s\n\nOnly continue on a network you trust.</string>
     <string name="setup_cleartext_confirm">Use unencrypted</string>
+    <string name="setup_insecure_tls">Accept certificate errors</string>
+    <string name="setup_insecure_tls_warning">The app then no longer checks that it is really talking to your server. Only for your own server with a self-signed certificate. Addresses with a valid certificate are still checked.</string>
     <string name="setup_error_invalid_address">That address is not valid.</string>
     <string name="setup_error_unreachable">The server could not be reached.</string>
     <string name="setup_error_wrong_login">Username or password is wrong.</string>
@@ -602,6 +604,8 @@
     <string name="connection_last_sync_never">Progress not synced yet on this device</string>
     <string name="connection_pending">Waiting to be sent – progress: %1$d, listening sessions: %2$d</string>
     <string name="connection_no_socket">Lauschig keeps no live (socket) connection to the server; it syncs over HTTP.</string>
+    <string name="connection_insecure_tls">Certificate is not checked</string>
+    <string name="connection_insecure_tls_hint">“Accept certificate errors” is on for this account\'s https addresses.</string>
     <string name="connection_reconnect">Reconnect</string>
     <string name="connection_reconnecting">Checking all addresses …</string>
     <string name="connection_reconnect_online">Connected.</string>
@@ -1158,6 +1162,7 @@
     <string name="setup_unlock_title">Remove the protection</string>
     <string name="setup_unlock_intro">Sign in as %1$s. The protection of this profile is then removed and you switch to it.</string>
     <string name="setup_error_unlock_other">That is a different account. Nothing has changed.</string>
+    <string name="setup_error_certificate">The server\'s certificate was not accepted. If it is self-signed, you can turn on “Accept certificate errors” above.</string>
     <plurals name="pin_wrong">
         <item quantity="one">Wrong PIN. One more try before a wait.</item>
         <item quantity="other">Wrong PIN. %d more tries before a wait.</item>

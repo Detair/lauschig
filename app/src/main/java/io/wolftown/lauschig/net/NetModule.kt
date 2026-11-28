@@ -44,6 +44,7 @@ object NetModule {
     @Provides @Singleton
     fun apiProvider(store: AccountStore, resolver: AddressResolver): ApiProvider {
         // A server switch resets the shared state to Offline/checking first (never the old server's Online).
+        // ApiProvider adds the cleartext guard and the certificate exception of the signed-in account to this plain client.
         val connection = accountConnection(store.account, resolver::states)
         return ApiProvider(connection, OkHttpClient(), store, CoroutineScope(SupervisorJob() + Dispatchers.Default))
     }

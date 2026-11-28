@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -38,6 +39,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -56,6 +58,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -113,6 +116,7 @@ fun SetupRoute(onDone: () -> Unit, modifier: Modifier = Modifier, onBack: () -> 
         onPublic = viewModel::onPublicChanged,
         onLocalScheme = viewModel::onLocalSchemeChanged,
         onPublicScheme = viewModel::onPublicSchemeChanged,
+        onInsecureTls = viewModel::onInsecureTlsChanged,
         onUsername = viewModel::onUsernameChanged,
         onPassword = viewModel::onPasswordChanged,
         onSsidBinding = { on ->
@@ -152,6 +156,7 @@ fun SetupScreen(
     modifier: Modifier = Modifier,
     onLocalScheme: (AddressScheme) -> Unit = {},
     onPublicScheme: (AddressScheme) -> Unit = {},
+    onInsecureTls: (Boolean) -> Unit = {},
     /** „Profil hinzufügen“ only: back to the active account's pages. */
     onBack: () -> Unit = {},
     /** The device has a camera: the form offers to scan the addresses from another device's QR code. */
@@ -206,6 +211,8 @@ fun SetupScreen(
             state.public, onPublic, state.publicScheme, onPublicScheme, !state.addressesFixed,
             R.string.setup_public_address, R.string.setup_public_placeholder, "setupPublic", "setupPublicScheme",
         )
+
+        if (state.insecureTlsOffered) InsecureTlsSwitch(state.insecureTls, onInsecureTls, enabled = !state.addressesFixed && !state.loading)
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(
@@ -266,6 +273,30 @@ fun SetupScreen(
             confirmButton = { TextButton(onClick = onConfirmCleartext) { Text(stringResource(R.string.setup_cleartext_confirm)) } },
             dismissButton = { TextButton(onClick = onDismissCleartext) { Text(stringResource(R.string.setup_cancel)) } },
         )
+    }
+}
+
+/** "Zertifikatsfehler akzeptieren", and while it is on the warning what that means. */
+@Composable
+private fun InsecureTlsSwitch(checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            Modifier.fillMaxWidth()
+                .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+                .testTag("setupInsecureTls"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(stringResource(R.string.setup_insecure_tls), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            Switch(checked = checked, onCheckedChange = null, enabled = enabled)
+        }
+        if (checked) {
+            Text(
+                stringResource(R.string.setup_insecure_tls_warning),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.testTag("setupInsecureTlsWarning"),
+            )
+        }
     }
 }
 
@@ -349,4 +380,5 @@ internal fun SetupError.message(): Int = when (this) {
     SetupError.SSO_REDIRECT_NOT_ALLOWED -> R.string.setup_error_sso_redirect
     SetupError.SSO_FAILED -> R.string.setup_error_sso_failed
     SetupError.UNLOCK_OTHER_ACCOUNT -> R.string.setup_error_unlock_other
+    SetupError.CERTIFICATE -> R.string.setup_error_certificate
 }

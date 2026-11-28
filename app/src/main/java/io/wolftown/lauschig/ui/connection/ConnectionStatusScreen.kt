@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -97,6 +98,14 @@ fun ConnectionStatusScreen(
             ListItem(headlineContent = { Text(stringResource(R.string.connection_not_signed_in)) })
         }
         state.addresses.forEach { AddressItem(it, state.homeSsids, now) }
+        if (state.insecureTls) {
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.connection_insecure_tls)) },
+                supportingContent = { Text(stringResource(R.string.connection_insecure_tls_hint)) },
+                leadingContent = { Icon(Icons.Rounded.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                modifier = Modifier.testTag("connectionInsecureTls"),
+            )
+        }
         // For setting up another device: where the server is, and nothing about who signs in. Only with a server.
         state.serverQr?.let { code ->
             var shown by rememberSaveable { mutableStateOf(false) }

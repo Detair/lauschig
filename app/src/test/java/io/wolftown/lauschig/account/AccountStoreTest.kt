@@ -82,6 +82,38 @@ class AccountStoreTest {
         assertEquals(setOf("needs_reauth", "keep_downloads_on_clear"), rawKeys())
     }
 
+    @Test fun anAccountStoredBeforeTheCertificateException_readsWithoutOne() = runTest {
+        prefs.edit {
+            it[stringPreferencesKey("account_json")] = """{"serverId":"aaaaaaaaaaaaaaaa","userId":"u1","username":"fabian","isAdmin":false,""" +
+                """"local":null,"public":"https://abs.example.org/","homeSsids":[],"allowCleartext":[]}"""
+            it[stringPreferencesKey("access_token_enc")] = "enc:a1"
+            it[stringPreferencesKey("refresh_token_enc")] = "enc:r1"
+        }
+        val read = store.account.first()
+        assertEquals("fabian", read?.username)
+        assertEquals(emptySet<String>(), read?.allowInsecureTls)
+    }
+
+    @Test fun theCertificateException_survivesTheWayThereAndBack_activeAndSaved() = runTest {
+        val insecure = fabian.copy(
+            addresses = ServerAddresses("http://10.0.0.2:13378".toHttpUrl(), "https://abs.example.org:8443".toHttpUrl()),
+            allowInsecureTls = setOf("abs.example.org:8443"),
+        )
+        store.save(insecure, "a1", "r1")
+        assertEquals(insecure, store.account.first())
+        assertTrue(prefs.data.first()[stringPreferencesKey("account_json")]!!.contains("\"allowInsecureTls\":[\"abs.example.org:8443\"]"))
+        store.add(matthias, "a2", "r2") // the one with the exception is set aside, and keeps it
+        assertEquals(listOf(insecure), store.saved.first())
+        assertEquals(emptySet<String>(), store.account.first()?.allowInsecureTls)
+        store.activate(insecure.serverId)
+        assertEquals(insecure, store.account.first())
+    }
+
+    @Test fun anAccountWithoutTheException_isStoredAsBefore() = runTest {
+        store.save(fabian, "a1", "r1")
+        assertFalse(prefs.data.first()[stringPreferencesKey("account_json")]!!.contains("allowInsecureTls"))
+    }
+
     @Test fun aSingleAccount_isStoredWithTheOldKeysOnly() = runTest {
         store.save(fabian, "a1", "r1")
         store.markNeedsReauth(fabian.serverId)

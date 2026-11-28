@@ -56,6 +56,17 @@ class ConnectionStatusTest {
         listOf("fabian", "geheim", "Home", "u1", "0123456789abcdef").forEach { assertFalse(it, code.toString().contains(it)) }
     }
 
+    @Test fun theCertificateException_isShown_andTheServerQrCodeDoesNotCarryIt() {
+        assertFalse(ui().insecureTls)
+        val insecure = ConnectionStatusMapper.map(
+            account.copy(allowInsecureTls = setOf("abs.example.org:443")), ConnectionState.Offline, false, log, wifi, null, null, null,
+        )
+        assertTrue(insecure.insecureTls)
+        assertEquals(ui().serverQr, insecure.serverQr)
+        assertTrue(ConnectionDiagnostics.text(insecure, "0.1.0 (1)", "15 (API 35)", 12_000, ZoneId.of("UTC")).contains("Certificate check: off"))
+        assertFalse(ConnectionDiagnostics.text(ui(), "0.1.0 (1)", "15 (API 35)", 12_000, ZoneId.of("UTC")).contains("Certificate check"))
+    }
+
     @Test fun withoutAServer_thereIsNoServerQrCode() {
         assertEquals(null, ConnectionStatusMapper.map(null, ConnectionState.Offline, false, ConnectionLogState(), null, null, null, null).serverQr)
         val nowhere = account.copy(addresses = ServerAddresses(null, null, setOf("Home")))
