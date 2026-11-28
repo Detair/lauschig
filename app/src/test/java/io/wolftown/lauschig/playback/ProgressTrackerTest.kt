@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import io.wolftown.lauschig.db.LauschigDatabase
 import io.wolftown.lauschig.db.entities.ProgressEntity
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
@@ -227,5 +228,47 @@ class ProgressTrackerTest {
         pos = 60.0
         advanceTimeBy(9_000); runCurrent() // b keeps ticking
         assertEquals(60.0, db.progressDao().get(s, "b")!!.currentTimeSec, 0.0)
+    }
+    /**
+     * The listening log runs beside the sessions: the same play, jumps, pauses and title switch write exactly the same
+     * sessions (ids, listening time, positions, times) and the same progress with the log as without it.
+     */
+    @Test fun sessionsAndProgress_areTheSame_withTheListeningLog() = runTest {
+        suspend fun scenario(t: ProgressTracker) {
+            pos = 100.0
+            t.play("a")
+            repeat(13) { advanceTimeBy(1_000); pos += 1 }; runCurrent()
+            t.onSeekWhilePlaying(s, "a", pos, 900.0) // a chapter tapped: a new log entry, the same session
+            pos = 900.0
+            repeat(25) { advanceTimeBy(1_000); pos += 1 }; runCurrent()
+            t.onPaused()
+            advanceTimeBy(3 * 60_000)
+            t.play("a")
+            repeat(7) { advanceTimeBy(1_000); pos += 1 }; runCurrent()
+            t.markSleepTimer()
+            t.onPaused()
+            advanceTimeBy(20 * 60_000)
+            pos = 0.0
+            t.play("b")
+            repeat(12) { advanceTimeBy(1_000); pos += 1 }; runCurrent()
+            t.onEnded()
+        }
+        scenario(tracker())
+        val without = db.sessionDao().observeAll(s).first().sortedBy { it.id }
+        val progressWithout = listOf(db.progressDao().get(s, "a"), db.progressDao().get(s, "b"))
+        db.clearAllTables()
+        n = 0
+        val start = currentTime
+        val withLog = ProgressTracker(
+            db.progressDao(), db.sessionDao(), clock = { currentTime - start }, scope = backgroundScope, newId = { "sess${n++}" },
+            recorder = ListenLogRecorder(db.listenLogDao()),
+        )
+        scenario(withLog)
+        val with = db.sessionDao().observeAll(s).first().sortedBy { it.id }
+        assertEquals(without, with)
+        assertEquals(progressWithout, listOf(db.progressDao().get(s, "a"), db.progressDao().get(s, "b")))
+        assertEquals(2, without.size)
+        // The log saw the jump: two entries for a (before and after it; the resume continues the second), one for b.
+        assertEquals(3, db.listenLogDao().observeSince(listOf(s), 0).first().size)
     }
 }

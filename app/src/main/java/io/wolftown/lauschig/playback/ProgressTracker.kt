@@ -1,8 +1,10 @@
 package io.wolftown.lauschig.playback
 
+import io.wolftown.lauschig.diagnostics.Log
 import io.wolftown.lauschig.db.dao.ProgressDao
 import io.wolftown.lauschig.db.dao.SessionDao
 import io.wolftown.lauschig.db.entities.LocalSessionEntity
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -18,6 +20,9 @@ import kotlin.math.abs
  * Time comes from [clock] (epoch ms) and ticks run on [scope], so tests drive it with virtual time.
  * Positions are global (book-wide) seconds supplied by the caller. Listening time is real elapsed time
  * while playing, regardless of playback speed.
+ *
+ * Beside the session it feeds the listening log ([recorder]) under the same lock. The log never changes what is saved:
+ * a failure in it is logged and dropped, the progress and the session are written first.
  */
 class ProgressTracker(
     private val progressDao: ProgressDao,
@@ -27,6 +32,8 @@ class ProgressTracker(
     private val tickMs: Long = 10_000,
     private val sessionGapMs: Long = 10 * 60_000,
     private val newId: () -> String = { UUID.randomUUID().toString() },
+    /** This device's listening log; null records none. */
+    private val recorder: ListenLogRecorder? = null,
 ) {
     private class Target(val serverId: String, val itemId: String, val durationSec: Double, val position: () -> Double)
 
@@ -65,6 +72,7 @@ class ProgressTracker(
                 lock.withLock { if (playingSince != null) save(ended = false) }
             }
         }
+        session?.let { s -> record { it.begin(s.id, serverId, itemId, pos, now) } }
     }
 
     /**
@@ -100,6 +108,21 @@ class ProgressTracker(
     /** The last file finished: progress is saved as finished at the end of the book. */
     suspend fun onEnded() = lock.withLock { halt(ended = true) }
 
+    /**
+     * A jump while playing from [fromSec] to [toSec] (book-wide seconds) of the tracked title. Only the listening log hears
+     * of it (a long jump begins a new entry there); the session and the saved progress stay as they are.
+     */
+    suspend fun onSeekWhilePlaying(serverId: String, itemId: String, fromSec: Double, toSec: Double) = lock.withLock {
+        val t = target ?: return@withLock
+        val since = playingSince ?: return@withLock
+        if (t.serverId != serverId || t.itemId != itemId) return@withLock
+        val now = clock()
+        record { it.seek(fromSec, toSec, (now - since) / 1000.0, now) }
+    }
+
+    /** The sleep timer stopped the playback: the listening log marks the entry it stopped. */
+    suspend fun markSleepTimer() = lock.withLock { record { it.markSleepTimer(clock()) } }
+
     /** Saves the position without touching listening time (e.g. a seek while paused). No-op without a known item. */
     suspend fun checkpoint() = lock.withLock { if (target != null) save(ended = false) }
 
@@ -116,16 +139,34 @@ class ProgressTracker(
         val t = target ?: return
         val now = clock()
         var listening = session?.timeListeningSec ?: 0.0
-        playingSince?.let { listening += (now - it) / 1000.0; playingSince = now }
+        val wasPlaying = playingSince != null
+        var delta = 0.0
+        playingSince?.let { delta = (now - it) / 1000.0; listening += delta; playingSince = now }
         // The player may already be released when the service is torn down; fall back to the last known position.
         val pos = if (ended) t.durationSec else overridePositionSec ?: try { t.position() } catch (e: IllegalStateException) { lastPosition }
         lastPosition = pos
         val finished = ended || finishedAt(pos, t.durationSec)
         progressDao.saveLocal(t.serverId, t.itemId, pos, t.durationSec, finished, now)
         session = session?.copy(currentTimeSec = pos, timeListeningSec = listening, updatedAt = now)?.also { sessionDao.upsert(it) }
+        // Only while playing: a seek while paused moves the progress, not the entry (the next start decides about it).
+        if (wasPlaying) record { it.update(pos, delta, now, finished = ended) }
+    }
+
+    /** Runs [block] on the listening log; its failure never reaches the caller (the progress is saved already). */
+    private suspend fun record(block: suspend (ListenLogRecorder) -> Unit) {
+        val r = recorder ?: return
+        try {
+            block(r)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "listening log not recorded", e)
+        }
     }
 
     companion object {
+        private const val TAG = "ProgressTracker"
+
         /** The last half percent of a title; in the statistics a session that ended there dates the book's finish. */
         const val FINISHED_FRACTION = 0.995
 

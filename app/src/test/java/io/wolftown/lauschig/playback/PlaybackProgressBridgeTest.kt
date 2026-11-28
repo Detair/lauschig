@@ -10,6 +10,7 @@ import io.wolftown.lauschig.db.dao.ItemWithDetails
 import io.wolftown.lauschig.db.entities.AudioFileEntity
 import io.wolftown.lauschig.db.entities.ItemEntity
 import io.wolftown.lauschig.db.entities.ProgressEntity
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
@@ -34,6 +35,9 @@ private class FakePlayerState {
     var playing = false
     var state = Player.STATE_READY
 
+    /** `playWhenReady`; by default whatever [playing] says. */
+    var playWhenReady: Boolean? = null
+
     /** Every `seekTo(index, positionMs)` the bridge asked for. */
     val seeks = mutableListOf<Pair<Int, Long>>()
 
@@ -47,6 +51,7 @@ private class FakePlayerState {
             "getCurrentMediaItemIndex" -> index
             "getCurrentPosition" -> positionMs
             "isPlaying" -> playing
+            "getPlayWhenReady" -> playWhenReady ?: playing
             "getPlaybackState" -> state
             "getMediaItemCount" -> items.size
             else -> when (m.returnType) {
@@ -89,7 +94,7 @@ class PlaybackProgressBridgeTest {
     @After fun tearDown() = db.close()
 
     private fun TestScope.bridge(p: FakePlayerState): PlaybackProgressBridge {
-        val tracker = ProgressTracker(db.progressDao(), db.sessionDao(), clock = { currentTime }, scope = backgroundScope)
+        val tracker = ProgressTracker(db.progressDao(), db.sessionDao(), clock = { currentTime }, scope = backgroundScope, recorder = ListenLogRecorder(db.listenLogDao()))
         val books = mapOf("A" to a, "B" to b)
         return PlaybackProgressBridge(p.player, tracker, { _, id -> books[id] }, backgroundScope)
     }
@@ -287,5 +292,61 @@ class PlaybackProgressBridgeTest {
         assertEquals(800.0, br.currentGlobalSec()!!, 0.0)
         p.switchToB()
         assertNull(br.currentGlobalSec())
+    }
+    // --- Listening log ----------------------------------------------------------------------------------------------
+
+    private suspend fun logOfA() = db.listenLogDao().observeForKey(s, "A", 0).first().sortedBy { it.startedAt }
+
+    /**
+     * A seek while playing: ExoPlayer reports it while buffering (not playing, but meaning to play), then pauses and plays
+     * again. The log's entry ends where the jump started, in book-wide seconds; the next one begins where it landed.
+     */
+    private fun TestScope.seekWhilePlaying(p: FakePlayerState, br: PlaybackProgressBridge, toIndex: Int, toMs: Long) {
+        val old = p.positionInfo()
+        p.index = toIndex; p.positionMs = toMs; p.playing = false; p.playWhenReady = true; p.state = Player.STATE_BUFFERING
+        br.onPositionDiscontinuity(old, p.positionInfo(), Player.DISCONTINUITY_REASON_SEEK)
+        br.onIsPlayingChanged(false)
+        runCurrent()
+        p.playing = true; p.state = Player.STATE_READY
+        br.onIsPlayingChanged(true)
+        runCurrent()
+    }
+
+    @Test fun seekWhilePlaying_reachesTheLogInBookSeconds() = runTest {
+        val (p, br) = playingA() // second file at 200 s = 800 s
+        advanceTimeBy(15_000); p.positionMs = 220_000; runCurrent() // 820 s
+        seekWhilePlaying(p, br, toIndex = 1, toMs = 20_000) // 620 s
+        advanceTimeBy(20_000); p.positionMs = 40_000; runCurrent()
+        p.playing = false; p.playWhenReady = false
+        br.onIsPlayingChanged(false); runCurrent()
+        val (before, after) = logOfA()
+        assertEquals(800.0, before.startSec, 0.0)
+        assertEquals(820.0, before.endSec, 0.0)
+        assertEquals(620.0, after.startSec, 0.0)
+        assertEquals(640.0, after.endSec, 0.0)
+        // One session, as without the log.
+        assertEquals(1, db.sessionDao().unsynced(s).size)
+    }
+
+    @Test fun seekWhilePlaying_acrossAFileBoundary() = runTest {
+        val (p, br) = playingA()
+        seekWhilePlaying(p, br, toIndex = 0, toMs = 100_000) // from 800 s in the second file to 100 s in the first
+        advanceTimeBy(10_000); p.positionMs = 110_000; runCurrent()
+        val (before, after) = logOfA()
+        assertEquals(800.0, before.endSec, 0.0)
+        assertEquals(100.0, after.startSec, 0.0)
+        assertEquals(110.0, after.endSec, 0.0)
+    }
+
+    @Test fun seekWhilePaused_doesNotSplitTheLog() = runTest {
+        val (p, br) = playingA()
+        advanceTimeBy(10_000); runCurrent()
+        p.playing = false
+        br.onIsPlayingChanged(false); runCurrent()
+        val old = p.positionInfo()
+        p.index = 0; p.positionMs = 10_000
+        br.onPositionDiscontinuity(old, p.positionInfo(), Player.DISCONTINUITY_REASON_SEEK); runCurrent()
+        assertEquals(10.0, db.progressDao().get(s, "A")!!.currentTimeSec, 0.0)
+        assertEquals(800.0, logOfA().single().endSec, 0.0)
     }
 }

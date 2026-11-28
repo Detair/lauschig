@@ -85,6 +85,21 @@ class SleepTimerTest {
         assertNull(timer.state.value)
     }
 
+    @Test fun onSleepStopped_followsTheTimersOwnPause_only() {
+        var stops = 0
+        timer.onSleepStopped = { stops++ }
+        timer.start(SleepMode.Minutes(1))
+        timer.step(55_000)
+        shakes.listening!!() // extending is no stop
+        assertEquals(0, stops)
+        timer.step(65_000)
+        assertEquals(1, player.pauses)
+        assertEquals(1, stops)
+        timer.start(SleepMode.Minutes(1))
+        timer.cancel()
+        assertEquals(1, stops)
+    }
+
     @Test fun cancel_midFade_restoresVolume_andStopsListening() {
         timer.start(SleepMode.Minutes(1))
         timer.step(58_000)

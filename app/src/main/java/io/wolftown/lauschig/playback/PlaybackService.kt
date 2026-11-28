@@ -71,6 +71,7 @@ import io.wolftown.lauschig.widget.WidgetStore
 import kotlinx.coroutines.CancellationException
 import io.wolftown.lauschig.db.dao.ItemDao
 import io.wolftown.lauschig.db.dao.ProgressDao
+import io.wolftown.lauschig.db.dao.ListenLogDao
 import io.wolftown.lauschig.db.dao.SessionDao
 import io.wolftown.lauschig.db.dao.TitleAudioDao
 import io.wolftown.lauschig.settings.PlaybackSettings
@@ -111,6 +112,7 @@ class PlaybackService : MediaLibraryService() {
     @Inject lateinit var episodeDao: EpisodeDao
     @Inject lateinit var progressDao: ProgressDao
     @Inject lateinit var sessionDao: SessionDao
+    @Inject lateinit var listenLogDao: ListenLogDao
     @Inject lateinit var streamMonitor: StreamMonitor
     @Inject lateinit var titleAudioDao: TitleAudioDao
     @Inject lateinit var playbackSettings: PlaybackSettings
@@ -251,9 +253,11 @@ class PlaybackService : MediaLibraryService() {
             appScope.launch { lastPlayed.set(LastPlayed(serverId, itemId, at), account ?: accountStore.account.first()?.serverId) }
         }).also { it.start() }
 
-        val tracker = ProgressTracker(progressDao, sessionDao, clock = System::currentTimeMillis, scope = scope)
+        val tracker = ProgressTracker(progressDao, sessionDao, clock = System::currentTimeMillis, scope = scope, recorder = ListenLogRecorder(listenLogDao))
         bridge = PlaybackProgressBridge(p, tracker, { serverId, itemId -> loadPlayable(itemDao, episodeDao, serverId, itemId) }, scope)
             .also { p.addListener(it) }
+        // Where the sleep timer stopped stays marked in the listening log.
+        sleepTimer.onSleepStopped = { bridge?.markSleepTimer() }
         // After the bridge, so the ended title is saved as finished before the next one replaces the queue.
         p.addListener(queueAdvanceListener(p))
         // The position reaches the server soon after a pause or the end of a title, not only with the periodic sync.
@@ -706,6 +710,7 @@ class PlaybackService : MediaLibraryService() {
         chapters?.release()
         chapters = null
         coverStore.onFetched = null
+        sleepTimer.onSleepStopped = null
         sleepTimer.cancel() // nothing left to put to sleep
         player?.pause()
         widgets?.let { player?.removeListener(it); it.release() }
