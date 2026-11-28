@@ -373,15 +373,8 @@ class SetupViewModel(
             val urls = listOfNotNull(parse(s.public, s.publicScheme), parse(s.local, s.localScheme))
                 .filter { it.isHttps || it.cleartextKey() in confirmed }
             var status: StatusResponse? = null
-            val insecure = insecureTlsKeys(s, urls)
             for (url in urls) {
-                status = try {
-                    loginClient.status(url, insecure)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    null
-                }
+                status = statusOf(s, url)
                 if (status != null) break
             }
             val sso = status != null && "openid" in status.authMethods
@@ -392,6 +385,50 @@ class SetupViewModel(
                 )
             }
         }
+    }
+
+    /**
+     * `GET /status` at [url], strictly first. Only a refused certificate at an https address, with the switch on, asks again
+     * with the exception for that one server. Null: no answer.
+     */
+    private suspend fun statusOf(s: SetupUiState, url: HttpUrl): StatusResponse? = try {
+        loginClient.status(url)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        if (s.insecureTls && url.isHttps && e.isCertificateFailure()) {
+            try {
+                loginClient.status(url, setOf(url.tlsKey()))
+            } catch (e2: CancellationException) {
+                throw e2
+            } catch (_: Exception) {
+                null
+            }
+        } else {
+            null
+        }
+    }
+
+    /**
+     * With the switch on: the https addresses of [urls] that need the exception. Each is asked strictly first (`GET /status`
+     * without it). One that passes stays checked, also in the sign-in itself. One whose certificate is refused needs it. One
+     * that does not answer at all cannot be decided now; the person switched the exception on on purpose, so it gets it.
+     * With the switch off: none.
+     */
+    private suspend fun neededInsecureTls(s: SetupUiState, urls: List<HttpUrl>): Set<String> {
+        if (!s.insecureTls) return emptySet()
+        return urls.filter { it.isHttps }.filter { url ->
+            try {
+                loginClient.status(url)
+                false
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: HttpException) {
+                false // the server answered over a strictly checked connection
+            } catch (_: Exception) {
+                true // the certificate was refused, or no answer
+            }
+        }.map { it.tlsKey() }.toSet()
     }
 
     /** SSO button: asks the server for the identity provider's page (public address first), the screen then opens it. */
@@ -413,7 +450,7 @@ class SetupViewModel(
                 addProfile = s.addProfile,
                 unlockServerId = s.unlockServerId,
                 freshLogin = needsFreshLogin(s),
-                insecureTls = insecureTlsKeys(s, listOfNotNull(local, public)),
+                insecureTls = neededInsecureTls(s, listOfNotNull(local, public)),
             )
             var failure = SetupError.UNREACHABLE
             for (url in listOfNotNull(public, local)) {
@@ -508,7 +545,9 @@ class SetupViewModel(
                     ssidBinding = f.ssidBinding, currentSsid = f.currentSsid, keptSsids = f.keptSsids, addProfile = f.addProfile, unlockServerId = f.unlockServerId,
                     insecureTls = f.insecureTls.isNotEmpty(),
                 )
-                complete(s, l, p, result.response)?.let(::fail)
+                // Only what the attempt decided at its start, and only for its own https addresses.
+                val insecure = f.insecureTls intersect listOfNotNull(l, p).filter { it.isHttps }.map { it.tlsKey() }.toSet()
+                complete(s, l, p, result.response, insecure)?.let(::fail)
             } finally {
                 ssoFinishing = false
             }
@@ -517,11 +556,11 @@ class SetupViewModel(
 
     private suspend fun attempt(s: SetupUiState, local: HttpUrl?, public: HttpUrl?) {
         val request = LoginRequest(s.username.trim(), s.password)
-        val insecure = insecureTlsKeys(s, listOfNotNull(local, public))
+        val insecure = neededInsecureTls(s, listOfNotNull(local, public))
         var failure = SetupError.UNREACHABLE
         for (url in listOfNotNull(local, public)) {
             try {
-                complete(s, local, public, loginClient.login(url, request, insecure))?.let(::fail)
+                complete(s, local, public, loginClient.login(url, request, insecure), insecure)?.let(::fail)
                 return
             } catch (e: CancellationException) {
                 throw e
@@ -575,7 +614,7 @@ class SetupViewModel(
             // Nor the certificate exception: whatever the form's switch says, a handover never brings it (E3).
             val form = s.copy(ssidBinding = false, keptSsids = emptySet(), currentSsid = null, insecureTls = false)
             val error = try {
-                complete(form, local, public, response)
+                complete(form, local, public, response, insecure = emptySet())
             } catch (e: CancellationException) {
                 // Saving switches the active account, and on the TV the old account's pages go at once, the caller's scope
                 // with them. The account is in once `done` is set (inside the save), and the phone must hear so.
@@ -600,7 +639,7 @@ class SetupViewModel(
         val refresh = response.user.refreshToken ?: return
         withContext(NonCancellable) {
             try {
-                endSession(accountFor(s, local, public, response.user), refresh)
+                endSession(accountFor(s, local, public, response.user, insecure = emptySet()), refresh)
             } catch (_: Exception) {
             }
         }
@@ -610,12 +649,12 @@ class SetupViewModel(
      * Shared by every way of signing in: validates the tokens, saves the account and finishes setup. Null: done; otherwise
      * what went wrong, for the caller to show or answer.
      */
-    private suspend fun complete(s: SetupUiState, local: HttpUrl?, public: HttpUrl?, response: LoginResponse): SetupError? {
+    private suspend fun complete(s: SetupUiState, local: HttpUrl?, public: HttpUrl?, response: LoginResponse, insecure: Set<String>): SetupError? {
         val user = response.user
         val access = user.accessToken
         val refresh = user.refreshToken
         if (access == null || refresh == null) return SetupError.SERVER_TOO_OLD
-        val account = accountFor(s, local, public, user)
+        val account = accountFor(s, local, public, user, insecure)
         // The way of a forgotten PIN: exactly this account, on the addresses it has. Anyone else changes nothing.
         if (s.unlockServerId != null && account.serverId != s.unlockServerId) {
             withContext(NonCancellable) { endSession(account, refresh) }
@@ -652,7 +691,8 @@ class SetupViewModel(
         return if (saved) null else SetupError.SAVE_FAILED
     }
 
-    private fun accountFor(s: SetupUiState, local: HttpUrl?, public: HttpUrl?, user: AbsUser): Account {
+    /** [insecure]: the servers that need the certificate exception, as decided for this sign-in ([neededInsecureTls]). */
+    private fun accountFor(s: SetupUiState, local: HttpUrl?, public: HttpUrl?, user: AbsUser, insecure: Set<String>): Account {
         val addresses = ServerAddresses(
             local, public,
             if (s.ssidBinding && local != null) s.keptSsids + setOfNotNull(s.currentSsid) else emptySet(),
@@ -664,13 +704,9 @@ class SetupViewModel(
             isAdmin = user.type == "admin" || user.type == "root",
             addresses = addresses,
             allowCleartext = listOfNotNull(local, public).filter { !it.isHttps }.map { it.cleartextKey() }.toSet(),
-            allowInsecureTls = insecureTlsKeys(s, listOfNotNull(local, public)),
+            allowInsecureTls = insecure,
         )
     }
-
-    /** With the switch on, the https ones of [urls] as `host:port`; with it off, none. Never an http:// address. */
-    private fun insecureTlsKeys(s: SetupUiState, urls: List<HttpUrl>): Set<String> =
-        if (s.insecureTls) urls.filter { it.isHttps }.map { it.tlsKey() }.toSet() else emptySet()
 
     private fun fail(error: SetupError) = _state.update { it.copy(loading = false, error = error) }
 

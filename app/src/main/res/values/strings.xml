@@ -42,7 +42,7 @@
     <string name="setup_cleartext_message">This address uses http:// and is unencrypted. Your password and listening data can be read by others on the network.\n\n%1$s\n\nOnly continue on a network you trust.</string>
     <string name="setup_cleartext_confirm">Use unencrypted</string>
     <string name="setup_insecure_tls">Accept certificate errors</string>
-    <string name="setup_insecure_tls_warning">The app then no longer checks that it is really talking to your server. Only for your own server with a self-signed certificate.</string>
+    <string name="setup_insecure_tls_warning">The app then no longer checks that it is really talking to your server. Only for your own server with a self-signed certificate. Addresses with a valid certificate are still checked.</string>
     <string name="setup_error_invalid_address">That address is not valid.</string>
     <string name="setup_error_unreachable">The server could not be reached.</string>
     <string name="setup_error_wrong_login">Username or password is wrong.</string>

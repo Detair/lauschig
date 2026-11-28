@@ -42,7 +42,7 @@
     <string name="setup_cleartext_message">Diese Adresse nutzt http:// und ist unverschlüsselt. Passwort und Hördaten können von anderen im Netzwerk mitgelesen werden.\n\n%1$s\n\nFahre nur in einem vertrauenswürdigen Netzwerk fort.</string>
     <string name="setup_cleartext_confirm">Unverschlüsselt verwenden</string>
     <string name="setup_insecure_tls">Zertifikatsfehler akzeptieren</string>
-    <string name="setup_insecure_tls_warning">Die App prüft dann nicht mehr, ob sie wirklich mit deinem Server spricht. Nur für eigene Server mit selbstsigniertem Zertifikat.</string>
+    <string name="setup_insecure_tls_warning">Die App prüft dann nicht mehr, ob sie wirklich mit deinem Server spricht. Nur für eigene Server mit selbstsigniertem Zertifikat. Adressen mit gültigem Zertifikat werden weiter geprüft.</string>
     <string name="setup_error_invalid_address">Diese Adresse ist ungültig.</string>
     <string name="setup_error_unreachable">Der Server ist nicht erreichbar.</string>
     <string name="setup_error_wrong_login">Benutzername oder Passwort ist falsch.</string>

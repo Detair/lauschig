@@ -1459,9 +1459,10 @@ class SetupViewModelTest {
 
     // --- The certificate exception (spec Paket 2, tests 7, 8, 10 and the rules around them).
 
-    private fun certificateRefused(): (HttpUrl) -> LoginResponse = {
-        throw javax.net.ssl.SSLHandshakeException("PKIX path building failed").apply { initCause(java.security.cert.CertificateException("self-signed")) }
-    }
+    private fun certificateError() =
+        javax.net.ssl.SSLHandshakeException("PKIX path building failed").apply { initCause(java.security.cert.CertificateException("self-signed")) }
+
+    private fun certificateRefused(): (HttpUrl) -> LoginResponse = { throw certificateError() }
 
     @Test fun insecureTls_theSwitchShowsOnlyWithAFilledHttpsAddress() {
         val v = vm()
@@ -1570,13 +1571,72 @@ class SetupViewModelTest {
         assertEquals(emptySet<String>(), store.acc.value!!.allowInsecureTls)
     }
 
-    @Test fun insecureTls_theStatusQuestion_carriesTheSet() {
+    @Test fun insecureTls_theStatusQuestion_isStrictFirst_andUsesTheExceptionOnlyAfterARefusedCertificate() {
+        // A server with a self-signed certificate: refused while asked strictly, answers with the exception.
+        login.statusResult = { if (login.insecureSets.last().isEmpty()) throw certificateError() else StatusResponse("2.37.1", listOf("local"), AuthFormData()) }
+        val v = vm()
+        v.onPublicChanged("https://abs.example.org")
+        v.onInsecureTlsChanged(true)
+        dispatcher.scheduler.advanceTimeBy(1_000)
+        assertEquals(listOf(emptySet(), setOf("abs.example.org:443")), login.insecureSets.takeLast(2))
+    }
+
+    @Test fun insecureTls_theStatusQuestion_ofAValidServer_staysStrict() {
         login.statusResult = { StatusResponse("2.37.1", listOf("local"), AuthFormData()) }
         val v = vm()
         v.onPublicChanged("https://abs.example.org")
         v.onInsecureTlsChanged(true)
         dispatcher.scheduler.advanceTimeBy(1_000)
-        assertEquals(setOf("abs.example.org:443"), login.insecureSets.last())
+        assertTrue(login.insecureSets.all { it.isEmpty() })
+    }
+
+    private val validStatus = StatusResponse("2.37.1", listOf("local"), AuthFormData())
+
+    @Test fun insecureTls_onlyTheAddressWhoseCertificateIsRefused_getsIt() {
+        login.statusResult = { if (it.host == "nas.lan") throw certificateError() else validStatus }
+        val v = vm()
+        v.fill(local = "https://nas.lan", public = "https://abs.example.org")
+        v.onInsecureTlsChanged(true)
+        v.login()
+        assertEquals(setOf("nas.lan:443"), store.acc.value!!.allowInsecureTls)
+        assertEquals("the sign-in itself asks the valid one strictly", setOf("nas.lan:443"), login.insecureSets.last())
+    }
+
+    @Test fun insecureTls_anAddressThatDoesNotAnswer_getsIt() {
+        login.statusResult = { if (it.host == "abs.example.org") throw IOException("timeout") else validStatus }
+        val v = vm()
+        v.fill(local = "https://nas.lan", public = "https://abs.example.org")
+        v.onInsecureTlsChanged(true)
+        v.login()
+        assertEquals(setOf("abs.example.org:443"), store.acc.value!!.allowInsecureTls)
+    }
+
+    @Test fun insecureTls_bothValid_noneGetsIt() {
+        login.statusResult = { validStatus }
+        val v = vm()
+        v.fill(local = "https://nas.lan", public = "https://abs.example.org")
+        v.onInsecureTlsChanged(true)
+        v.login()
+        assertEquals(emptySet<String>(), store.acc.value!!.allowInsecureTls)
+        assertTrue(login.insecureSets.all { it.isEmpty() })
+    }
+
+    @Test fun insecureTls_aServerThatAnswersWithAnError_wasReachedStrictly() {
+        login.statusResult = { throw HttpException(Response.error<Any>(404, "".toResponseBody(null))) }
+        val v = vm()
+        v.fill(public = "https://abs.example.org")
+        v.onInsecureTlsChanged(true)
+        v.login()
+        assertEquals(emptySet<String>(), store.acc.value!!.allowInsecureTls)
+    }
+
+    @Test fun insecureTls_sso_alsoOnlyForTheAddressThatNeedsIt() {
+        login.statusResult = { if (it.host == "nas.lan") throw certificateError() else validStatus }
+        val v = vm()
+        v.fill(local = "https://nas.lan", public = "https://abs.example.org")
+        v.onInsecureTlsChanged(true)
+        v.loginWithSso()
+        assertEquals(setOf("nas.lan:443"), oidc.lastFlow.insecureTls)
     }
 
     @Test fun insecureTls_sso_carriesTheSetInTheSavedAttempt_andIntoTheAccount() {
