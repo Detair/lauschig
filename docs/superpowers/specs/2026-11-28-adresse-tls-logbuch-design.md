@@ -95,7 +95,7 @@ Branch `feat/tls-ausnahme`, **auf `feat/adresse-schema`** (beide ändern das For
 
 1. Das Formular zeigt den Schalter „Zertifikatsfehler akzeptieren“, sobald mindestens eine der beiden Adressen `https://` gewählt hat und nicht leer ist. Vorgabe: aus.
 2. Unter dem eingeschalteten Schalter steht ein Warntext: „Die App prüft dann nicht mehr, ob sie wirklich mit deinem Server spricht. Nur für eigene Server mit selbstsigniertem Zertifikat.“
-3. Die Ausnahme gilt für die `https://`-Adressen des Formulars, als `host:port`. Sie gilt für nichts sonst.
+3. Die Ausnahme gilt nur für `https://`-Adressen des Formulars, die sie brauchen, als `host:port`. Beim Anmelden wird jede zuerst streng geprüft. Besteht sie, bleibt sie geprüft. In die Ausnahme kommt sie nur, wenn ihr Zertifikat abgelehnt wird oder sie gerade nicht antwortet. (Geändert nach den Reviews am 2026-11-28; vorher: alle `https://`-Adressen.)
 4. Sie wird mit dem Konto gespeichert und beim erneuten Anmelden vorbelegt. Wer sie dort ausschaltet und sich anmeldet, hat sie entfernt.
 5. Schlägt eine Anmeldung an einer `https://`-Adresse am Zertifikat fehl und der Schalter ist aus, sagt die Fehlermeldung das: „Das Zertifikat des Servers wurde nicht akzeptiert. Bei einem selbstsignierten Zertifikat kannst du oben ‚Zertifikatsfehler akzeptieren‘ einschalten.“ (neuer `SetupError.CERTIFICATE`).
 6. Die Seite „Verbindungsstatus“ zeigt bei einem Konto mit Ausnahme eine Zeile: „Zertifikat wird nicht geprüft“.
@@ -170,7 +170,13 @@ Mit `MockWebServer` und einem selbstsignierten Zertifikat (`okhttp-tls`, `HeldCe
 ### Restrisiko (bekannt, bewusst)
 
 - Wer die Ausnahme einschaltet, ist für diese Server nicht gegen einen Angreifer im Netz geschützt. Das sagt der Warntext.
-- Ob Android die Gegenstelle im Handshake immer nennt, ist nur in JVM-Tests belegt. **Auf einem echten Gerät ungeprüft**, bis Fabian testet. Nennt Android sie nicht, bleibt es streng: der Schalter wirkt dann nicht, öffnet aber auch nichts.
+- Android nennt die Gegenstelle im Handshake: auf dem Emulator (API 35) belegt durch `InsecureTlsDeviceTest`, sieben Fälle. **Auf einem echten Gerät und im R8-Release ungeprüft**, bis Fabian testet. Nennt ein Gerät sie nicht, bleibt es streng: der Schalter wirkt dann nicht, öffnet aber auch nichts.
+- Eine Übertragung, die schon läuft (Stream, Download), läuft nach dem Ausschalten der Ausnahme zu Ende. Geprüft wird je Anfrage.
+- Hinter einem HTTP-Proxy kann der Port der Gegenstelle der des Proxys sein. Folge: streng, der Schalter wirkt dort nicht.
+- War eine Adresse beim Anmelden nicht erreichbar, kommt sie in die Ausnahme, auch wenn ihr Zertifikat gültig wäre. Erneutes Anmelden, wenn sie erreichbar ist, nimmt sie wieder heraus.
+- Ein Konto mit Ausnahme kann eine ältere App-Version nicht lesen (man wäre dort abgemeldet).
+- Lint meldet `CustomX509TrustManager` als Warnung. Sie ist bewusst nicht unterdrückt. Vor einem Play-Release den Pre-Launch-Report ansehen.
+- **Kein externes Review:** Codex und Gemini haben den Auftrag abgelehnt. Es gab drei Claude-Durchgänge, darunter das Sicherheits-Review.
 - Folgeidee: statt „alles annehmen“ den Fingerabdruck des Zertifikats beim ersten Mal merken und danach nur diesen annehmen.
 
 ---
@@ -359,6 +365,24 @@ Worktrees: `../lauschig-wt-logbuch` (Spec, Paket 1, Paket 2), `../lauschig-wt-lo
 3. **Logbuch:** ein paar Minuten hören, Kapitel springen, pausieren, Schlaf-Timer auslaufen lassen. Dann Player → Logbuch: je Stück ein Eintrag, „Ab Anfang“ springt zurück, „Rückgängig“ bringt die alte Stelle wieder.
 4. Die Debug-APK hat dieselbe Paket-Kennung wie die Release-App, aber einen anderen Schlüssel. Über eine installierte Release-Version lässt sie sich nicht installieren, nur über eine frühere Debug-Version.
 
-## Stand der Umsetzung
+## Stand der Umsetzung (2026-11-28)
 
-Wird nach dem Bauen ausgefüllt.
+| Paket | Pull Request | Stand |
+|---|---|---|
+| 1 Adresseingabe | [#59](https://github.com/Detair/lauschig/pull/59) → `main` | gebaut, ein Review, Befunde behoben |
+| 2 Zertifikats-Ausnahme | auf `feat/adresse-schema` gestapelt | gebaut, Sicherheits-Review und zwei weitere Durchgänge, Befunde behoben, Emulator-Test grün |
+| 3 Hör-Logbuch | [#60](https://github.com/Detair/lauschig/pull/60) → `main` | gebaut, ein Review, Befunde behoben |
+
+Tests, Lint, Debug- und Release-Build liefen je Paket lokal grün.
+
+### Abweichungen von dieser Spec
+
+- **Paket 1:** Die Auswahl steht auf Handys über dem Feld (Schwelle 480 dp statt 360 dp). Am Fernseher hat der Weg mit dem Steuerkreuz je Feld einen Halt mehr.
+- **Paket 2:** Ausnahme nur für Adressen, die sie brauchen (Verhalten 3). Die Erreichbarkeitsprüfung nimmt nicht die Vereinigung aller Konten, sondern die Entscheidung des Kontos, dem die Adresse gehört. Zusätzlich: fällt die Ausnahme weg, werden offene Verbindungen und wiederaufgenommene TLS-Sitzungen zu dem Server abgelehnt. Ein Zertifikatsfehler bei SSO meldet „nicht erreichbar“, nicht den Zertifikats-Text.
+- **Paket 3:** Auf der Detailseite und im Inhalts-Blatt zeigen die Einträge kein Cover und keinen Titel (wäre doppelt). Bei Folgen steht der Name der Folge. Ein Eintrag mit Kennzeichen wird nie fortgesetzt. Beim Sprung während der Wiedergabe wird der Fortschritt nicht an der alten Stelle gespeichert (sonst hätten sich die Sitzungen geändert). Die Meldung „gesprungen“ erscheint erst, wenn der Player dort spielt.
+
+### Auf dem Gerät noch zu prüfen
+
+- Paket 1: Formular auf Handy und Fernseher.
+- Paket 2: echter Server mit selbstsigniertem Zertifikat: Anmeldung, Cover, Stream, Download, Android Auto; Schalter am Fernseher mit der Fernbedienung; Release-Build.
+- Paket 3: Sprung während der Wiedergabe (Kapitel, Regler), Schlaf-Timer-Kennzeichen, „Rückgängig“ über dem Player, das zweite Blatt über dem Inhalts-Blatt, TalkBack, das einmalige Nachladen der Historie im WLAN.
