@@ -48,6 +48,8 @@ data class ConnectionStatusUi(
     val reconnect: ReconnectState? = null,
     /** "Server-Adressen als QR-Code": the code of the account's server, or null without one. */
     val serverQr: ServerQrCode? = null,
+    /** The account has the certificate exception ("Zertifikatsfehler akzeptieren") for its https addresses. */
+    val insecureTls: Boolean = false,
 )
 
 object ConnectionStatusMapper {
@@ -96,6 +98,7 @@ object ConnectionStatusMapper {
             sync = sync,
             reconnect = reconnect,
             serverQr = a?.let(ServerQr::code),
+            insecureTls = account?.allowInsecureTls?.isNotEmpty() == true,
         )
     }
 }
@@ -131,6 +134,7 @@ object ConnectionDiagnostics {
                 appendLine("$label address: ${safe(row.url)}" + (if (extra.isEmpty()) "" else " (${extra.joinToString()})") + " – ${probe(row.probe)}")
             }
             if (ui.homeSsids.isNotEmpty()) appendLine("Home Wi-Fi: ${ui.homeSsids.sorted().joinToString()}")
+            if (ui.insecureTls) appendLine("Certificate check: off for this account's https addresses (certificate exception)")
             appendLine("Network: " + (ui.network?.let { n ->
                 n.transports.joinToString("+") { it.name.lowercase() } + (if (n.metered) ", metered" else ", not metered") +
                     (if (n.validated) ", internet validated" else ", internet not validated")

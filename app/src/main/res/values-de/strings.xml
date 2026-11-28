@@ -25,11 +25,11 @@
     <string name="start_progress_percent">%1$d %%</string>
     <string name="start_continue_left">noch %1$s</string>
     <string name="setup_title">Mit Audiobookshelf verbinden</string>
-    <string name="setup_intro">Gib die Serveradresse ein. Du kannst eine lokale Adresse für zu Hause und eine öffentliche für unterwegs angeben.</string>
+    <string name="setup_intro">Gib die Serveradresse ein. Du kannst eine lokale Adresse für zu Hause und eine öffentliche für unterwegs angeben. Wähle http oder https und gib dann nur die Adresse ein.</string>
     <string name="setup_local_address">Lokale Adresse (optional)</string>
     <string name="setup_local_placeholder">192.168.1.10:13378</string>
     <string name="setup_public_address">Öffentliche Adresse (optional)</string>
-    <string name="setup_public_placeholder">https://abs.example.org</string>
+    <string name="setup_public_placeholder">abs.example.org</string>
     <string name="setup_ssid_binding">Lokale Adresse nur in diesen WLANs verwenden</string>
     <string name="setup_ssid_unreadable">Das aktuelle WLAN konnte nicht gelesen werden. Erlaube den Standortzugriff und verbinde dich mit deinem Heim-WLAN, um diese Option zu nutzen.</string>
     <string name="setup_username">Benutzername</string>
@@ -41,6 +41,8 @@
     <string name="setup_cleartext_title">Unverschlüsselte Verbindung</string>
     <string name="setup_cleartext_message">Diese Adresse nutzt http:// und ist unverschlüsselt. Passwort und Hördaten können von anderen im Netzwerk mitgelesen werden.\n\n%1$s\n\nFahre nur in einem vertrauenswürdigen Netzwerk fort.</string>
     <string name="setup_cleartext_confirm">Unverschlüsselt verwenden</string>
+    <string name="setup_insecure_tls">Zertifikatsfehler akzeptieren</string>
+    <string name="setup_insecure_tls_warning">Die App prüft dann nicht mehr, ob sie wirklich mit deinem Server spricht. Nur für eigene Server mit selbstsigniertem Zertifikat. Adressen mit gültigem Zertifikat werden weiter geprüft.</string>
     <string name="setup_error_invalid_address">Diese Adresse ist ungültig.</string>
     <string name="setup_error_unreachable">Der Server ist nicht erreichbar.</string>
     <string name="setup_error_wrong_login">Benutzername oder Passwort ist falsch.</string>
@@ -620,6 +622,8 @@
     <string name="connection_last_sync_never">Fortschritt auf diesem Gerät noch nicht synchronisiert</string>
     <string name="connection_pending">Wartet auf Versand – Fortschritte: %1$d, Hörsitzungen: %2$d</string>
     <string name="connection_no_socket">Lauschig hält keine Live-Verbindung (Socket) zum Server, es synchronisiert über HTTP.</string>
+    <string name="connection_insecure_tls">Zertifikat wird nicht geprüft</string>
+    <string name="connection_insecure_tls_hint">„Zertifikatsfehler akzeptieren“ ist für die https-Adressen dieses Kontos eingeschaltet.</string>
     <string name="connection_reconnect">Neu verbinden</string>
     <string name="connection_reconnecting">Prüfe alle Adressen …</string>
     <string name="connection_reconnect_online">Verbunden.</string>
@@ -1176,6 +1180,7 @@
     <string name="setup_unlock_title">Schutz aufheben</string>
     <string name="setup_unlock_intro">Melde dich als %1$s an. Der Schutz dieses Profils ist dann aufgehoben, und du wechselst hinein.</string>
     <string name="setup_error_unlock_other">Das ist ein anderes Konto. Es hat sich nichts geändert.</string>
+    <string name="setup_error_certificate">Das Zertifikat des Servers wurde nicht akzeptiert. Bei einem selbstsignierten Zertifikat kannst du oben ‚Zertifikatsfehler akzeptieren‘ einschalten.</string>
     <plurals name="pin_wrong">
         <item quantity="one">Falsche PIN. Noch ein Versuch bis zur Wartezeit.</item>
         <item quantity="other">Falsche PIN. Noch %d Versuche bis zur Wartezeit.</item>

@@ -20,6 +20,7 @@ import io.wolftown.lauschig.absapi.auth.LoginResponse
 import io.wolftown.lauschig.account.TokenCipher
 import io.wolftown.lauschig.account.cleartextKey
 import io.wolftown.lauschig.net.CleartextNotConfirmedException
+import io.wolftown.lauschig.net.acceptingInsecureTls
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -82,6 +83,11 @@ data class OidcFlowContext(
     val unlockServerId: String? = null,
     /** Whoever signs in has to prove it now: a session the browser still has at the provider must not answer ([OidcLogin.start]). */
     val freshLogin: Boolean = false,
+    /**
+     * The certificate exception of the form ("Zertifikatsfehler akzeptieren"): its https servers as `host:port`, empty while the
+     * switch is off. Used for both calls of the attempt and stored with the account; kept here because the browser can outlive the process.
+     */
+    val insecureTls: Set<String> = emptySet(),
 )
 
 /** A finished SSO login: the server's answer, the address that was used and the form values from the start. */
@@ -149,7 +155,7 @@ class OidcLogin(
             .addQueryParameter("state", state)
             .build()
         return try {
-            call(baseUrl, url).use { r ->
+            call(baseUrl, url, insecureTls = flow.insecureTls).use { r ->
                 when {
                     r.code == 400 -> OidcStart.RedirectNotAllowed
                     r.isRedirect -> {
@@ -193,7 +199,7 @@ class OidcLogin(
             .addQueryParameter("code_verifier", p.verifier)
             .build()
         val response = try {
-            call(p.baseUrl, url, p.cookies).use { r ->
+            call(p.baseUrl, url, p.cookies, p.flow.insecureTls).use { r ->
                 if (!r.isSuccessful) {
                     clearPending()
                     throw OidcException(OidcException.Reason.REJECTED)
@@ -249,15 +255,21 @@ class OidcLogin(
         return Pending(base, verifier, p[STATE] ?: return null, cookies, flow)
     }
 
-    /** One GET. Plain HTTP only to the very address the user confirmed; stored Set-Cookie lines act as the cookie jar. */
-    private suspend fun call(baseUrl: HttpUrl, url: HttpUrl, setCookies: List<String> = emptyList()): okhttp3.Response {
-        val guarded = client.newBuilder()
+    /**
+     * One GET. Plain HTTP only to the very address the user confirmed; stored Set-Cookie lines act as the cookie jar. The
+     * certificate is not checked only for the servers in [insecureTls] (the attempt's own, from the form).
+     */
+    private suspend fun call(baseUrl: HttpUrl, url: HttpUrl, setCookies: List<String> = emptyList(), insecureTls: Set<String> = emptySet()): okhttp3.Response {
+        val builder = client.newBuilder()
             .cookieJar(StoredCookieJar(url, setCookies, nowMs))
             .addNetworkInterceptor { chain ->
                 val u = chain.request().url
                 if (!u.isHttps && u.cleartextKey() != baseUrl.cleartextKey()) throw CleartextNotConfirmedException(u.host)
                 chain.proceed(chain.request())
-            }.build()
+            }
+        val set = insecureTls.toSet()
+        if (set.isNotEmpty()) builder.acceptingInsecureTls { set }
+        val guarded = builder.build()
         return withContext(Dispatchers.IO) { guarded.newCall(Request.Builder().url(url).get().build()).execute() }
     }
 

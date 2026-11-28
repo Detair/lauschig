@@ -7,6 +7,7 @@ import io.wolftown.lauschig.absapi.library.LibraryApi
 import io.wolftown.lauschig.absapi.me.MeApi
 import io.wolftown.lauschig.account.Account
 import io.wolftown.lauschig.account.AccountStore
+import io.wolftown.lauschig.account.effectiveInsecureTls
 import io.wolftown.lauschig.connection.ConnectionState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -24,6 +25,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import retrofit2.Retrofit
 
 /**
@@ -39,7 +42,12 @@ class ApiProvider(
     scope: CoroutineScope,
 ) {
     // Network interceptor: sees every hop incl. redirects. Every client (also the refresh client) refuses http:// to servers the user has not confirmed.
-    private val okHttp: OkHttpClient = baseClient.newBuilder().addNetworkInterceptor(CleartextGuardInterceptor(store)).build()
+    // The certificate exception covers the servers of whoever is signed in at the time of each handshake and request: API,
+    // token refresh, streams, downloads and covers all come from this client.
+    private val okHttp: OkHttpClient = baseClient.newBuilder()
+        .acceptingInsecureTls(signedInInsecureTls(store))
+        .addNetworkInterceptor(CleartextGuardInterceptor(store))
+        .build()
 
     /** Per (account, base URL): a client belongs to the account signed in when it was built ([AuthInterceptor]). */
     private val cache = HashMap<Pair<String?, HttpUrl>, Retrofit>()
@@ -113,10 +121,13 @@ class ApiProvider(
 
     /**
      * A client without credentials for what concerns [account] but not the signed-in one (the logout of a removed profile):
-     * plain http:// only to the servers the user confirmed for [account].
+     * plain http:// only to the servers the user confirmed for [account], and the certificate exception only for its servers.
      */
     fun unauthenticatedClient(account: Account): OkHttpClient =
-        baseClient.newBuilder().addNetworkInterceptor(CleartextGuardInterceptor { account.allowCleartext }).build()
+        baseClient.newBuilder()
+            .acceptingInsecureTls { account.effectiveInsecureTls }
+            .addNetworkInterceptor(CleartextGuardInterceptor { account.allowCleartext })
+            .build()
 
     /**
      * The authenticated client of account [serverId] for [baseUrl] (origin-scoped Bearer + token refresh); also used for
@@ -134,5 +145,17 @@ class ApiProvider(
     @Synchronized
     private fun retrofitFor(serverId: String?, baseUrl: HttpUrl): Retrofit = cache.getOrPut(serverId to baseUrl) {
         AbsClientFactory.retrofit(baseUrl, clientFor(serverId, baseUrl))
+    }
+}
+
+/**
+ * The certificate exception of the account signed in right now, read at each call (OkHttp's threads, local store only, like
+ * [CleartextGuardInterceptor]), and only for its own current https addresses ([effectiveInsecureTls]). Unreadable: none.
+ */
+internal fun signedInInsecureTls(store: AccountStore): () -> Set<String> = {
+    try {
+        runBlocking { store.account.first()?.effectiveInsecureTls }.orEmpty()
+    } catch (_: Exception) {
+        emptySet()
     }
 }

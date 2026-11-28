@@ -47,18 +47,24 @@ import androidx.tv.material3.Border
 import androidx.tv.material3.Button
 import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.ListItem
 import androidx.tv.material3.OutlinedButton
+import androidx.tv.material3.Switch
 import androidx.tv.material3.Text
 import io.wolftown.lauschig.R
 import io.wolftown.lauschig.tv.TvDimens
+import io.wolftown.lauschig.tv.common.TvSchemeChoice
 import io.wolftown.lauschig.tv.common.TvTextField
 import io.wolftown.lauschig.ui.common.AnnouncedLine
+import io.wolftown.lauschig.ui.setup.AddressScheme
 import io.wolftown.lauschig.ui.setup.SetupUiState
 import io.wolftown.lauschig.ui.setup.SetupViewModel
 import io.wolftown.lauschig.ui.setup.message
 
 internal const val TAG_LOCAL = "tvSetupLocal"
 internal const val TAG_PUBLIC = "tvSetupPublic"
+internal const val TAG_LOCAL_SCHEME = "tvSetupLocalScheme"
+internal const val TAG_PUBLIC_SCHEME = "tvSetupPublicScheme"
 internal const val TAG_USERNAME = "tvSetupUsername"
 internal const val TAG_PASSWORD = "tvSetupPassword"
 internal const val TAG_LOGIN = "tvSetupLogin"
@@ -68,6 +74,8 @@ internal const val TAG_CLEARTEXT_CONFIRM = "tvCleartextConfirm"
 internal const val TAG_CLEARTEXT_CANCEL = "tvCleartextCancel"
 internal const val TAG_FIXED_SERVER = "tvSetupFixedServer"
 internal const val TAG_FIXED_SERVER_PLAIN = "tvSetupFixedServerPlain"
+internal const val TAG_INSECURE_TLS = "tvSetupInsecureTls"
+internal const val TAG_INSECURE_TLS_WARNING = "tvSetupInsecureTlsWarning"
 
 /**
  * The sign-in on a TV: first the code for the phone, then, on request, the phone's form without what a TV cannot do (SSO needs
@@ -95,6 +103,9 @@ fun TvSetupRoute(onDone: () -> Unit, viewModel: SetupViewModel = hiltViewModel()
             state = state,
             onLocal = viewModel::onLocalChanged,
             onPublic = viewModel::onPublicChanged,
+            onLocalScheme = viewModel::onLocalSchemeChanged,
+            onPublicScheme = viewModel::onPublicSchemeChanged,
+            onInsecureTls = viewModel::onInsecureTlsChanged,
             onUsername = viewModel::onUsernameChanged,
             onPassword = viewModel::onPasswordChanged,
             onLogin = viewModel::login,
@@ -152,6 +163,9 @@ fun TvSetupScreen(
     onLogin: () -> Unit,
     onConfirmCleartext: () -> Unit,
     onDismissCleartext: () -> Unit,
+    onLocalScheme: (AddressScheme) -> Unit = {},
+    onPublicScheme: (AddressScheme) -> Unit = {},
+    onInsecureTls: (Boolean) -> Unit = {},
 ) {
     val focus = remember { SetupFocus.entries.associateWith { FocusRequester() } }
     // The view model fills in a known account's addresses and name a moment after the form shows. Until the person presses
@@ -210,10 +224,13 @@ fun TvSetupScreen(
                 )
             // The address fields are hidden here, so the person would type a password without seeing where it goes: the
             // account's addresses, read-only and not focusable, in the style of the TV's question about a phone's packet.
-            if (state.addressesFixed) FixedServers(listOf(state.local, state.public).filter { it.isNotBlank() })
+            if (state.addressesFixed) FixedServers(listOf(state.localAddress, state.publicAddress).filter { it.isNotBlank() })
             if (!state.addressesFixed) {
+                TvSchemeChoice(state.localScheme, { settled = true; onLocalScheme(it) }, TAG_LOCAL_SCHEME)
                 Field(SetupFocus.LOCAL, state.local, onLocal, R.string.setup_local_address, TAG_LOCAL, R.string.setup_local_placeholder, KeyboardType.Uri)
+                TvSchemeChoice(state.publicScheme, { settled = true; onPublicScheme(it) }, TAG_PUBLIC_SCHEME)
                 Field(SetupFocus.PUBLIC, state.public, onPublic, R.string.setup_public_address, TAG_PUBLIC, R.string.setup_public_placeholder, KeyboardType.Uri)
+                if (state.insecureTlsOffered) InsecureTlsRow(state.insecureTls) { settled = true; onInsecureTls(it) }
             }
             Field(SetupFocus.USERNAME, state.username, onUsername, R.string.setup_username, TAG_USERNAME)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -251,6 +268,28 @@ fun TvSetupScreen(
     }
 
     state.cleartextPrompt?.let { hosts -> CleartextDialog(hosts, onConfirmCleartext, onDismissCleartext) }
+}
+
+/** The phone's "Zertifikatsfehler akzeptieren", for the remote: OK switches it, the warning stands below while it is on. */
+@Composable
+private fun InsecureTlsRow(checked: Boolean, onChange: (Boolean) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        ListItem(
+            selected = false,
+            onClick = { onChange(!checked) },
+            headlineContent = { Text(stringResource(R.string.setup_insecure_tls)) },
+            trailingContent = { Switch(checked = checked, onCheckedChange = null) },
+            modifier = Modifier.testTag(TAG_INSECURE_TLS),
+        )
+        if (checked) {
+            Text(
+                stringResource(R.string.setup_insecure_tls_warning),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.testTag(TAG_INSECURE_TLS_WARNING),
+            )
+        }
+    }
 }
 
 /** Where a sign-in with fixed addresses goes; an http:// address has the "not encrypted" line before it. */
