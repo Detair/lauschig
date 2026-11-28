@@ -270,7 +270,7 @@ fun SetupScreen(
 }
 
 /** Below this width the choice of http/https stands above the field, otherwise beside it. */
-private val SideBySideMinWidth = 360.dp
+private val SideBySideMinWidth = 480.dp
 
 /** One address: the choice of scheme and the field for the rest. [schemeTag] marks the choice, each segment adds `_http` or `_https`. */
 @Composable

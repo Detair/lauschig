@@ -58,7 +58,7 @@ Branch `feat/adresse-schema`, von `main`.
 2. Vorgabe: lokal `http://`, öffentlich `https://`.
 3. Im Feld steht die Adresse ohne Schema: Host oder IP, wenn nötig mit Port und Pfad.
 4. Der Platzhalter zeigt, was hineingehört: lokal `192.168.1.10:13378`, öffentlich `abs.example.org`.
-5. Enthält ein eingegebener oder eingefügter Text ein Schema (`http://` oder `https://`, Groß- und Kleinschreibung egal), wandert es in die Auswahl. Der Rest bleibt im Feld. Das gilt bei jeder Änderung des Feldes.
+5. Beginnt ein eingegebener oder eingefügter Text mit einem Schema (`http://` oder `https://`, Groß- und Kleinschreibung egal), wandert es in die Auswahl. Der Rest bleibt im Feld. Das gilt bei jeder Änderung des Feldes.
 6. Ein anderes Schema (`ftp://…`) bleibt im Feld stehen und führt beim Anmelden zu „ungültige Adresse“ wie bisher.
 7. Vorbefüllen aus einem Konto, aus dem QR-Code und beim vergessenen PIN zerlegt die Adresse ebenso in Auswahl und Feld.
 8. Sind die Adressen fest (vergessener PIN, `addressesFixed`), ist auch die Auswahl gesperrt.
@@ -71,7 +71,7 @@ Branch `feat/adresse-schema`, von `main`.
 - `parse(raw, scheme)` setzt die Adresse aus Auswahl und Feld zusammen. Der bisherige Parameter `defaultScheme` entfällt.
 - Neue Ereignisse `onLocalSchemeChanged`, `onPublicSchemeChanged`. Sie lösen `checkStatus()` aus wie eine Textänderung.
 - Der Zustand muss Drehen und Prozess-Tod überstehen wie die übrigen Felder heute. Wie das ViewModel das heute hält, gilt auch für die neuen Felder.
-- **Handy:** ein `SingleChoiceSegmentedButtonRow` mit zwei Segmenten über oder links neben dem Feld. Auf schmalen Schirmen (unter 360 dp) steht es über dem Feld. Test-Tags `setupLocalScheme`, `setupPublicScheme`.
+- **Handy:** ein `SingleChoiceSegmentedButtonRow` mit zwei Segmenten über oder links neben dem Feld. Ist der Platz schmaler als 480 dp (also auf jedem Handy im Hochformat), steht es über dem Feld. Test-Tags `setupLocalScheme`, `setupPublicScheme`.
 - **Fernseher:** dieselbe Auswahl mit den vorhandenen TV-Bausteinen (`tv/common`), per Steuerkreuz erreichbar, in der Fokus-Reihenfolge vor dem jeweiligen Feld.
 - Texte: `setup_public_placeholder` wird `abs.example.org`. Die Einleitung `setup_intro` bekommt einen Satz: „Wähle http oder https und gib dann nur die Adresse ein.“ Englisch und Deutsch.
 - `Account.computeServerId` bleibt unberührt: die gespeicherte Adresse ist dieselbe wie bisher.

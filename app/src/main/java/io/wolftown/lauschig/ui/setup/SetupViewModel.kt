@@ -626,15 +626,19 @@ class SetupViewModel(
 
     private fun fail(error: SetupError) = _state.update { it.copy(loading = false, error = error) }
 
-    /** Blank -> null. A field without a scheme gets the one chosen in front of it; another scheme in the text makes it invalid. */
+    /**
+     * Blank -> null. A field without a scheme gets the one chosen in front of it; another scheme at its start makes it
+     * invalid. Only the start counts: a `://` further in (a query, say) belongs to the address.
+     */
     private fun parse(raw: String, scheme: AddressScheme): HttpUrl? {
         val t = raw.trim()
         if (t.isEmpty()) return null
-        val withScheme = if ("://" in t) t else scheme.prefix + t
+        val withScheme = if (LEADING_SCHEME.containsMatchIn(t)) t else scheme.prefix + t
         return withScheme.toHttpUrlOrNull()
     }
 
     private companion object {
+        val LEADING_SCHEME = Regex("^[A-Za-z][A-Za-z0-9+.-]*://")
         const val STATUS_DEBOUNCE_MS = 500L
         const val RESUME_GRACE_MS = 1_000L
     }

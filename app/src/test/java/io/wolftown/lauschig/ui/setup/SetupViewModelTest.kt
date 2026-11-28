@@ -211,16 +211,28 @@ class SetupViewModelTest {
         assertEquals(SetupError.INVALID_ADDRESS, v.state.value.error)
     }
 
-    @Test fun changingTheScheme_asksTheServerAgain() {
+    @Test fun changingTheScheme_asksTheServerAtTheNewAddress() {
         val asked = mutableListOf<HttpUrl>()
         login.statusResult = { asked += it; StatusResponse("2.37.1", listOf("local"), AuthFormData()) }
         val v = vm()
+        v.onPublicSchemeChanged(AddressScheme.HTTP)
         v.onPublicChanged("abs.example.org")
         dispatcher.scheduler.advanceTimeBy(1_000)
-        val before = asked.size
+        // Plain http is not asked before it is confirmed.
+        assertTrue(asked.isEmpty())
         v.onPublicSchemeChanged(AddressScheme.HTTPS)
         dispatcher.scheduler.advanceTimeBy(1_000)
-        assertTrue(asked.size > before)
+        assertEquals(listOf("https://abs.example.org/".toHttpUrl()), asked.distinct())
+    }
+
+    @Test fun aSchemeFurtherInTheAddress_belongsToTheAddress() {
+        val asked = mutableListOf<HttpUrl>()
+        login.statusResult = { asked += it; StatusResponse("2.37.1", listOf("local"), AuthFormData()) }
+        val v = vm()
+        v.onPublicChanged("abs.example.org/abs?next=https://x.example")
+        dispatcher.scheduler.advanceTimeBy(1_000)
+        assertEquals("abs.example.org", asked.single().host)
+        assertTrue(asked.single().isHttps)
     }
 
     @Test fun reauth_withHttpsLocalAndHttpPublic_splitsBothAddresses() {
