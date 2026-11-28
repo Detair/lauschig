@@ -8,7 +8,7 @@ import io.wolftown.lauschig.account.Account
 import io.wolftown.lauschig.connection.ConnectionState
 import io.wolftown.lauschig.connection.ServerAddresses
 import io.wolftown.lauschig.db.LauschigDatabase
-import io.wolftown.lauschig.history.HistoryRepository
+import io.wolftown.lauschig.history.logbookRepository
 import io.wolftown.lauschig.net.FakeAccountStore
 import io.wolftown.lauschig.playback.PlayerController
 import io.wolftown.lauschig.playback.PlayerUiState
@@ -73,7 +73,7 @@ class TitleExtrasViewModelTest {
         store.acc.value = Account(s, "u", "n", false, ServerAddresses(null, null), emptySet())
         return viewModels.own(
             TitleExtrasViewModel(
-                store, db.bookmarkDao(), HistoryRepository({ flowOf(null) }, db.historyDao(), db.sessionDao()), queue,
+                store, db.bookmarkDao(), db.logbookRepository(), queue,
                 db.itemDao(), db.episodeDao(), player, flowOf(ConnectionState.Offline), sync,
             ),
         )

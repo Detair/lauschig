@@ -33,6 +33,7 @@ import io.wolftown.lauschig.ui.nav.BrowseKind
 import io.wolftown.lauschig.ui.nav.Cleanup
 import io.wolftown.lauschig.ui.nav.ConnectionStatus
 import io.wolftown.lauschig.ui.nav.ItemDetail
+import io.wolftown.lauschig.ui.nav.Logbook
 import io.wolftown.lauschig.ui.nav.Player
 import io.wolftown.lauschig.ui.nav.PlayerOverlay
 import io.wolftown.lauschig.ui.nav.Setup
@@ -102,6 +103,7 @@ fun AppRoot(
     ssoReturn: SsoReturnViewModel = hiltViewModel(),
     /** An account is signed in (null: not read yet); false while running = signed out, only the sign-in is left. */
     signedIn: Boolean? = null,
+    logbookJumps: io.wolftown.lauschig.ui.logbook.LogbookJumpsHolder = hiltViewModel(),
 ) {
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
@@ -225,7 +227,10 @@ fun AppRoot(
                     snackbarHostState = snackbarHost,
                     onClose = navController::closePlayer,
                 ) {
-                    PlayerRoute(onClose = navController::closePlayer, onOpenDetails = navController::openDetailsFromPlayer)
+                    PlayerRoute(
+                        onClose = navController::closePlayer, onOpenDetails = navController::openDetailsFromPlayer,
+                        onOpenLogbook = { navController.navigate(Logbook(it)) { launchSingleTop = true } },
+                    )
                 }
                 // Once after an update (never on a first install or over the sign-in).
                 val news by whatsNew.pending.collectAsStateWithLifecycle()
@@ -256,6 +261,7 @@ fun AppRoot(
                 }
             }
             PositionJumpSnackbar(viewModel.jumpBus, viewModel.player, serverId, snackbarHost)
+            io.wolftown.lauschig.ui.logbook.LogbookJumpSnackbar(logbookJumps.jumps, snackbarHost)
             downloadPrompt?.let {
                 DownloadPromptDialog(it, viewModel::answerMetered, viewModel::answerContention, viewModel::dismissPrompt)
             }

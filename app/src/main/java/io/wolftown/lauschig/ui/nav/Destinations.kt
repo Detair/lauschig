@@ -53,6 +53,11 @@ enum class SetupMode {
 @Serializable data object ServerAdmin
 /** Listening statistics (from Start and Settings). */
 @Serializable data object Stats
+/**
+ * The listening log („Logbuch“): from the player, a title's page and its contents sheet filtered to [itemKey] (a playable
+ * key); from the statistics and Settings unfiltered.
+ */
+@Serializable data class Logbook(val itemKey: String? = null)
 /** Achievements („Erfolge“), from the statistics and from the notice on Start. */
 @Serializable data object AchievementsPage
 /** The year in review („Jahresrückblick“) of [year], a story over the whole window (from Stats and Start). */

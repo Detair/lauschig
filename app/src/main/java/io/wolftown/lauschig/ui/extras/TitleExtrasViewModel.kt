@@ -13,12 +13,13 @@ import io.wolftown.lauschig.db.dao.EpisodeDao
 import io.wolftown.lauschig.db.dao.ItemDao
 import io.wolftown.lauschig.db.dao.QueueDao
 import io.wolftown.lauschig.db.entities.BookmarkEntity
-import io.wolftown.lauschig.history.History
-import io.wolftown.lauschig.history.HistoryRepository
+import io.wolftown.lauschig.history.LogbookItem
+import io.wolftown.lauschig.history.LogbookRepository
 import io.wolftown.lauschig.net.ApiProvider
 import io.wolftown.lauschig.playback.PlayableKey
 import io.wolftown.lauschig.playback.PlayerController
 import io.wolftown.lauschig.sync.SyncTrigger
+import io.wolftown.lauschig.ui.logbook.LogbookJumps
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -40,31 +41,33 @@ import kotlin.math.floor
 @Immutable
 data class QueueRow(val key: String, val title: String, val subtitle: String?)
 
-/** Bookmarks, listening history and the queue for the player sheets and the detail page; all from Room. */
+/** Bookmarks, the title's listening log and the queue for the player sheets and the detail page; all from Room. */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class TitleExtrasViewModel(
     accountStore: AccountStore,
     private val bookmarks: BookmarkDao,
-    private val history: HistoryRepository,
+    private val logbook: LogbookRepository,
     private val queue: QueueDao,
     private val items: ItemDao,
     private val episodes: EpisodeDao,
     private val player: PlayerController,
     private val connection: Flow<ConnectionState>,
     private val sync: SyncTrigger,
+    private val jumps: LogbookJumps = LogbookJumps(player),
 ) : ViewModel() {
     @Inject constructor(
         accountStore: AccountStore,
         bookmarks: BookmarkDao,
-        history: HistoryRepository,
+        logbook: LogbookRepository,
         queue: QueueDao,
         items: ItemDao,
         episodes: EpisodeDao,
         player: PlayerController,
         api: ApiProvider,
         sync: SyncTrigger,
-    ) : this(accountStore, bookmarks, history, queue, items, episodes, player, api.connection, sync)
+        jumps: LogbookJumps,
+    ) : this(accountStore, bookmarks, logbook, queue, items, episodes, player, api.connection, sync, jumps)
 
     private val serverId: StateFlow<String?> = accountStore.account.map { it?.serverId }.distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -78,19 +81,20 @@ class TitleExtrasViewModel(
         if (key == null) flowOf(emptyList())
         else serverOf(key).flatMapLatest { sid -> if (sid == null) flowOf(emptyList()) else bookmarks.observeForKey(sid, key) }
 
-    fun history(key: String?): Flow<History> =
-        if (key == null) flowOf(History(emptyList(), 0.0))
-        else serverOf(key).flatMapLatest { sid -> if (sid == null) flowOf(History(emptyList(), 0.0)) else history.observe(sid, key) }
+    /** The listening log of [key], newest first, with titles and chapters ([LogbookRepository.observeItems]). */
+    fun logbook(key: String?): Flow<List<LogbookItem>> =
+        if (key == null) flowOf(emptyList())
+        else serverOf(key).flatMapLatest { sid -> if (sid == null) flowOf(emptyList()) else logbook.observeItems(sid, key, since = 0) }
 
     /**
      * Fetches the server sessions of [key] if the server comes online within a few seconds (a cold process starts
      * with a placeholder Offline); a failure keeps the cache, offline shows what is stored.
      */
-    fun refreshHistory(key: String) = withServer { sid ->
-        if (DeviceLibrary.isLocalKey(key)) return@withServer // this device's sessions are all there is
+    fun refreshLogbook(key: String) = withServer { sid ->
+        if (DeviceLibrary.isLocalKey(key)) return@withServer // this device's entries are all there is
         withTimeoutOrNull(ONLINE_WAIT_MS) { connection.first { it is ConnectionState.Online } } ?: return@withServer
         try {
-            history.refresh(sid, key)
+            logbook.refresh(sid, key)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -120,6 +124,16 @@ class TitleExtrasViewModel(
     /** Device titles' bookmarks never leave the device: nothing to push. */
     private fun pushBookmarks(key: String) {
         if (!DeviceLibrary.isLocalKey(key)) sync.syncBookmarks()
+    }
+
+    /**
+     * Plays the entry's title from its start ([fromStart]) or end, with "undo" in the app's snackbar ([LogbookJumps]); a
+     * title the device does not know stays untouched.
+     */
+    fun jumpFromLog(item: LogbookItem, fromStart: Boolean) {
+        val e = item.entry
+        if (!item.known || e.itemKey.isEmpty()) return
+        jumps.jump(serverId.value, e.serverId, e.itemKey, if (fromStart) e.startSec else e.endSec)
     }
 
     /** Plays [key] from [sec]: seeks and resumes if it is loaded, otherwise starts it there. */

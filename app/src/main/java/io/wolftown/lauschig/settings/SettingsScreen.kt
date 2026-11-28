@@ -13,6 +13,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.TextButton
@@ -217,6 +218,7 @@ fun SettingsRoute(
     onOpenAdmin: () -> Unit = {},
     onOpenNavigation: () -> Unit = {},
     onOpenStats: () -> Unit = {},
+    onOpenLogbook: () -> Unit = {},
     onOpenProfiles: () -> Unit = {},
     onOpenTvSetup: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
@@ -241,6 +243,7 @@ fun SettingsRoute(
         adminSection = { io.wolftown.lauschig.admin.AdminSettingsEntry(onOpenAdmin) },
         accountSection = { AccountSection(onOpenProfiles) },
         onOpenStats = onOpenStats,
+        onOpenLogbook = onOpenLogbook,
         diagnosticsSection = { io.wolftown.lauschig.diagnostics.DiagnosticsSection() },
     )
 }
@@ -282,6 +285,8 @@ fun SettingsScreen(
     /** Slot for "Konto" with "Abmelden" (needs Hilt); the first section. */
     accountSection: @Composable () -> Unit = {},
     onOpenStats: () -> Unit = {},
+    /** „Logbuch“ beside the statistics: the listening log, unfiltered. */
+    onOpenLogbook: () -> Unit = {},
     /** Slot for "Diagnose-Log teilen" in "Über" (needs Hilt). */
     diagnosticsSection: @Composable () -> Unit = {},
 ) {
@@ -297,6 +302,12 @@ fun SettingsScreen(
             supportingContent = { Text(stringResource(R.string.stats_settings_hint)) },
             leadingContent = { Icon(Icons.Rounded.BarChart, contentDescription = null) },
             modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenStats).testTag("openStats"),
+        )
+        ListItem(
+            headlineContent = { Text(stringResource(R.string.logbook_title)) },
+            supportingContent = { Text(stringResource(R.string.logbook_settings_hint)) },
+            leadingContent = { Icon(Icons.Rounded.History, contentDescription = null) },
+            modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenLogbook).testTag("openLogbook"),
         )
         PlaybackSection(state.playback, playbackActions)
         AppearanceSection(state.appearance, appearanceActions) {

@@ -49,6 +49,8 @@ import io.wolftown.lauschig.ui.nav.BrowseKind
 import io.wolftown.lauschig.ui.nav.Collection
 import io.wolftown.lauschig.ui.nav.ItemDetail
 import io.wolftown.lauschig.ui.nav.Library
+import io.wolftown.lauschig.ui.nav.Logbook
+import io.wolftown.lauschig.ui.logbook.LogbookRoute
 import io.wolftown.lauschig.ui.nav.Search
 import io.wolftown.lauschig.ui.podcast.ItemDetailEntry
 import kotlinx.serialization.Serializable
@@ -246,8 +248,10 @@ fun NavGraphBuilder.appPaneGraph(pane: NavHostController) {
             onBack = { pane.popBackStack() },
             onOpenItem = { pane.navigate(ItemDetail(it)) },
             onOpenBrowse = { kind, name -> pane.navigate(Browse(kind, name)) },
+            onOpenLogbook = { pane.navigate(Logbook(it)) },
         )
     }
+    composable<Logbook> { LogbookRoute(onBack = { pane.popBackStack() }) }
     composable<Browse> {
         BrowseRoute(
             onBack = { pane.popBackStack() },

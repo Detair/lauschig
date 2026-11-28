@@ -121,8 +121,8 @@ object ListeningStats {
 
     /**
      * Server and device sessions by id (local sessions are uploaded under their own id): the local copy wins while it is
-     * not synced, otherwise the one with more listening time, keeping the server's names – like the history
-     * (`HistoryAggregation`). Titles of the device library belong to no account and are left out. Names and a
+     * not synced, otherwise the one with more listening time, keeping the server's names. Titles of the device library
+     * belong to no account and are left out. Names and a
      * missing duration come from [catalog] (by library item id) where it knows the item.
      */
     fun merge(

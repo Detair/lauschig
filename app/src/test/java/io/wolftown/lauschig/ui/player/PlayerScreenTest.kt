@@ -188,7 +188,7 @@ class PlayerScreenTest {
         rule.setContent {
             LauschigTheme { PlayerScreen(state.copy(chapters = emptyList()), {}, contents = PlayerContents(queue = { Text("queue content") })) }
         }
-        rule.onNodeWithTag("contentsBanner").assert(hasText("Queue, bookmarks & history", substring = true)).performClick()
+        rule.onNodeWithTag("contentsBanner").assert(hasText("Queue, bookmarks & listening log", substring = true)).performClick()
         rule.onNodeWithText("queue content").assertExists()
     }
 
@@ -240,6 +240,14 @@ class PlayerScreenTest {
         rule.onNodeWithTag("playerCover").performClick()
         rule.onNodeWithText("The Book").performClick()
         assertEquals(3, opened)
+    }
+
+    @Test fun logbookButton_opensTheLog() {
+        var opened = 0
+        rule.setContent { LauschigTheme { PlayerScreen(state, {}, onOpenLogbook = { opened++ }) } }
+        rule.onNodeWithTag("playerLogbook").performClick()
+        rule.onNodeWithContentDescription("Open the listening log").assertExists()
+        assertEquals(1, opened)
     }
 
     @Test fun downloadButton_startsDownload_andSourceShowsStreaming() {

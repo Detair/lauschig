@@ -16,7 +16,7 @@ import io.wolftown.lauschig.db.entities.LibraryEntity
 import io.wolftown.lauschig.db.entities.LocalSessionEntity
 import io.wolftown.lauschig.download.DownloadManager
 import io.wolftown.lauschig.download.DownloadProgress
-import io.wolftown.lauschig.history.HistoryRepository
+import io.wolftown.lauschig.history.logbookRepository
 import io.wolftown.lauschig.net.AccountChangedException
 import io.wolftown.lauschig.net.ApiProvider
 import io.wolftown.lauschig.net.FakeAccountStore
@@ -97,7 +97,7 @@ class AccountBoundSyncTest {
     private fun librarySync() = LibrarySync(api::libraryApi, db.libraryDao(), db.itemDao(), db.chapterDao(), db.audioFileDao(), db.progressDao(), db.downloadDao(), db.episodeDao(), { it() })
     private fun collectionSync() = CollectionSync(api::libraryApi, db.libraryDao(), db.collectionDao(), db.episodeDao(), db.audioFileDao(), stamps) { it() }
     private fun listeningSync() = ListeningSessionSync(api::meApi, db.listeningSessionDao(), db.sessionDao(), stamps, { true }, scope = scope)
-    private fun history() = HistoryRepository(api::meApi, db.historyDao(), db.sessionDao())
+    private fun history() = db.logbookRepository(api::meApi)
 
     private fun assertNothingSent() = assertEquals(emptyList<TwoUsersServer.Seen>(), web.seen.toList())
 
@@ -154,7 +154,7 @@ class AccountBoundSyncTest {
         switchToB()
         history().refresh(a, "a-book")
         assertNothingSent()
-        assertEquals(0, history().observe(a, "a-book").first().entries.count { it.id == "a-history" || it.id == "b-history" })
+        assertEquals(0, history().observe(a, "a-book", since = 0).first().count { it.id == "a-history" || it.id == "b-history" })
     }
 
     @Test fun pullingProgress_ofTheLeftAccount_sendsNothing_writesNothing() = runBlocking {

@@ -21,6 +21,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -90,6 +91,8 @@ fun StatsRoute(
     onOpenItem: (itemId: String) -> Unit,
     onOpenAchievements: () -> Unit = {},
     onOpenReview: (year: Int) -> Unit = {},
+    /** The listening log, unfiltered. */
+    onOpenLogbook: () -> Unit = {},
     viewModel: StatsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -101,6 +104,7 @@ fun StatsRoute(
     StatsScreen(
         state, onBack, onPeriod = viewModel::setPeriod, onPrevious = viewModel::previous, onNext = viewModel::next,
         onOpenItem = onOpenItem, onLoadNow = viewModel::loadHistoryNow, onOpenAchievements = onOpenAchievements, onOpenReview = onOpenReview,
+        onOpenLogbook = onOpenLogbook,
     )
 }
 
@@ -126,11 +130,17 @@ fun StatsScreen(
     onOpenAchievements: () -> Unit = {},
     /** „Jahresrückblick 2026 ansehen“ in „Jahr“ for a year with a review ([StatsUiState.reviewYear]). */
     onOpenReview: (year: Int) -> Unit = {},
+    /** „Logbuch“ in the header: the listening log, unfiltered. */
+    onOpenLogbook: () -> Unit = {},
 ) {
     Column(modifier.fillMaxSize().testTag("statsScreen")) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.detail_back)) }
-            Text(stringResource(R.string.stats_title), style = MaterialTheme.typography.titleLarge)
+            Text(stringResource(R.string.stats_title), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            TextButton(onClick = onOpenLogbook, modifier = Modifier.padding(end = Spacing.xs).testTag("statsLogbook")) {
+                Icon(Icons.Rounded.History, contentDescription = null, modifier = Modifier.size(18.dp))
+                Text(stringResource(R.string.logbook_title), modifier = Modifier.padding(start = Spacing.s))
+            }
         }
         val summary = state.summary
         if (!state.hasData || summary == null) {
