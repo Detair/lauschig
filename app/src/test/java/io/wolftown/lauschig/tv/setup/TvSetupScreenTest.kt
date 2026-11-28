@@ -30,6 +30,7 @@ import io.wolftown.lauschig.R
 import io.wolftown.lauschig.tv.TV_QUALIFIERS
 import io.wolftown.lauschig.tv.TvTheme
 import io.wolftown.lauschig.ui.setup.SetupError
+import io.wolftown.lauschig.ui.setup.AddressScheme
 import io.wolftown.lauschig.ui.setup.SetupUiState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -48,16 +49,18 @@ class TvSetupScreenTest {
     @get:Rule val rule = createComposeRule()
 
     private val context: Context get() = ApplicationProvider.getApplicationContext()
-    private val filled = SetupUiState(public = "https://abs.example.org", username = "anna", password = "secret")
+    private val filled = SetupUiState(public = "abs.example.org", username = "anna", password = "secret")
 
     private var logins = 0
+    private val localSchemes = mutableListOf<AddressScheme>()
+    private val publicSchemes = mutableListOf<AddressScheme>()
     private var confirmed = 0
     private var dismissed = 0
 
     private fun show(state: SetupUiState) = rule.setContent {
         TvTheme {
             TvSetupScreen(
-                state = state, onLocal = {}, onPublic = {}, onUsername = {}, onPassword = {},
+                state = state, onLocal = {}, onPublic = {}, onLocalScheme = { localSchemes += it }, onPublicScheme = { publicSchemes += it }, onUsername = {}, onPassword = {},
                 onLogin = { logins++ }, onConfirmCleartext = { confirmed++ }, onDismissCleartext = { dismissed++ },
             )
         }
@@ -80,12 +83,15 @@ class TvSetupScreenTest {
     }
 
     @Test fun focus_startsInTheFirstEmptyField() {
-        show(SetupUiState(public = "https://abs.example.org", username = "anna"))
+        show(SetupUiState(public = "abs.example.org", username = "anna"))
         rule.onNodeWithTag(TAG_PASSWORD).assertIsFocused()
     }
 
     @Test fun downFourTimes_reachesSignIn_andUpGoesBack() {
         show(SetupUiState())
+        // The scheme choice of the public address comes before its field.
+        press(Key.DirectionDown)
+        rule.onNodeWithTag(TAG_PUBLIC_SCHEME + "_https").assertIsFocused()
         press(Key.DirectionDown)
         rule.onNodeWithTag(TAG_PUBLIC).assertIsFocused()
         press(Key.DirectionDown, times = 3)
@@ -99,13 +105,15 @@ class TvSetupScreenTest {
         press(Key.DirectionCenter)
         rule.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag(TAG_LOCAL))).assertIsFocused()
         press(Key.DirectionDown)
+        rule.onNodeWithTag(TAG_PUBLIC_SCHEME + "_https").assertIsFocused()
+        press(Key.DirectionDown)
         rule.onNodeWithTag(TAG_PUBLIC).assertIsFocused()
         // Only the whole field: moving on does not open the keyboard again.
         rule.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag(TAG_PUBLIC))).assertIsNotFocused()
     }
 
     @Test fun thePasswordCanBeShown_fromTheRight() {
-        show(SetupUiState(public = "https://abs.example.org", username = "anna", password = "secret"))
+        show(SetupUiState(public = "abs.example.org", username = "anna", password = "secret"))
         press(Key.DirectionUp) // from the button to the password
         rule.onNodeWithTag(TAG_PASSWORD).assertIsFocused()
         val passwordText = rule.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag(TAG_PASSWORD)))
@@ -118,16 +126,18 @@ class TvSetupScreenTest {
         rule.onNodeWithTag(TAG_LOGIN).assertIsFocused()
     }
 
-    @Test fun upOnTheFirstField_keepsTheFocusThere() {
+    @Test fun upOnTheFirstField_goesToItsSchemeChoice_andNoFurther() {
         show(SetupUiState())
         press(Key.DirectionUp)
+        rule.onNodeWithTag(TAG_LOCAL_SCHEME + "_http").assertIsFocused()
+        press(Key.DirectionUp)
+        rule.onNodeWithTag(TAG_LOCAL_SCHEME + "_http").assertIsFocused()
+        press(Key.DirectionDown)
         rule.onNodeWithTag(TAG_LOCAL).assertIsFocused()
-        // Also while typing in it.
+        // Also while typing in it: up leaves for the choice.
         press(Key.DirectionCenter)
         press(Key.DirectionUp)
-        rule.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag(TAG_LOCAL))).assertIsFocused()
-        press(Key.DirectionDown)
-        rule.onNodeWithTag(TAG_PUBLIC).assertIsFocused()
+        rule.onNodeWithTag(TAG_LOCAL_SCHEME + "_http").assertIsFocused()
     }
 
     @Test fun theField_isNamedForTalkBack() {
@@ -138,7 +148,7 @@ class TvSetupScreenTest {
 
     @Test fun signIn_isOffWithoutCanLogin_andOkDoesNothing() {
         show(SetupUiState())
-        press(Key.DirectionDown, times = 4)
+        press(Key.DirectionDown, times = 5)
         rule.onNodeWithTag(TAG_LOGIN).assertIsFocused().assertIsNotEnabled()
         press(Key.DirectionCenter)
         assertEquals(0, logins)
@@ -167,7 +177,7 @@ class TvSetupScreenTest {
 
     /** Re-review N-D: with the address fields hidden, the form still shows where the password goes. */
     @Test fun fixedAddresses_showTheServer_readOnly_withPlainHttpMarked() {
-        show(SetupUiState(unlockServerId = "s", unlockName = "Anna", local = "http://192.168.1.20:13378", public = "https://abs.example.org", username = "anna"))
+        show(SetupUiState(unlockServerId = "s", unlockName = "Anna", local = "192.168.1.20:13378", public = "abs.example.org", username = "anna"))
         rule.onNodeWithText(context.getString(R.string.tv_setup_server)).assertExists()
         val shown = rule.onAllNodesWithTag(TAG_FIXED_SERVER).fetchSemanticsNodes().map { it.config[SemanticsProperties.Text].joinToString() }
         assertEquals(listOf("http://192.168.1.20:13378", "https://abs.example.org"), shown)
@@ -177,6 +187,30 @@ class TvSetupScreenTest {
         // Not a stop on the remote's way: the focus still goes to the password, the first empty field.
         rule.onNodeWithTag(TAG_PASSWORD).assertIsFocused()
         rule.onAllNodes(isFocused()).assertCountEquals(1)
+    }
+
+    @Test fun bothAddressesHaveTheirSchemeChoice_andTakeTheRemote() {
+        show(SetupUiState(localScheme = AddressScheme.HTTP, publicScheme = AddressScheme.HTTPS))
+        rule.onNodeWithTag(TAG_LOCAL_SCHEME).assertExists()
+        rule.onNodeWithTag(TAG_PUBLIC_SCHEME).assertExists()
+        // The remote: up from the field to the choice, right to the other scheme, OK.
+        press(Key.DirectionUp)
+        press(Key.DirectionRight)
+        rule.onNodeWithTag(TAG_LOCAL_SCHEME + "_https").assertIsFocused()
+        press(Key.DirectionCenter)
+        press(Key.DirectionDown, times = 2)
+        rule.onNodeWithTag(TAG_PUBLIC_SCHEME + "_https").assertIsFocused()
+        press(Key.DirectionLeft)
+        rule.onNodeWithTag(TAG_PUBLIC_SCHEME + "_http").assertIsFocused()
+        press(Key.DirectionCenter)
+        assertEquals(listOf(AddressScheme.HTTPS), localSchemes)
+        assertEquals(listOf(AddressScheme.HTTP), publicSchemes)
+    }
+
+    @Test fun fixedAddresses_haveNoSchemeChoice() {
+        show(SetupUiState(unlockServerId = "s", unlockName = "Anna"))
+        rule.onNodeWithTag(TAG_LOCAL_SCHEME).assertDoesNotExist()
+        rule.onNodeWithTag(TAG_PUBLIC_SCHEME).assertDoesNotExist()
     }
 
     @Test fun typedAddresses_showNoFixedServer() {
@@ -213,7 +247,7 @@ class TvSetupScreenTest {
         rule.setContent {
             TvTheme {
                 TvSetupScreen(
-                    state = state, onLocal = {}, onPublic = {}, onUsername = {}, onPassword = {},
+                    state = state, onLocal = {}, onPublic = {}, onLocalScheme = { localSchemes += it }, onPublicScheme = { publicSchemes += it }, onUsername = {}, onPassword = {},
                     onLogin = { state = state.copy(cleartextPrompt = listOf("http://abs.example.org:13378")) },
                     onConfirmCleartext = { confirmed++ }, onDismissCleartext = { dismissed++; state = state.copy(cleartextPrompt = null) },
                 )

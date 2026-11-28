@@ -30,6 +30,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import io.wolftown.lauschig.ui.setup.ExampleWhenEmpty
 
 /**
  * A text field for the remote. As a whole it takes the focus like a button; only OK puts the focus into the text, and the TV's
@@ -88,8 +89,12 @@ internal fun TvTextField(
             Modifier.fillMaxWidth().focusRequester(text).focusProperties { canFocus = editing },
             singleLine = true,
             label = { androidx.compose.material3.Text(label) },
-            placeholder = placeholder?.let { { androidx.compose.material3.Text(it) } },
-            visualTransformation = if (password && !shown) PasswordVisualTransformation() else VisualTransformation.None,
+            // Not the placeholder slot: with a label that one stays hidden until the field has the focus.
+            visualTransformation = when {
+                password && !shown -> PasswordVisualTransformation()
+                placeholder != null -> ExampleWhenEmpty(placeholder, androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant)
+                else -> VisualTransformation.None
+            },
             keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction),
             keyboardActions = KeyboardActions(onNext = { onImeAction() }, onDone = { onImeAction() }, onSearch = { onImeAction() }, onGo = { onImeAction() }),
             interactionSource = interaction,

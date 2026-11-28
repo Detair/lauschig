@@ -161,6 +161,103 @@ class SetupViewModelTest {
         assertTrue(login.calls.isEmpty())
     }
 
+    @Test fun theChosenScheme_andTheField_makeTheAddressSignedInAt() {
+        val v = vm()
+        v.fill(public = "abs.example.org")
+        v.onLocalChanged("192.168.1.5:13378")
+        v.onLocalSchemeChanged(AddressScheme.HTTP)
+        v.login()
+        v.confirmCleartext()
+        assertEquals(listOf("http://192.168.1.5:13378/".toHttpUrl()), login.calls.take(1))
+        assertEquals("http://192.168.1.5:13378/".toHttpUrl(), store.acc.value!!.addresses.local)
+        assertEquals("https://abs.example.org/".toHttpUrl(), store.acc.value!!.addresses.public)
+    }
+
+    @Test fun httpsChosenForTheLocalField_signsInWithHttps_withoutAQuestion() {
+        val v = vm()
+        v.fill(local = "nas.lan")
+        v.onLocalSchemeChanged(AddressScheme.HTTPS)
+        v.login()
+        assertNull(v.state.value.cleartextPrompt)
+        assertEquals(listOf("https://nas.lan/".toHttpUrl()), login.calls)
+    }
+
+    @Test fun httpChosenForThePublicField_asksBeforeSendingAnything() {
+        val v = vm()
+        v.fill(public = "abs.example.org")
+        v.onPublicSchemeChanged(AddressScheme.HTTP)
+        v.login()
+        assertEquals(listOf("http://abs.example.org:80"), v.state.value.cleartextPrompt)
+        assertTrue(login.calls.isEmpty())
+    }
+
+    @Test fun pastingAnAddressWithAScheme_switchesTheChoice_andKeepsTheRest() {
+        val v = vm()
+        v.onLocalChanged("https://nas.lan:13378/abs")
+        assertEquals("nas.lan:13378/abs", v.state.value.local)
+        assertEquals(AddressScheme.HTTPS, v.state.value.localScheme)
+        v.onPublicChanged("HTTP://abs.example.org")
+        assertEquals("abs.example.org", v.state.value.public)
+        assertEquals(AddressScheme.HTTP, v.state.value.publicScheme)
+        v.onPublicChanged("abs.example.org/more")
+        assertEquals(AddressScheme.HTTP, v.state.value.publicScheme)
+    }
+
+    @Test fun aForeignScheme_staysInTheField_andIsAnInvalidAddress() {
+        val v = vm()
+        v.fill(public = "ftp://abs.example.org")
+        assertEquals("ftp://abs.example.org", v.state.value.public)
+        v.login()
+        assertEquals(SetupError.INVALID_ADDRESS, v.state.value.error)
+    }
+
+    @Test fun changingTheScheme_asksTheServerAtTheNewAddress() {
+        val asked = mutableListOf<HttpUrl>()
+        login.statusResult = { asked += it; StatusResponse("2.37.1", listOf("local"), AuthFormData()) }
+        val v = vm()
+        v.onPublicSchemeChanged(AddressScheme.HTTP)
+        v.onPublicChanged("abs.example.org")
+        dispatcher.scheduler.advanceTimeBy(1_000)
+        // Plain http is not asked before it is confirmed.
+        assertTrue(asked.isEmpty())
+        v.onPublicSchemeChanged(AddressScheme.HTTPS)
+        dispatcher.scheduler.advanceTimeBy(1_000)
+        assertEquals(listOf("https://abs.example.org/".toHttpUrl()), asked.distinct())
+    }
+
+    @Test fun aSchemeFurtherInTheAddress_belongsToTheAddress() {
+        val asked = mutableListOf<HttpUrl>()
+        login.statusResult = { asked += it; StatusResponse("2.37.1", listOf("local"), AuthFormData()) }
+        val v = vm()
+        v.onPublicChanged("abs.example.org/abs?next=https://x.example")
+        dispatcher.scheduler.advanceTimeBy(1_000)
+        assertEquals("abs.example.org", asked.single().host)
+        assertTrue(asked.single().isHttps)
+    }
+
+    @Test fun reauth_withHttpsLocalAndHttpPublic_splitsBothAddresses() {
+        store.acc.value = existingAccount().let {
+            it.copy(addresses = ServerAddresses("https://nas.lan:13378/".toHttpUrl(), "http://abs.example.org/".toHttpUrl(), emptySet()))
+        }
+        store.reauth.value = true
+        val st = vm().state.value
+        assertEquals("nas.lan:13378", st.local)
+        assertEquals(AddressScheme.HTTPS, st.localScheme)
+        assertEquals("abs.example.org", st.public)
+        assertEquals(AddressScheme.HTTP, st.publicScheme)
+    }
+
+    @Test fun aScannedCode_withBothAddresses_setsFieldsAndChoices() {
+        val v = vm()
+        v.onLocalSchemeChanged(AddressScheme.HTTPS)
+        v.onQrScanned("lauschig://server?v=1&local=https%3A%2F%2Fnas.lan%3A13378&public=http%3A%2F%2Fabs.example.org")
+        val s = v.state.value
+        assertEquals("nas.lan:13378", s.local)
+        assertEquals(AddressScheme.HTTPS, s.localScheme)
+        assertEquals("abs.example.org", s.public)
+        assertEquals(AddressScheme.HTTP, s.publicScheme)
+    }
+
     @Test fun httpAddress_requiresCleartextConfirmation() {
         val v = vm()
         v.fill(local = "http://192.168.1.5:13378")
@@ -261,8 +358,10 @@ class SetupViewModelTest {
         store.acc.value = existingAccount()
         store.reauth.value = true
         val st = vm().state.value
-        assertEquals("http://192.168.1.5:13378", st.local)
-        assertEquals("https://abs.example.org", st.public)
+        assertEquals("192.168.1.5:13378", st.local)
+        assertEquals(AddressScheme.HTTP, st.localScheme)
+        assertEquals("abs.example.org", st.public)
+        assertEquals(AddressScheme.HTTPS, st.publicScheme)
         assertEquals("fabian", st.username)
         assertEquals("", st.password)
         assertTrue(st.ssidBinding)
@@ -471,8 +570,8 @@ class SetupViewModelTest {
         signedInAsFabian()
         val s = addVm().state.value
         assertTrue(s.addProfile)
-        assertEquals("http://10.0.2.2:13378", s.local)
-        assertEquals("https://abs.example.org", s.public)
+        assertEquals("10.0.2.2:13378", s.local)
+        assertEquals("abs.example.org", s.public)
         assertEquals("", s.username)
         assertEquals("", s.password)
         assertFalse(s.canLogin)
@@ -497,7 +596,7 @@ class SetupViewModelTest {
     @Test fun addProfile_fromThePicker_theAddressesOfASavedProfile() {
         store.aside.value = listOf(FakeAccountStore.Aside(fabian, "a0", "r0", false))
         val s = addVm().state.value
-        assertEquals("https://abs.example.org", s.public)
+        assertEquals("abs.example.org", s.public)
         assertEquals("", s.username)
     }
 
@@ -660,7 +759,7 @@ class SetupViewModelTest {
         login.behaviour = { LoginResponse(AbsUser("u2", "kind", "user", "new-acc", "new-ref")) }
         val v = vm()
         assertEquals("kind", v.state.value.username)
-        assertEquals("https://kind.example.org", v.state.value.public)
+        assertEquals("kind.example.org", v.state.value.public)
         v.onPasswordChanged("secret")
         v.login()
         assertEquals(kind.serverId, store.acc.value!!.serverId)
@@ -742,8 +841,10 @@ class SetupViewModelTest {
         assertEquals(kindAtHome.serverId, s.unlockServerId)
         assertEquals("kind", s.unlockName)
         assertEquals("kind", s.username)
-        assertEquals("http://nas.lan:13378", s.local)
-        assertEquals("https://abs.example.org", s.public)
+        assertEquals("nas.lan:13378", s.local)
+        assertEquals(AddressScheme.HTTP, s.localScheme)
+        assertEquals("abs.example.org", s.public)
+        assertEquals(AddressScheme.HTTPS, s.publicScheme)
         assertEquals("", s.password)
         assertTrue(s.ssidBinding)
         assertEquals(setOf("HomeNet"), s.keptSsids)
@@ -772,8 +873,12 @@ class SetupViewModelTest {
         val v = unlockVm()
         v.onLocalChanged("http://evil.lan")
         v.onPublicChanged("https://evil.example")
-        assertEquals("http://nas.lan:13378", v.state.value.local)
-        assertEquals("https://abs.example.org", v.state.value.public)
+        assertEquals("nas.lan:13378", v.state.value.local)
+        assertEquals("abs.example.org", v.state.value.public)
+        v.onLocalSchemeChanged(AddressScheme.HTTPS)
+        v.onPublicSchemeChanged(AddressScheme.HTTP)
+        assertEquals(AddressScheme.HTTP, v.state.value.localScheme)
+        assertEquals(AddressScheme.HTTPS, v.state.value.publicScheme)
     }
 
     @Test fun unlock_exactlyThisAccount_comesIn_notAsAnAddNotAsASignIn() {
@@ -882,7 +987,7 @@ class SetupViewModelTest {
         bus.post(OidcCallback("c", "s", null))
         assertEquals(SetupError.UNREACHABLE, v.state.value.error)
         assertEquals(kindAtHome.serverId, v.state.value.unlockServerId)
-        assertEquals("https://abs.example.org", v.state.value.public)
+        assertEquals("abs.example.org", v.state.value.public)
         assertTrue(v.state.value.addressesFixed)
 
         answersAs("u1", "fabian")
@@ -991,7 +1096,7 @@ class SetupViewModelTest {
         val before = v.state.value
         v.onQrScanned(serverCode)
         assertEquals(
-            before.copy(local = "http://192.168.1.20:13378", public = "https://abs.example.org/audiobookshelf", scanNote = SetupScanNote.Filled),
+            before.copy(local = "192.168.1.20:13378", public = "abs.example.org/audiobookshelf", scanNote = SetupScanNote.Filled),
             v.state.value,
         )
     }
@@ -1015,7 +1120,7 @@ class SetupViewModelTest {
         v.fill(local = "http://192.168.1.5:13378", public = "https://old.example.org")
         v.onQrScanned("lauschig://server?v=1&public=https%3A%2F%2Fabs.example.org")
         assertEquals("", v.state.value.local)
-        assertEquals("https://abs.example.org", v.state.value.public)
+        assertEquals("abs.example.org", v.state.value.public)
     }
 
     @Test fun scannedAddresses_areCheckedLikeTypedOnes_forSso() {
@@ -1055,8 +1160,8 @@ class SetupViewModelTest {
         for ((text, reason) in refused) {
             v.onQrScanned(text)
             assertEquals(text.take(60), SetupScanNote.Refused(reason), v.state.value.scanNote)
-            assertEquals("http://192.168.1.5:13378", v.state.value.local)
-            assertEquals("https://old.example.org", v.state.value.public)
+            assertEquals("192.168.1.5:13378", v.state.value.local)
+            assertEquals("old.example.org", v.state.value.public)
         }
         assertEquals(emptyList<HttpUrl>(), login.calls)
     }
@@ -1112,8 +1217,8 @@ class SetupViewModelTest {
         val seen = QrFrameDecoder().decode(picture)!!
         val v = vm()
         v.onQrScanned(seen)
-        assertEquals("http://192.168.1.20:13378", v.state.value.local)
-        assertEquals("https://abs.example.org/audiobookshelf", v.state.value.public)
+        assertEquals("192.168.1.20:13378", v.state.value.local)
+        assertEquals("abs.example.org/audiobookshelf", v.state.value.public)
         assertEquals("only where the server is: no name, no Wi-Fi", SetupUiState(local = v.state.value.local, public = v.state.value.public, scanNote = SetupScanNote.Filled), v.state.value)
     }
 

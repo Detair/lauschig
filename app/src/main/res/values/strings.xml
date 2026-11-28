@@ -25,11 +25,11 @@
     <string name="start_progress_percent">%1$d %%</string>
     <string name="start_continue_left">%1$s left</string>
     <string name="setup_title">Connect to Audiobookshelf</string>
-    <string name="setup_intro">Enter your server address. You can set a local address for home and a public one for on the go.</string>
+    <string name="setup_intro">Enter your server address. You can set a local address for home and a public one for on the go. Choose http or https, then enter only the address.</string>
     <string name="setup_local_address">Local address (optional)</string>
     <string name="setup_local_placeholder">192.168.1.10:13378</string>
     <string name="setup_public_address">Public address (optional)</string>
-    <string name="setup_public_placeholder">https://abs.example.org</string>
+    <string name="setup_public_placeholder">abs.example.org</string>
     <string name="setup_ssid_binding">Only use the local address on these Wi-Fi networks</string>
     <string name="setup_ssid_unreadable">The current Wi-Fi network could not be read. Allow location access and connect to your home Wi-Fi to use this option.</string>
     <string name="setup_username">Username</string>

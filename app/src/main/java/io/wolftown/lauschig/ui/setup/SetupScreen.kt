@@ -8,6 +8,7 @@ import androidx.browser.customtabs.CustomTabsIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -34,6 +35,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -107,6 +111,8 @@ fun SetupRoute(onDone: () -> Unit, modifier: Modifier = Modifier, onBack: () -> 
         state = state,
         onLocal = viewModel::onLocalChanged,
         onPublic = viewModel::onPublicChanged,
+        onLocalScheme = viewModel::onLocalSchemeChanged,
+        onPublicScheme = viewModel::onPublicSchemeChanged,
         onUsername = viewModel::onUsernameChanged,
         onPassword = viewModel::onPasswordChanged,
         onSsidBinding = { on ->
@@ -144,6 +150,8 @@ fun SetupScreen(
     onConfirmCleartext: () -> Unit,
     onDismissCleartext: () -> Unit,
     modifier: Modifier = Modifier,
+    onLocalScheme: (AddressScheme) -> Unit = {},
+    onPublicScheme: (AddressScheme) -> Unit = {},
     /** „Profil hinzufügen“ only: back to the active account's pages. */
     onBack: () -> Unit = {},
     /** The device has a camera: the form offers to scan the addresses from another device's QR code. */
@@ -190,17 +198,13 @@ fun SetupScreen(
             }
         }
 
-        OutlinedTextField(
-            state.local, onLocal, Modifier.fillMaxWidth().testTag("setupLocal"), enabled = !state.addressesFixed, singleLine = true,
-            label = { Text(stringResource(R.string.setup_local_address)) },
-            placeholder = { Text(stringResource(R.string.setup_local_placeholder)) },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+        AddressField(
+            state.local, onLocal, state.localScheme, onLocalScheme, !state.addressesFixed,
+            R.string.setup_local_address, R.string.setup_local_placeholder, "setupLocal", "setupLocalScheme",
         )
-        OutlinedTextField(
-            state.public, onPublic, Modifier.fillMaxWidth().testTag("setupPublic"), enabled = !state.addressesFixed, singleLine = true,
-            label = { Text(stringResource(R.string.setup_public_address)) },
-            placeholder = { Text(stringResource(R.string.setup_public_placeholder)) },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+        AddressField(
+            state.public, onPublic, state.publicScheme, onPublicScheme, !state.addressesFixed,
+            R.string.setup_public_address, R.string.setup_public_placeholder, "setupPublic", "setupPublicScheme",
         )
 
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -262,6 +266,63 @@ fun SetupScreen(
             confirmButton = { TextButton(onClick = onConfirmCleartext) { Text(stringResource(R.string.setup_cleartext_confirm)) } },
             dismissButton = { TextButton(onClick = onDismissCleartext) { Text(stringResource(R.string.setup_cancel)) } },
         )
+    }
+}
+
+/** Below this width the choice of http/https stands above the field, otherwise beside it. */
+private val SideBySideMinWidth = 480.dp
+
+/** One address: the choice of scheme and the field for the rest. [schemeTag] marks the choice, each segment adds `_http` or `_https`. */
+@Composable
+private fun AddressField(
+    value: String,
+    onValue: (String) -> Unit,
+    scheme: AddressScheme,
+    onScheme: (AddressScheme) -> Unit,
+    enabled: Boolean,
+    label: Int,
+    placeholder: Int,
+    tag: String,
+    schemeTag: String,
+) {
+    val field = @Composable { fieldModifier: Modifier ->
+        OutlinedTextField(
+            value, onValue, fieldModifier.testTag(tag), enabled = enabled, singleLine = true,
+            label = { Text(stringResource(label)) },
+            // Not the placeholder slot: with a label that one stays hidden until the field has the focus.
+            visualTransformation = ExampleWhenEmpty(stringResource(placeholder), MaterialTheme.colorScheme.onSurfaceVariant),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+        )
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (maxWidth >= SideBySideMinWidth) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+                SchemeChoice(scheme, onScheme, enabled, schemeTag, Modifier.width(190.dp).padding(top = 8.dp))
+                field(Modifier.weight(1f))
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SchemeChoice(scheme, onScheme, enabled, schemeTag, Modifier.fillMaxWidth())
+                field(Modifier.fillMaxWidth())
+            }
+        }
+    }
+}
+
+@Composable
+private fun SchemeChoice(scheme: AddressScheme, onScheme: (AddressScheme) -> Unit, enabled: Boolean, tag: String, modifier: Modifier) {
+    val options = AddressScheme.entries
+    SingleChoiceSegmentedButtonRow(modifier.testTag(tag)) {
+        options.forEachIndexed { index, option ->
+            SegmentedButton(
+                selected = option == scheme,
+                onClick = { onScheme(option) },
+                shape = SegmentedButtonDefaults.itemShape(index, options.size),
+                enabled = enabled,
+                modifier = Modifier.testTag("${tag}_${option.name.lowercase()}"),
+                label = { Text(option.prefix, maxLines = 1) },
+            )
+        }
     }
 }
 
