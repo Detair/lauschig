@@ -63,6 +63,8 @@ class UserListeningSessionsApiTest {
         assertEquals(1200.0, book.currentTime, 0.0)
         assertEquals(1793752200000L, book.startedAt)
         assertEquals(1793752260000L, book.updatedAt)
+        assertEquals("Lauschig", book.deviceInfo?.clientName)
+        assertEquals("Lauschig", book.deviceInfo?.displayName())
         val episode = page.sessions[1]
         assertEquals("ep_1", episode.episodeId)
         assertEquals("podcast", episode.mediaType)
@@ -70,6 +72,7 @@ class UserListeningSessionsApiTest {
         assertEquals("Der Podcast", episode.mediaMetadata?.title)
         assertEquals(0.0, episode.duration, 0.0) // null is 0
         assertEquals(5.0, episode.startTime, 0.0)
+        assertNull(episode.deviceInfo)
     }
 
     @Test

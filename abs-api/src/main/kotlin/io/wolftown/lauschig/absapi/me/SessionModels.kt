@@ -57,6 +57,8 @@ data class UserListeningSessionDto(
     @Serializable(with = FlexibleDoubleSerializer::class) val currentTime: Double = 0.0,
     val startedAt: Long,
     val updatedAt: Long,
+    /** The device that recorded it, for the listening log ([DeviceInfoDto.displayName]). */
+    val deviceInfo: DeviceInfoDto? = null,
 )
 
 /** The part of a session's `mediaMetadata` (book or podcast metadata) Lauschig reads. */

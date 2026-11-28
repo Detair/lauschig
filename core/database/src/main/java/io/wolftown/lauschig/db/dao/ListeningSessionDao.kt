@@ -31,6 +31,10 @@ interface ListeningSessionDao {
     @Query("SELECT COUNT(*) FROM listening_sessions WHERE serverId = :serverId")
     suspend fun count(serverId: String): Int
 
+    /** Rows without a start (written before database version 12, until a full run rewrites them). */
+    @Query("SELECT COUNT(*) FROM listening_sessions WHERE serverId = :serverId AND startTimeSec IS NULL")
+    suspend fun countWithoutStart(serverId: String): Int
+
     /** The newest `updatedAt` in the cache; null when it is empty. */
     @Query("SELECT MAX(updatedAt) FROM listening_sessions WHERE serverId = :serverId")
     suspend fun newestUpdatedAt(serverId: String): Long?

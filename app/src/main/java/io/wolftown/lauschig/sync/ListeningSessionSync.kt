@@ -82,6 +82,11 @@ enum class HistoryLoad {
  * it had to; a capped run ([maxPages]) moves none – a capped full run continues from its stored place. Offline, and for
  * the device library, nothing happens. Runs of one process are serialized (worker and screen may ask at the same time).
  * Every stamp key ends with `:<serverId>`, so sign-out forgets them with the account.
+ *
+ * Rows written before database version 12 lack the start and the device the listening log shows; only a full run
+ * rewrites them. So the history of an account without the stamp [log12Key] counts as incomplete once: the next full run
+ * (on the usual terms: unmetered, or on the user's tap) sets it – a run from the first page always (it rewrote every row
+ * the server lists), a resumed run or the metered newest page only when no row lacks the start any more.
  */
 @Singleton
 class ListeningSessionSync(
@@ -224,6 +229,7 @@ class ListeningSessionSync(
         }
         if (!covered) covered = total <= dao.count(serverId) && stamps.get(resumePageKey(serverId))?.let { it == 0L } != false
         if (!covered) return
+        if (dao.countWithoutStart(serverId) == 0) stamps.set(log12Key(serverId), clock())
         stamps.set(newestKey(serverId), dao.newestUpdatedAt(serverId) ?: 0L)
         stamps.set(totalKey(serverId), total)
         stamps.set(unreadableKey(serverId), 0L)
@@ -231,12 +237,16 @@ class ListeningSessionSync(
         stamps.set(fullKey(serverId), clock())
         stamps.set(resumePageKey(serverId), 0L)
         stamps.set(resumeUnreadableKey(serverId), 0L)
-        incomplete.update { it + (serverId to false) }
+        incomplete.update { it + (serverId to (stamps.get(log12Key(serverId)) == null)) }
     }
 
-    /** Never read in full, interrupted, or an empty cache although the server lists sessions Lauschig can read. */
+    /**
+     * Never read in full, interrupted, an empty cache although the server lists sessions Lauschig can read, or not read in
+     * full since the rows carry the start and the device ([log12Key]).
+     */
     private suspend fun isIncomplete(serverId: String): Boolean {
         if (stamps.get(newestKey(serverId)) == null) return true
+        if (stamps.get(log12Key(serverId)) == null) return true
         if ((stamps.get(resumePageKey(serverId)) ?: 0L) > 0L) return true
         val total = stamps.get(totalKey(serverId)) ?: 0L
         return total > (stamps.get(unreadableKey(serverId)) ?: 0L) && dao.count(serverId) == 0
@@ -332,7 +342,9 @@ class ListeningSessionSync(
             stamps.set(fullKey(serverId), clock())
             stamps.set(resumePageKey(serverId), 0L)
             stamps.set(resumeUnreadableKey(serverId), 0L)
-            incomplete.update { it + (serverId to false) }
+            // A resumed run did not rewrite the pages before its place (they may predate version 12).
+            if (!resumed || dao.countWithoutStart(serverId) == 0) stamps.set(log12Key(serverId), clock())
+            incomplete.update { it + (serverId to (stamps.get(log12Key(serverId)) == null)) }
             return FullRun.DONE
         } catch (e: CancellationException) {
             throw e
@@ -409,7 +421,7 @@ class ListeningSessionSync(
         // Every key ends with ":<serverId>", so sign-out forgets them with the account (SyncStamps.removeServer).
         internal fun keys(serverId: String) = listOf(
             newestKey(serverId), totalKey(serverId), unreadableKey(serverId), unreadableAppKey(serverId), fullKey(serverId),
-            runKey(serverId), resumePageKey(serverId), resumeTotalKey(serverId), resumeUnreadableKey(serverId),
+            runKey(serverId), resumePageKey(serverId), resumeTotalKey(serverId), resumeUnreadableKey(serverId), log12Key(serverId),
         )
         private fun newestKey(serverId: String) = "listening_sessions:$serverId"
         private fun totalKey(serverId: String) = "listening_sessions_total:$serverId"
@@ -420,6 +432,9 @@ class ListeningSessionSync(
         private fun resumePageKey(serverId: String) = "listening_sessions_resume_page:$serverId"
         private fun resumeTotalKey(serverId: String) = "listening_sessions_resume_total:$serverId"
         private fun resumeUnreadableKey(serverId: String) = "listening_sessions_resume_unreadable:$serverId"
+
+        /** Set by a full run that rewrote every row with the start and the device (database version 12). */
+        internal fun log12Key(serverId: String) = "sessions:log12:$serverId"
     }
 }
 
@@ -441,5 +456,6 @@ internal fun UserListeningSessionDto.toEntity(serverId: String): ListeningSessio
         title = title?.takeIf { it.isNotBlank() }, author = displayAuthor?.takeIf { it.isNotBlank() },
         startedAt = startedAt, updatedAt = updatedAt,
         timeListeningSec = timeListening, durationSec = duration, currentTimeSec = currentTime,
+        startTimeSec = startTime, deviceName = deviceInfo?.displayName(),
     )
 }

@@ -33,6 +33,9 @@ class InMemorySyncStamps : SyncStamps {
     override suspend fun get(key: String): Long? = map[key]
     override suspend fun set(key: String, at: Long) { map[key] = at }
     override suspend fun removeServer(serverId: String) { map.keys.removeAll { it.endsWith(serverStampSuffix(serverId)) } }
+
+    /** Forgets one stamp (tests: a state from before the stamp existed). */
+    fun remove(key: String) { map.remove(key) }
 }
 
 @Singleton
