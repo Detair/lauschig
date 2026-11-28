@@ -604,6 +604,8 @@
     <string name="connection_last_sync_never">Progress not synced yet on this device</string>
     <string name="connection_pending">Waiting to be sent – progress: %1$d, listening sessions: %2$d</string>
     <string name="connection_no_socket">Lauschig keeps no live (socket) connection to the server; it syncs over HTTP.</string>
+    <string name="connection_insecure_tls">Certificate is not checked</string>
+    <string name="connection_insecure_tls_hint">“Accept certificate errors” is on for this account\'s https addresses.</string>
     <string name="connection_reconnect">Reconnect</string>
     <string name="connection_reconnecting">Checking all addresses …</string>
     <string name="connection_reconnect_online">Connected.</string>

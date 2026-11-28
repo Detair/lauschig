@@ -1,6 +1,6 @@
 # Privacy Policy / Datenschutzerklärung — Lauschig
 
-Last updated / Stand: 2026-11-21
+Last updated / Stand: 2026-11-28
 
 Für die Versionen bis 0.5.2 gilt die [Fassung vom 2026-11-06](https://github.com/Detair/lauschig/blob/v0.5.2/docs/privacy-policy.md). / For versions up to 0.5.2 the [version of 2026-11-06](https://github.com/Detair/lauschig/blob/v0.5.2/docs/privacy-policy.md) applies.
 
@@ -43,7 +43,7 @@ Für die Versionen bis 0.5.2 gilt die [Fassung vom 2026-11-06](https://github.co
 
 **Bewegungssensor.** In der letzten Minute eines Sleep-Timers wertet die App den Beschleunigungssensor aus, um ein Schütteln zu erkennen. Die Werte werden nicht gespeichert und nicht übertragen.
 
-**Verschlüsselung.** Verbindungen zu deinem Server sind verschlüsselt, wenn du eine https-Adresse verwendest. Unverschlüsselte http-Adressen verwendet die App nur, nachdem du sie ausdrücklich bestätigt hast.
+**Verschlüsselung.** Verbindungen zu deinem Server sind verschlüsselt, wenn du eine https-Adresse verwendest. Unverschlüsselte http-Adressen verwendet die App nur, nachdem du sie ausdrücklich bestätigt hast. Schaltest du beim Anmelden „Zertifikatsfehler akzeptieren“ ein (standardmäßig aus), bleibt die Verbindung zu den https-Adressen dieses Kontos verschlüsselt, die App prüft dann aber nicht mehr, ob sie wirklich mit deinem Server spricht.
 
 **Löschen.** Beim Abmelden wählst du, ob die Downloads und Daten des Kontos gelöscht werden oder auf dem Gerät bleiben. Das Deinstallieren der App oder das Löschen der App-Daten in den Android-Einstellungen entfernt alle lokal gespeicherten Daten. Das Entfernen eines Profils löscht seine Downloads und Daten auf dem Gerät und seinen Schutz. Downloads auf einer SD-Karte, die dabei nicht eingesteckt ist, bleiben auf der Karte, bis du sie dort löschst. Daten auf deinem Server verwaltest du dort selbst.
 
@@ -88,7 +88,7 @@ Für die Versionen bis 0.5.2 gilt die [Fassung vom 2026-11-06](https://github.co
 
 **Motion sensor.** During the last minute of a sleep timer the app reads the accelerometer to detect a shake. The values are neither stored nor transmitted.
 
-**Encryption.** Connections to your server are encrypted when you use an https address. The app uses unencrypted http addresses only after you explicitly confirm them.
+**Encryption.** Connections to your server are encrypted when you use an https address. The app uses unencrypted http addresses only after you explicitly confirm them. If you turn on "Accept certificate errors" when signing in (off by default), connections to that account's https addresses stay encrypted, but the app no longer checks that it is really talking to your server.
 
 **Deletion.** When you sign out, you choose whether the account's downloads and data are deleted or stay on the device. Uninstalling the app or clearing its app data in Android settings removes all locally stored data. Removing a profile deletes its downloads and data on the device, and its protection. Downloads on an SD card that is not inserted at that moment stay on the card until you delete them there. Data on your server is managed by you there.
 

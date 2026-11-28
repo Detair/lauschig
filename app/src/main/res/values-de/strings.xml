@@ -604,6 +604,8 @@
     <string name="connection_last_sync_never">Fortschritt auf diesem Gerät noch nicht synchronisiert</string>
     <string name="connection_pending">Wartet auf Versand – Fortschritte: %1$d, Hörsitzungen: %2$d</string>
     <string name="connection_no_socket">Lauschig hält keine Live-Verbindung (Socket) zum Server, es synchronisiert über HTTP.</string>
+    <string name="connection_insecure_tls">Zertifikat wird nicht geprüft</string>
+    <string name="connection_insecure_tls_hint">„Zertifikatsfehler akzeptieren“ ist für die https-Adressen dieses Kontos eingeschaltet.</string>
     <string name="connection_reconnect">Neu verbinden</string>
     <string name="connection_reconnecting">Prüfe alle Adressen …</string>
     <string name="connection_reconnect_online">Verbunden.</string>
