@@ -49,6 +49,7 @@ import io.wolftown.lauschig.auto.MediaIds
 import io.wolftown.lauschig.auto.carLibraryChanges
 import io.wolftown.lauschig.db.dao.CatalogDao
 import io.wolftown.lauschig.db.dao.LibraryDao
+import io.wolftown.lauschig.connection.AddressResolver
 import io.wolftown.lauschig.connection.CONNECTION_ANSWER_WAIT_MS
 import io.wolftown.lauschig.connection.ConnectionState
 import io.wolftown.lauschig.connection.awaitConnectionAnswer
@@ -108,6 +109,7 @@ import javax.inject.Inject
 @AndroidEntryPoint
 class PlaybackService : MediaLibraryService() {
     @Inject lateinit var api: ApiProvider
+    @Inject lateinit var addressResolver: AddressResolver
     @Inject lateinit var accountStore: AccountStore
     @Inject lateinit var itemDao: ItemDao
     @Inject lateinit var episodeDao: EpisodeDao
@@ -228,7 +230,10 @@ class PlaybackService : MediaLibraryService() {
         exo.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 Log.w(TAG, "playback error ${error.errorCodeName}", error)
-                recovery.onError(StreamRecovery.cures(error))
+                val cures = StreamRecovery.cures(error)
+                // A stream that broke off: the address it came from may be gone while the other one answers.
+                if (cures && isStream(exo.currentMediaItem)) addressResolver.requestFailed()
+                recovery.onError(cures)
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) { if (isPlaying) recovery.onPlaying() }
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {

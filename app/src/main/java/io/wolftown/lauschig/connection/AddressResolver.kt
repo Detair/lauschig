@@ -51,14 +51,21 @@ class AddressResolver(
     /** First re-check while offline with a network; doubles up to [offlineRecheck]. */
     private val firstOfflineRecheck: Duration = 5.seconds,
     private val offlineRecheck: Duration = 60.seconds,
-    /** Pause between the extra probes that confirm a drop from online to offline. */
+    /** Pause between the extra probes that confirm a drop from online to offline, or from the local address to the public one. */
     private val confirmDelay: Duration = 2.seconds,
+    /** Re-check while online, for a server with two addresses only (see [states]). */
+    private val onlineRecheck: Duration = 120.seconds,
+    /** [requestFailed] starts at most one re-check in this time. */
+    private val failureRecheckPause: Duration = 60.seconds,
     /** Every probe and decision, for the Verbindungsstatus window. */
     private val log: ConnectionLog? = null,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     /** Bumped by [recheck]: the running [states] loops start over with a fresh probe. */
     private val rechecks = MutableStateFlow(0)
+
+    /** When [requestFailed] last started a re-check ([clock]); null before the first. */
+    private val lastFailureRecheck = java.util.concurrent.atomic.AtomicReference<Long?>(null)
 
     suspend fun resolve(a: ServerAddresses): ConnectionState {
         if (!networkInfo.isConnected.first()) {
@@ -99,6 +106,18 @@ class AddressResolver(
     fun recheck() = rechecks.update { it + 1 }
 
     /**
+     * A request to the server failed on the network (a stream that broke off): probe again now instead of at the next
+     * [onlineRecheck], so a dead local address gives way to the public one. At most once per [failureRecheckPause]: a
+     * player that keeps failing must not restart the loop before its confirmations are through.
+     */
+    fun requestFailed() {
+        val now = clock()
+        val last = lastFailureRecheck.get()
+        if (last != null && now - last in 0 until failureRecheckPause.inWholeMilliseconds) return
+        if (lastFailureRecheck.compareAndSet(last, now)) recheck()
+    }
+
+    /**
      * "Neu verbinden": probes every configured address at once (the local one also outside the home Wi-Fi, so the
      * window shows which one answers), then [recheck]s, so the shared connection state follows right away.
      */
@@ -121,27 +140,54 @@ class AddressResolver(
      * to [offlineRecheck]. Going from online to offline while the network stays up needs [CONFIRM_ATTEMPTS] more
      * failed probes: a single failure is far more often a saturated link (a download running) than a vanished server.
      * [recheck] starts the loop over as if the network had changed.
+     *
+     * A server with a local and a public address is also re-checked every [onlineRecheck] while online: the network
+     * can stay the same while the local address dies (the server moved, the Wi-Fi hands over to a guest network), or
+     * comes back after the public one was chosen. Such a re-check leaves the local address for the public one only
+     * after the same confirmations, so a busy link does not move a running stream back and forth. A network change,
+     * [recheck] and [requestFailed] decide at once: there the local address is gone for a reason, and waiting would
+     * keep the app on a dead address. A server with one address has nowhere else to go, so it is not polled; its
+     * requests fail on their own and work again when the server does.
      */
     fun states(a: ServerAddresses): Flow<ConnectionState> = channelFlow {
         var last: ConnectionState? = null
         combine(networkInfo.isConnected, rechecks) { connected, _ -> connected }.collectLatest { connected ->
             var wait = firstOfflineRecheck
+            // False for the first decision after a network change or a [recheck], true for the re-checks that follow.
+            var periodic = false
             while (true) {
                 var state = resolve(a)
                 var attempts = 0
-                while (state is ConnectionState.Offline && last is ConnectionState.Online && connected && attempts < CONFIRM_ATTEMPTS) {
+                while (needsConfirming(last, state, periodic) && connected && attempts < CONFIRM_ATTEMPTS) {
                     delay(confirmDelay)
                     attempts++
                     state = resolve(a)
                 }
                 last = state
                 send(state)
-                if (state is ConnectionState.Online || !connected) break
-                delay(wait)
-                wait = (wait * 2).coerceAtMost(offlineRecheck)
+                periodic = true
+                if (!connected) break
+                if (state is ConnectionState.Online) {
+                    if (a.local == null || a.public == null) break
+                    wait = firstOfflineRecheck
+                    delay(onlineRecheck)
+                } else {
+                    delay(wait)
+                    wait = (wait * 2).coerceAtMost(offlineRecheck)
+                }
             }
         }
     }.distinctUntilChanged()
+
+    /**
+     * What one failed probe must not decide: from online to offline, and in a [periodic] re-check also from the local
+     * address to the public one.
+     */
+    private fun needsConfirming(last: ConnectionState?, now: ConnectionState, periodic: Boolean): Boolean = when {
+        last !is ConnectionState.Online -> false
+        now is ConnectionState.Offline -> true
+        else -> periodic && last.via == Via.LOCAL && (now as ConnectionState.Online).via == Via.PUBLIC
+    }
 
     private companion object {
         const val CONFIRM_ATTEMPTS = 2
