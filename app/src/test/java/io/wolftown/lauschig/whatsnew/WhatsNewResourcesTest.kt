@@ -42,6 +42,12 @@ class WhatsNewResourcesTest {
         assertTrue(notes(Locale.GERMANY, release).first().contains("„Fernseher einrichten“"))
     }
 
+    @Test fun version090_keepsTheQuotesAroundTheSwitch() {
+        val release = WHATS_NEW.first { it.versionName == "0.9.0" }
+        assertTrue(notes(Locale.US, release).any { it.contains("\"Accept certificate errors\"") })
+        assertTrue(notes(Locale.GERMANY, release).any { it.contains("„Zertifikatsfehler akzeptieren“") })
+    }
+
     @Test fun everyRelease_hasGermanAndEnglishNotes_ofTheSameLength() {
         for (r in WHATS_NEW) {
             val de = notes(Locale.GERMANY, r)
