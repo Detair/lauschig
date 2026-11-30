@@ -1,6 +1,6 @@
 # Lauschig testen – Anleitung für Tester
 
-Stand: 2026-11-21. Teil A geht mit jeder Version ab 0.6.0. Teil B braucht Version 0.7.0 oder neuer. Der Abschnitt „Einrichten mit dem Handy“ braucht Version 0.8.0 oder neuer, am Handy und am Fernseher.
+Stand: 2026-11-29. Teil A geht mit jeder Version ab 0.6.0. Teil B braucht Version 0.7.0 oder neuer. Der Abschnitt „Einrichten mit dem Handy“ braucht Version 0.8.0 oder neuer, am Handy und am Fernseher. Teil C braucht Version 0.9.0 oder neuer.
 
 Fehler und Auffälligkeiten bitte als [Issue auf GitHub](https://github.com/Detair/lauschig/issues) melden oder direkt an Fabian. Hilfreich: Gerät, Android-Version, was du getan hast, was du erwartet hast, was passiert ist. Am Handy dazu das Diagnose-Log (Einstellungen → Über → Diagnose-Log teilen).
 
@@ -37,7 +37,7 @@ Die App ist noch nicht im Play Store. Am einfachsten:
 2. Im Downloader die Adresse der APK eingeben. Sie steht auf der [Release-Seite](https://github.com/Detair/lauschig/releases) unter „Assets“.
 3. Installieren, dann „Lauschig“ in der App-Reihe des Fernsehers öffnen.
 
-Mit einem Rechner geht es auch über `adb install lauschig-0.8.0.apk`.
+Mit einem Rechner geht es auch über `adb install lauschig-0.9.0.apk`.
 
 ### Was die App am Fernseher können soll
 
@@ -99,3 +99,27 @@ Wie das funktioniert, steht in [`tv-einrichtung-mit-dem-handy.md`](tv-einrichtun
 
 - Anmeldung über SSO geht am Fernseher noch nicht, auch nicht über das Handy.
 - Keine Downloads, keine Podcasts, keine Statistik, kein Cast am Fernseher.
+
+## Teil C: Logbuch, Adresseingabe und Adresswechsel (Handy oder Tablet, ab Version 0.9.0)
+
+Du brauchst: ein Android-Gerät mit Lauschig 0.9.0 und ein Konto auf einem Audiobookshelf-Server. Für C8 bis C10 einen Server mit selbstsigniertem Zertifikat, für C11 bis C14 ein Konto mit lokaler **und** öffentlicher Adresse.
+
+Bitte jede Zeile kurz beantworten.
+
+| Nr. | Was du tust und was passieren soll | Ergebnis |
+|---|---|---|
+| C1 | Ein paar Minuten hören, pausieren. Im Player das Uhr-Symbol „Logbuch öffnen“ antippen. Erwartet: ein Eintrag mit Titel, Uhrzeit und „von – bis“. | |
+| C2 | Beim Hören ein Kapitel weiter springen, weiterhören. Erwartet: ab dem Sprung ein neuer Eintrag. | |
+| C3 | Einen Eintrag antippen → „Ab Anfang dieses Eintrags hören“. Erwartet: Die Wiedergabe springt dorthin, unten steht „Zu … gesprungen“. | |
+| C4 | Direkt danach „Rückgängig“ antippen. Erwartet: die Stelle von vorher. | |
+| C5 | Den Schlaf-Timer auslaufen lassen. Erwartet: Der Eintrag trägt „Schlaf-Timer“. | |
+| C6 | Die App aus „Zuletzt verwendet“ wischen, neu öffnen, im Logbuch zu einem Eintrag springen. Erwartet: Es spielt ab dieser Stelle. | |
+| C7 | Auf einem zweiten Gerät oder in der Weboberfläche hören, dann das Logbuch öffnen (Einstellungen → Logbuch). Erwartet: Der Eintrag des anderen Geräts erscheint, die Stelle vielleicht mit „ca.“. | |
+| C8 | Abmelden oder ein Profil hinzufügen. Im Formular: Steht vor jeder Adresse die Auswahl `http://` / `https://`, und steht im leeren Feld ein Beispiel? | |
+| C9 | `https://`-Adresse des Servers mit selbstsigniertem Zertifikat eintragen, anmelden. Erwartet: Fehler mit dem Hinweis auf „Zertifikatsfehler akzeptieren“. | |
+| C10 | „Zertifikatsfehler akzeptieren“ einschalten, anmelden. Erwartet: Warnung im Formular, Anmeldung klappt, Cover und Wiedergabe gehen. Unter Einstellungen → Verbindungsstatus steht „Zertifikat wird nicht geprüft“. | |
+| C11 | Zu Hause im WLAN: Welche Adresse zeigt Einstellungen → Verbindungsstatus? Erwartet: die lokale. | |
+| C12 | WLAN am Gerät ausschalten (Mobilfunk an). Erwartet: nach wenigen Sekunden die öffentliche Adresse. | |
+| C13 | Im WLAN bleiben und den lokalen Zugang zum Server kappen (zum Beispiel den Port sperren). Erwartet: nach spätestens etwa zwei bis drei Minuten die öffentliche Adresse; ein laufender Stream spielt weiter oder startet von selbst neu. | |
+| C14 | Den lokalen Zugang wieder öffnen. Erwartet: nach spätestens etwa zwei Minuten wieder die lokale Adresse. | |
+| | Gerät und Android-Version | |

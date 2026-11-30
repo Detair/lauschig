@@ -32,7 +32,7 @@ local database as the source of truth and uses the network only in the backgroun
 
 ## Status
 
-Version 0.8.0, in daily use on our own devices; not on Google Play yet (a closed test is planned). Test builds are on the
+Version 0.9.0, in daily use on our own devices; not on Google Play yet (a closed test is planned). Test builds are on the
 [Releases](https://github.com/Detair/lauschig/releases) page as signed APKs. What works:
 
 - Offline first: library, downloads, progress and listening sessions live on the device and sync in the background.
@@ -62,6 +62,10 @@ Version 0.8.0, in daily use on our own devices; not on Google Play yet (a closed
   its own, encrypted and only over the local network, and the TV asks before it uses it. Your password goes only to
   your server, never to the TV ([how it works](docs/tv-einrichtung-mit-dem-handy.md), German). Checked on two
   emulators, not yet on real devices.
+- New in 0.9.0: a listening log with everything you heard, on this device and on others, and a way back to the start
+  of an entry; the sign-in form takes http or https as a choice and shows an example address; and an account with a
+  local and a public address is re-checked while online, so the app moves to the other address when one fails or
+  comes back. These have run in tests and partly on one tablet, not yet in daily use.
 
 The design spec and the phase plans (mostly German) live in [`docs/superpowers/specs/`](docs/superpowers/specs/) and [`docs/superpowers/plans/`](docs/superpowers/plans/).
 

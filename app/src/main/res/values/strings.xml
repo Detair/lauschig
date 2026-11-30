@@ -844,6 +844,12 @@
         <item quantity="other">%1$d days in a row</item>
     </plurals>
     <string name="stats_card_open">Open statistics</string>
+    <string-array name="whatsnew_0_9_0">
+        <item>New: listening log. It shows everything you heard and takes you back to the start of an entry. In the player, on a title and in Settings</item>
+        <item>Entering an address: pick http or https and type only the address. The empty field shows an example</item>
+        <item>Own server with a self-signed certificate: switch on \"Accept certificate errors\" when signing in. It is off by default</item>
+        <item>With a local and a public address, Lauschig now re-checks regularly and switches when one fails or comes back</item>
+    </string-array>
     <string-array name="whatsnew_0_8_0">
         <item>New: set up a TV with the phone. On the phone: Settings, \"Set up TV\", scan the code the TV shows</item>
         <item>Your password goes only to your server, never to the TV. The TV gets its own sign-in</item>
