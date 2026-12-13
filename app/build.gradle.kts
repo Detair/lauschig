@@ -87,6 +87,7 @@ val hasReleaseSigning = keystorePath != null &&
 android {
     namespace = "io.wolftown.lauschig"
     compileSdk = 37
+    compileSdkMinor = 1 // Compose 1.13 (BOM 2026.11) needs the 37.1 APIs to compile against
 
     defaultConfig {
         applicationId = "io.wolftown.lauschig"

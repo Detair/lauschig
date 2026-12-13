@@ -6,6 +6,7 @@ plugins {
 android {
     namespace = "io.wolftown.lauschig.baselineprofile"
     compileSdk = 37
+    compileSdkMinor = 1 // as :app
 
     defaultConfig {
         minSdk = 28
