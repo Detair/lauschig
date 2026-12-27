@@ -1,6 +1,7 @@
 package io.wolftown.lauschig.ui.start
 
 import io.wolftown.lauschig.sync.InMemorySyncStamps
+import io.wolftown.lauschig.sync.NowSync
 import io.wolftown.lauschig.ui.common.AppMessages
 import io.wolftown.lauschig.ui.common.LibraryRefreshViewModel
 import io.wolftown.lauschig.ui.review.YearReviewCardViewModel
@@ -121,7 +122,7 @@ class StartAchievementNoticeTest {
         val reviewCard = viewModels.own(
             YearReviewCardViewModel(accounts, StatsSessions(db.listeningSessionDao(), db.sessionDao()), calendar, InMemorySyncStamps(), { 0L }, UnconfinedTestDispatcher()),
         )
-        val library = viewModels.own(LibraryRefreshViewModel({}, flowOf(false), flowOf(false), { true }, AppMessages()))
+        val library = viewModels.own(LibraryRefreshViewModel({}, flowOf(NowSync()), flowOf(false), { true }, AppMessages()))
         var opened = 0
         rule.setContent {
             LauschigTheme {

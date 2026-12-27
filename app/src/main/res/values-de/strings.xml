@@ -110,6 +110,8 @@
     <string name="library_refreshing">Bibliothek wird aktualisiert…</string>
     <string name="library_refresh_offline">Dein Server ist gerade nicht erreichbar.</string>
     <string name="library_first_load">Deine Bibliothek wird geladen…</string>
+    <string name="library_load_failed">Deine Bibliothek konnte nicht geladen werden</string>
+    <string name="library_load_failed_hint">Dein Server hat nicht rechtzeitig oder nicht wie erwartet geantwortet. Lauschig versucht es im Hintergrund weiter.</string>
     <string name="filter_empty">Keine Titel mit diesem Filter</string>
     <string name="filter_reset">Filter zurücksetzen</string>
     <string name="state_loading">Wird geladen…</string>

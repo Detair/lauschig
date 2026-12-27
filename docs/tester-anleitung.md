@@ -142,4 +142,5 @@ Bitte jede Zeile kurz beantworten. Stand 2026-12-27: Diese Punkte laufen in auto
 | D8 | Per Google Assistant einen Titel verlangen, den es nicht gibt. Erwartet: Die Suche öffnet sich mit deinen Worten. Am Fernseher: eine Meldung. | |
 | D9 | Auf dem zweiten Gerät einen Titel weiterhören, der hier nicht geladen ist, dann hier die App öffnen. Erwartet: Der Hinweis nennt den Titel. „Zurück“ setzt nur die Stelle zurück, es spielt nichts los. | |
 | D10 | Ein Menü oder einen Filter öffnen und das Gerät drehen. Erwartet: Menü und Filter bleiben. | |
+| D11 | Neu anmelden, während der Server sehr langsam antwortet (über 10 Sekunden je Anfrage). Erwartet: Nach dem ersten Fehlschlag steht in Start, Bibliothek und Entdecken „Deine Bibliothek konnte nicht geladen werden“. „Erneut versuchen“ zeigt wieder das Laden. | |
 | | Gerät und Android-Version | |
