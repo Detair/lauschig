@@ -1,6 +1,6 @@
 # Dokumentation von Lauschig
 
-Stand: 2026-12-27 · Version 0.9.0
+Stand: 2026-12-27
 
 Einstieg in die Doku im Repo. Was die App kann und wie man sie baut, steht im [README](../README.md) (Englisch).
 

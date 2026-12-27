@@ -1,6 +1,6 @@
 # Architektur
 
-Stand: 2026-12-27 · Version 0.9.0, Datenbank-Version 12
+Stand: 2026-12-27 · `main` nach Version 0.9.0 (mit PR #73), Datenbank-Version 12
 
 Lauschig ist eine Android-App für Audiobookshelf (ABS). Diese Seite zeigt, aus welchen Teilen sie besteht und wie sie zusammenarbeiten. Sie ist für alle, die am Code arbeiten.
 
@@ -85,8 +85,10 @@ Jede Zeile eines Titels gehört zu einer `serverId`, also zu einem Konto auf ein
 2. Nach mehr als 10 Minuten Pause beginnt eine neue Hörsitzung.
 3. Der Abgleich startet 10 Sekunden nach einer Pause, alle 15 Minuten, bei „wieder online“ mit offener App und nach der Anmeldung. Von Hand geht er auch.
 4. `ProgressSync` sendet zuerst die Stelle, danach die Sitzungen. Umgekehrt würde ein zu Ende gehörter Titel am Server wieder als „nicht beendet“ gelten.
-5. Ist der Stand am Server neuer, gewinnt er. Springt die Stelle dabei um mehr als 60 Sekunden, meldet der Abgleich das der App.
-6. Lehnt der Server einen Titel ab, bleibt dieser markiert. Die anderen Titel laufen weiter.
+5. Die Stelle trägt die Zeit, zu der sie gehört wurde, nicht die Zeit des Sendens. Von zwei Geräten, die offline waren, gewinnt also das zuletzt gehörte.
+6. Ist der Stand am Server neuer, gewinnt er. Springt die Stelle dabei um mehr als 60 Sekunden, meldet der Abgleich das der App.
+7. Lehnt der Server einen Titel ab, bleibt dieser markiert. Die anderen Titel laufen weiter.
+8. Eine Hörsitzung, die der Server ablehnt, sendet die App nach 7 Tagen nicht mehr. Sie bleibt auf dem Gerät und zählt dort in der Statistik.
 
 Der große Lauf (`SyncWorker`) gleicht der Reihe nach ab: Bibliothek, Fortschritt, Lesezeichen, Sammlungen. Danach lädt er auf Wunsch neue Episoden und holt die Daten für die Statistik.
 
@@ -123,7 +125,7 @@ Bleibt das Netz gleich, gilt die App erst nach zwei weiteren Fehlversuchen als o
 | Ein Token geht nur an die Adressen seines Kontos | `net/AuthInterceptor` |
 | `http://` nur an Server, die der Nutzer bestätigt hat | `net/CleartextGuardInterceptor` |
 | Zertifikatsfehler nur nach Zustimmung, nur für die Adressen des Kontos | `net/InsecureTls` |
-| Fremde Apps dürfen steuern, aber keine Titel lesen | `auto/CarAccess` |
+| Fremde Apps dürfen steuern, aber keine Titel lesen. Auto und Assistant erkennt die App am Namen und am System-Merkmal oder Signatur-Zertifikat. | `auto/CarAccess`, `auto/CallerCheck` |
 | Das Diagnose-Log maskiert Passwörter, Tokens und Adressen | `diagnostics` |
 
 Was die App nach außen gibt, steht in der [Datenschutzerklärung](privacy-policy.md).
