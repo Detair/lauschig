@@ -15,6 +15,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -46,10 +47,15 @@ class TvSession(
     playing: Flow<Boolean> = flowOf(false),
     /** There are several profiles, and the active one is protected. */
     activeProtected: Flow<Boolean> = flowOf(false),
+    /** One of the profiles is protected. */
+    anyProtected: Flow<Boolean> = flowOf(false),
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
 ) {
     @Inject constructor(player: PlayerController, accounts: AccountStore, locks: ProfileLocks) :
-        this(playing = player.state.map { it.isPlaying }, activeProtected = activeProfileProtected(accounts, locks))
+        this(
+            playing = player.state.map { it.isPlaying }, activeProtected = activeProfileProtected(accounts, locks),
+            anyProtected = anyProfileProtected(accounts, locks),
+        )
 
     var answered by mutableStateOf(false)
         private set
@@ -63,14 +69,21 @@ class TvSession(
     private var awaySince: Long? = null
     private var isPlaying = false
     /** Null until the first read. */
-    private val protection = activeProtected.catch { e ->
-        Log.w(TAG, "the protection of the active profile is unreadable", e)
+    private val protection = activeProtected.orProtected().stateIn(scope, SharingStarted.Eagerly, null)
+
+    /** A profile is protected, so the question has to come again once its answer has ended; null until the first read. */
+    val asksAgain: StateFlow<Boolean?> = anyProtected.orProtected().stateIn(scope, SharingStarted.Eagerly, null)
+
+    private fun Flow<Boolean>.orProtected() = catch { e ->
+        Log.w(TAG, "the protection of the profiles is unreadable", e)
         emit(true)
-    }.stateIn(scope, SharingStarted.Eagerly, null)
+    }
 
     init {
         scope.launch {
             playing.distinctUntilChanged().collect {
+                // Over is over: something that starts by itself (a stream whose server is back) does not renew the answer.
+                endIfExpired()
                 if (isPlaying && awaySince != null) awaySince = now()
                 isPlaying = it
             }
@@ -89,10 +102,7 @@ class TvSession(
 
     /** The activity shows. */
     fun shown() {
-        if (answered && expired()) {
-            answered = false
-            round = newRound()
-        }
+        endIfExpired()
         visible++
         awaySince = null
     }
@@ -101,6 +111,12 @@ class TvSession(
     fun hidden() {
         visible = (visible - 1).coerceAtLeast(0)
         if (visible == 0) awaySince = now()
+    }
+
+    private fun endIfExpired() {
+        if (!answered || !expired()) return
+        answered = false
+        round = newRound()
     }
 
     private fun expired(): Boolean = !isPlaying && awaySince?.let { now() - it >= TV_SESSION_AWAY_MS } == true
@@ -125,3 +141,9 @@ internal fun activeProfileProtected(accounts: AccountStore, locks: ProfileLocks)
     combine(accounts.account, accounts.saved, locks.kinds) { active, saved, _ -> active?.serverId?.takeIf { saved.isNotEmpty() } }
         // Read as a decision reads it: the flow of kinds is only for showing.
         .mapLatest { serverId -> serverId != null && locks.kind(serverId) != ProfileLockKind.NONE }
+
+/** Read per profile as a decision reads it: a damaged file protects profiles that the flow of kinds does not name. */
+@OptIn(ExperimentalCoroutinesApi::class)
+internal fun anyProfileProtected(accounts: AccountStore, locks: ProfileLocks): Flow<Boolean> =
+    combine(accounts.account, accounts.saved, locks.kinds) { active, saved, _ -> listOfNotNull(active?.serverId) + saved.map { it.serverId } }
+        .mapLatest { ids -> ids.any { locks.kind(it) != ProfileLockKind.NONE } }

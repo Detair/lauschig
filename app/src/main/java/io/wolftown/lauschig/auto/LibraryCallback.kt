@@ -181,15 +181,25 @@ class LibraryCallback(
         else Futures.immediateFailedFuture(UnsupportedOperationException())
 
     /**
-     * A play key for a title that is still loaded never asks for a resumption: it would just play on. Pausing always works, and
-     * an empty player goes on to [onPlaybackResumption], where [CarStarts] decides.
+     * A play key for a title that is still loaded never asks for a resumption: it would just play on. At the end of a title the
+     * player still means to play, so there a jump back starts it as well. Pausing always works, and an empty player goes on to
+     * [onPlaybackResumption], where [CarStarts] decides.
      */
     override fun onPlayerCommandRequest(session: MediaSession, controller: MediaSession.ControllerInfo, playerCommand: Int): Int {
-        val starts = playerCommand == Player.COMMAND_PLAY_PAUSE && !session.player.playWhenReady && session.player.mediaItemCount > 0
-        if (!starts || !playLocked()) return SessionResult.RESULT_SUCCESS
+        if (!startsPlaying(session.player, playerCommand) || !playLocked()) return SessionResult.RESULT_SUCCESS
         Log.i(TAG, "${controller.packageName} cannot play on: ${CarStarts.Reason.LOCKED}")
         return SessionError.ERROR_INVALID_STATE
     }
+
+    /** The loaded title is silent, and [command] would make it play. */
+    private fun startsPlaying(player: Player, command: Int): Boolean = when {
+        !silent(player) -> false
+        command == Player.COMMAND_PLAY_PAUSE -> true
+        else -> player.playWhenReady && command in STARTS_AT_THE_END
+    }
+
+    private fun silent(player: Player): Boolean = player.mediaItemCount > 0 &&
+        !(player.playWhenReady && (player.playbackState == Player.STATE_READY || player.playbackState == Player.STATE_BUFFERING))
 
     override fun onPlaybackResumption(
         mediaSession: MediaSession, controller: MediaSession.ControllerInfo, isForPlayback: Boolean,
@@ -251,6 +261,10 @@ class LibraryCallback(
     }
 
     override fun onCustomCommand(session: MediaSession, controller: MediaSession.ControllerInfo, customCommand: SessionCommand, args: Bundle): ListenableFuture<SessionResult> {
+        // The jumps among them start a title that has ended, as in [onPlayerCommandRequest].
+        if (session.player.playWhenReady && silent(session.player) && playLocked()) {
+            return Futures.immediateFuture(SessionResult(SessionError.ERROR_INVALID_STATE))
+        }
         val done = customCommand.customAction in CarButtons.ACTIONS && onCommand(customCommand.customAction)
         return Futures.immediateFuture(SessionResult(if (done) SessionResult.RESULT_SUCCESS else SessionError.ERROR_NOT_SUPPORTED))
     }
@@ -259,6 +273,13 @@ class LibraryCallback(
 
     private companion object {
         const val TAG = "LibraryCallback"
+
+        /** Besides play: what makes a player that means to play, but has ended or stopped, play again. */
+        val STARTS_AT_THE_END = setOf(
+            Player.COMMAND_PREPARE, Player.COMMAND_SEEK_TO_DEFAULT_POSITION, Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM,
+            Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM, Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+            Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_MEDIA_ITEM, Player.COMMAND_SEEK_BACK, Player.COMMAND_SEEK_FORWARD,
+        )
     }
 }
 

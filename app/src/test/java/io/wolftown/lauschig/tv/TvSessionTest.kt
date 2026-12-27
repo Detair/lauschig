@@ -32,7 +32,7 @@ class TvSessionTest {
     private val playing = MutableStateFlow(false)
 
     private fun TestScope.session(activeProtected: Flow<Boolean> = flowOf(true)) =
-        TvSession({ now }, playing, activeProtected, kotlinx.coroutines.CoroutineScope(backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler)))
+        TvSession({ now }, playing, activeProtected, scope = kotlinx.coroutines.CoroutineScope(backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler)))
 
     private fun TvSession.away(ms: Long) {
         hidden()
@@ -132,5 +132,35 @@ class TvSessionTest {
         assertFalse("the other one is", protection.first())
         locks.unreadable("a")
         assertTrue(protection.first())
+    }
+
+    /** A stream that starts by itself once its server is back does not make the ended answer count again. */
+    @Test fun playbackThatStartsAfterTheAnswerEnded_doesNotRenewIt() = runTest {
+        val s = session()
+        s.shown()
+        s.answer()
+        val round = s.round
+        s.away(TV_SESSION_AWAY_MS)
+        playing.value = true
+        assertTrue(s.lockedNow())
+        s.shown()
+        assertFalse(s.answered)
+        assertNotEquals(round, s.round)
+    }
+
+    /** A damaged file protects every profile, also those the flow for showing does not name. */
+    @Test fun anyProtection_isReadPerProfile_notFromTheListForShowing() = runTest {
+        val accounts = FakeAccountStore()
+        val fake = FakeProfileLocks()
+        val damaged = object : io.wolftown.lauschig.account.ProfileLocks by fake {
+            override suspend fun kind(serverId: String) = io.wolftown.lauschig.account.ProfileLockKind.UNREADABLE
+        }
+        accounts.acc.value = account("a")
+        accounts.aside.value = listOf(FakeAccountStore.Aside(account("b"), null, null, false))
+        assertFalse(anyProfileProtected(accounts, fake).first())
+        assertTrue(fake.kinds.first().isEmpty())
+        assertTrue(anyProfileProtected(accounts, damaged).first())
+        fake.pin("b")
+        assertTrue("the other profile counts too", anyProfileProtected(accounts, fake).first())
     }
 }

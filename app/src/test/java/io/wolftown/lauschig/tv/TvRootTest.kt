@@ -367,7 +367,7 @@ class TvRootTest {
 
     /** One process: its session outlives the activity. */
     private var session = TvSession({ elapsed.single() })
-    private var anyProtected by mutableStateOf(true)
+    private var anyProtected by mutableStateOf<Boolean?>(true)
     private lateinit var asked: NavHostController
 
     @Composable
@@ -479,5 +479,20 @@ class TvRootTest {
         rule.setContent { Protected() }
         rule.onNodeWithText("aaaa who is listening").assertExists()
         rule.runOnIdle { assertEquals(false, session.answered) }
+    }
+
+    /** After the process ended nothing of the old page shows until it is known whether to ask. */
+    @Test fun afterTheProcessEnded_nothingShows_untilTheProtectionIsRead() {
+        val tester = StateRestorationTester(rule)
+        tester.setContent { Protected() }
+        choose()
+        session = TvSession({ elapsed.single() })
+        anyProtected = null
+        tester.emulateSavedInstanceStateRestore()
+        rule.onNodeWithText("aaaa home").assertDoesNotExist()
+        rule.onNodeWithText("aaaa who is listening").assertDoesNotExist()
+        anyProtected = true
+        rule.waitForIdle()
+        rule.onNodeWithText("aaaa who is listening").assertExists()
     }
 }

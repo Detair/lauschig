@@ -16,7 +16,6 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import io.wolftown.lauschig.tv.setup.TvLocalNetworkQuestion
 import io.wolftown.lauschig.ui.common.LocalNetworkViewModel
 import io.wolftown.lauschig.ui.nav.Setup
-import io.wolftown.lauschig.account.ProfileLockKind
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.key
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -94,7 +93,7 @@ fun TvRoot(
             // Opaque, and the content colour for both kinds of components: text without its own colour would be black.
             Surface(Modifier.fillMaxSize(), colors = SurfaceDefaults.colors(containerColor = MaterialTheme.colorScheme.background)) {
                 CompositionLocalProvider(Material3ContentColor provides MaterialTheme.colorScheme.onBackground, LocalTvQuestions provides questions) {
-                    val anyProtected = rows.orEmpty().any { it.protection != ProfileLockKind.NONE }
+                    val anyProtected by session.asksAgain.collectAsStateWithLifecycle()
                     val titleLoaded = remember(viewModel) { viewModel.player.state.map { it.itemId != null }.distinctUntilChanged() }
                         .collectAsStateWithLifecycle(false)
                     TvAccountPages(pages, rows?.size, pagesScope, session, anyProtected) { account, start ->
@@ -128,7 +127,7 @@ internal fun TvUnlockedNotice(outcome: ProfileOutcome?, onShown: (ProfileOutcome
  * does. If one of them is protected ([anyProtected]), it asks again once the answer has ended ([TvSession]: a long time away,
  * another process); the pages from before are gone then, so that nothing of them shows behind the question. A switch of the
  * profile there brings the next profile's pages, which start on their start page. Until the profiles have been read
- * ([profileCount] null) nothing shows, as the first page cannot change once it is there.
+ * ([profileCount], and for a second question [anyProtected], null) nothing shows, as the first page cannot change once it is there.
  */
 @Composable
 internal fun TvAccountPages(
@@ -136,15 +135,16 @@ internal fun TvAccountPages(
     profileCount: Int?,
     scope: AccountPagesScope,
     session: TvSession = remember { TvSession() },
-    anyProtected: Boolean = false,
+    anyProtected: Boolean? = false,
     host: @Composable (account: AccountNavigation, start: Any) -> Unit,
 ) {
     // The session's round the question was last decided for; saved, so that a recreation does not ask again. Null: a new start.
     var decidedFor by rememberSaveable { mutableStateOf<String?>(null) }
     val ended = decidedFor != session.round && !session.answered
     if ((decidedFor == null || ended) && profileCount == null) return
+    if (decidedFor != null && ended && anyProtected == null) return
     val several = (profileCount ?: 0) > 1
-    val due = decidedFor == null || (ended && several && anyProtected)
+    val due = decidedFor == null || (ended && several && anyProtected == true)
     // Another round, other pages: nothing of the old ones is kept or restored.
     val round = if (due) session.round else decidedFor
     key(round) {
