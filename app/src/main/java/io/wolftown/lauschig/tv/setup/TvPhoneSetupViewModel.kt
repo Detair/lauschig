@@ -3,6 +3,7 @@ package io.wolftown.lauschig.tv.setup
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import io.wolftown.lauschig.connection.LocalNetworkPermission
 import io.wolftown.lauschig.tvsetup.HandoverListener
 import io.wolftown.lauschig.tvsetup.HandoverReply
 import io.wolftown.lauschig.tvsetup.HomeNetwork
@@ -25,6 +26,9 @@ sealed interface TvPhoneSetupState {
 
     /** Neither Wi-Fi nor cable into a home network: there is no address a phone could reach. */
     data object NoHomeNetwork : TvPhoneSetupState
+
+    /** Android 17+: no phone gets through until the user allows the local network. */
+    data object NotAllowed : TvPhoneSetupState
 
     /** [code] is the QR code's text, [number] the four digits both screens show. */
     data class Waiting(val code: String, val number: String) : TvPhoneSetupState {
@@ -67,8 +71,11 @@ class TvPhoneSetupViewModel internal constructor(
     private val listen: HandoverListen,
     /** How long the question waits for the remote; then it counts as a no. */
     private val confirmMs: Long = CONFIRM_MS,
+    /** Android 17+: the TV may not take connections from the local network. */
+    private val localNetworkMissing: () -> Boolean = { false },
 ) : ViewModel() {
-    @Inject constructor(network: HomeNetwork, listener: HandoverListener) : this(network, listener::listen)
+    @Inject constructor(network: HomeNetwork, listener: HandoverListener, permission: LocalNetworkPermission) :
+        this(network, listener::listen, localNetworkMissing = permission::missing)
 
     private val _state = MutableStateFlow<TvPhoneSetupState>(TvPhoneSetupState.Starting)
     val state: StateFlow<TvPhoneSetupState> = _state.asStateFlow()
@@ -134,6 +141,7 @@ class TvPhoneSetupViewModel internal constructor(
         }
         fun report(state: TvPhoneSetupState) = synchronized(lock) { if (run == mine) _state.value = state }
         job = viewModelScope.launch {
+            if (localNetworkMissing()) return@launch report(TvPhoneSetupState.NotAllowed)
             val address = network.ownAddress()
             if (address == null) return@launch report(TvPhoneSetupState.NoHomeNetwork)
             val result = listen(

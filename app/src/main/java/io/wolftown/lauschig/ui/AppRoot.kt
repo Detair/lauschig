@@ -13,6 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hasRoute
 import io.wolftown.lauschig.AppPages
@@ -22,6 +23,8 @@ import io.wolftown.lauschig.links.LinkTarget
 import io.wolftown.lauschig.links.LinkViewModel
 import io.wolftown.lauschig.settings.Appearance
 import io.wolftown.lauschig.ui.adaptive.rememberNavigationRail
+import io.wolftown.lauschig.ui.common.LocalNetworkQuestion
+import io.wolftown.lauschig.ui.common.LocalNetworkViewModel
 import io.wolftown.lauschig.ui.common.LocalOfflineDimming
 import io.wolftown.lauschig.ui.common.LocalServerBaseUrl
 import io.wolftown.lauschig.ui.common.PositionJumpSnackbar
@@ -101,6 +104,7 @@ fun AppRoot(
     pagesScope: AccountPagesScope = hiltViewModel(),
     profiles: ProfilesViewModel = hiltViewModel(),
     ssoReturn: SsoReturnViewModel = hiltViewModel(),
+    localNetwork: LocalNetworkViewModel = hiltViewModel(),
     /** An account is signed in (null: not read yet); false while running = signed out, only the sign-in is left. */
     signedIn: Boolean? = null,
     logbookJumps: io.wolftown.lauschig.ui.logbook.LogbookJumpsHolder = hiltViewModel(),
@@ -240,6 +244,13 @@ fun AppRoot(
                 val deletingPrevious by previousAccount.deleting.collectAsStateWithLifecycle()
                 val previousFailed by previousAccount.deleteFailed.collectAsStateWithLifecycle()
                 previous?.let { if (!onSetup) PreviousAccountDialog(it, deletingPrevious, previousAccount::delete, previousAccount::keep, previousFailed) }
+                // Android 17+: an account from before the update, or a server that turns out to be at home. One question at a time.
+                LifecycleResumeEffect(localNetwork) {
+                    localNetwork.onResumed()
+                    onPauseOrDispose {}
+                }
+                val askLocalNetwork by localNetwork.question.collectAsStateWithLifecycle()
+                if (askLocalNetwork && !onSetup && news.isEmpty() && previous == null) LocalNetworkQuestion(localNetwork::answered)
                 ProfilesHost(
                     profiles,
                     open = profilesOpen,

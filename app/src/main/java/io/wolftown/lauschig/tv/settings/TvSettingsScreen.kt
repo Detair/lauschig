@@ -17,6 +17,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -62,6 +63,7 @@ import io.wolftown.lauschig.settings.AccountSectionViewModel
 import io.wolftown.lauschig.tv.TvSettingsStore
 import io.wolftown.lauschig.tv.rememberTvSettings
 import io.wolftown.lauschig.ui.AppViewModel
+import io.wolftown.lauschig.ui.common.rememberLocalNetworkRequest
 import io.wolftown.lauschig.ui.connection.ConnectionStatusViewModel
 import io.wolftown.lauschig.ui.profiles.ProfilesViewModel
 import kotlinx.coroutines.CoroutineScope
@@ -87,6 +89,7 @@ internal const val ROW_PROFILE = "profile"
 internal const val ROW_PROTECT = "protect"
 internal const val ROW_SCREEN_OFF = "screenOff"
 internal const val ROW_CONNECTION = "connection"
+internal const val ROW_LOCAL_NETWORK = "localNetwork"
 internal const val ROW_SIGN_OUT = "signOut"
 internal const val ROW_ABOUT = "about"
 
@@ -124,6 +127,8 @@ data class TvSettingsState(
     val versionCode: Int,
     /** "Reconnect" ran or runs: its result is said once more, also when the connection was up before. */
     val reconnect: ReconnectState? = null,
+    /** Android 17+: the server is in the home network, and the app may not go there. */
+    val localNetworkBlocked: Boolean = false,
 ) {
     /** As on the phone: one profile needs no protection, but one that has it can still take it off. */
     val showsProtection: Boolean get() = moreProfiles || protection != ProfileLockKind.NONE
@@ -158,6 +163,7 @@ fun TvSettingsScreen(
     onGatePin: (String) -> Unit = {},
     onSignIn: (serverId: String) -> Unit = {},
     onCancelProtection: () -> Unit = {},
+    onAllowLocalNetwork: () -> Unit = {},
 ) {
     var choosingScreenOff by rememberSaveable { mutableStateOf(false) }
     // A PIN or protection step: requests from outside (voice, the player) wait for it, and the rail stays shut while a PIN is typed.
@@ -168,7 +174,7 @@ fun TvSettingsScreen(
     when {
         gate is GatePrompt.Pin -> PinPage(gate, onGatePin, onCancelProtection, onForgot = { onSignIn(gate.row.serverId) })
         protectionStep is ProtectionStep.NewPin -> NewPinPage(protectionStep, onSetPin, onCancelProtection)
-        else -> SettingsRows(state, rowFocus, onSwitchProfile, onProtect, onScreenOffRow = { choosingScreenOff = true }, onReconnect, onSignOut)
+        else -> SettingsRows(state, rowFocus, onSwitchProfile, onProtect, onScreenOffRow = { choosingScreenOff = true }, onReconnect, onSignOut, onAllowLocalNetwork)
     }
     TvSignInDialogs(gate, onSignIn, onCancelProtection)
     (protectionStep as? ProtectionStep.Choose)?.let { ProtectDialog(it, onChoosePin, onRemovePin, onCancelProtection) }
@@ -211,6 +217,7 @@ fun TvSettingsRoute(
     val screenOff by settings.screenOffMinutes.collectAsStateWithLifecycle(TvSettingsStore.DEFAULT_SCREEN_OFF_MINUTES)
     val scope = rememberCoroutineScope()
     val cancelProtection = { endProtection(profiles) }
+    val allowLocalNetwork = rememberLocalNetworkRequest(orSettings = true, onAnswered = connection::localNetworkAnswered)
     TvSettingsScreen(
         state = TvSettingsState(
             profileName = info?.username,
@@ -218,6 +225,7 @@ fun TvSettingsRoute(
             online = online is ConnectionState.Online,
             checking = firstCheck || status.reconnect == ReconnectState.Running,
             reconnect = status.reconnect,
+            localNetworkBlocked = status.localNetworkBlocked,
             protection = rows?.firstOrNull { it.active }?.protection ?: ProfileLockKind.NONE,
             moreProfiles = (rows?.size ?: 0) > 1,
             screenOffMinutes = screenOff,
@@ -230,6 +238,7 @@ fun TvSettingsRoute(
         onRemovePin = { profiles.chooseProtection(ProfileLockKind.NONE) },
         onScreenOff = screenOffSetter(settings, scope),
         onReconnect = connection::reconnect,
+        onAllowLocalNetwork = allowLocalNetwork,
         onSignOut = account::startSignOut,
         onConfirmSignOut = account::confirm,
         onCancelSignOut = account::cancel,
@@ -275,6 +284,7 @@ private fun SettingsRows(
     onScreenOffRow: () -> Unit,
     onReconnect: () -> Unit,
     onSignOut: () -> Unit,
+    onAllowLocalNetwork: () -> Unit,
 ) {
     val connectionStatus = stringResource(
         when {
@@ -301,6 +311,10 @@ private fun SettingsRows(
             trailing = stringResource(R.string.connection_reconnect),
             onClick = onReconnect,
         ),
+        SettingsRow(
+            ROW_LOCAL_NETWORK, Icons.Rounded.Warning, stringResource(R.string.connection_local_network), stringResource(R.string.connection_local_network_hint),
+            onClick = onAllowLocalNetwork,
+        ).takeIf { state.localNetworkBlocked },
         SettingsRow(ROW_SIGN_OUT, Icons.AutoMirrored.Rounded.Logout, stringResource(R.string.sign_out), stringResource(R.string.tv_settings_sign_out_hint), onClick = onSignOut),
         // Nothing to do here, but in the list like the rest, so that the version is read out when the focus reaches it.
         SettingsRow(

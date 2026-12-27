@@ -8,10 +8,9 @@
     <!-- Only for reading the Wi-Fi SSID when home-network binding is configured; requested at runtime in setup. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
-    <uses-permission
-        android:name="android.permission.NEARBY_WIFI_DEVICES"
-        android:usesPermissionFlags="neverForLocation"
-        tools:targetApi="s" />
+    <!-- Android 17+: without it no connection into the home network, to the server there or between phone and TV. Asked for
+         when the app needs it (LocalNetworkQuestion); refused, the public address stays. -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />

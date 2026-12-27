@@ -39,6 +39,12 @@ interface NetworkInfo {
 
     /** The default network now; null without a network (or where it cannot be read). */
     fun describe(): NetworkDescription? = null
+
+    /** Identifies the default network as long as the device stays in it; another network has another one. Null: unknown. */
+    fun networkId(): Long? = null
+
+    /** The same for the connected Wi-Fi, also while a VPN is the default network. */
+    fun wifiId(): Long? = null
 }
 
 /**
@@ -60,6 +66,8 @@ class AddressResolver(
     /** Every probe and decision, for the Verbindungsstatus window. */
     private val log: ConnectionLog? = null,
     private val clock: () -> Long = System::currentTimeMillis,
+    /** Where the local address is tried at all. */
+    private val rule: LocalAddressRule = LocalAddressRule(networkInfo),
 ) {
     /** Bumped by [recheck]: the running [states] loops start over with a fresh probe. */
     private val rechecks = MutableStateFlow(0)
@@ -85,7 +93,7 @@ class AddressResolver(
         if (networkInfo.isConnected.first()) choose(a) { probe.check(it).ok } else ConnectionState.Offline
 
     private suspend fun choose(a: ServerAddresses, answers: suspend (HttpUrl) -> Boolean): ConnectionState {
-        val tryLocal = a.local != null && (a.homeSsids.isEmpty() || networkInfo.currentSsid() in a.homeSsids)
+        val tryLocal = a.local != null && rule.use(a) == LocalAddressUse.USED
         return when {
             tryLocal && answers(a.local!!) -> ConnectionState.Online(a.local, Via.LOCAL)
             a.public != null && answers(a.public) -> ConnectionState.Online(a.public, Via.PUBLIC)
@@ -104,6 +112,12 @@ class AddressResolver(
 
     /** Running [states] loops probe again right away (instead of waiting for the next offline re-check). */
     fun recheck() = rechecks.update { it + 1 }
+
+    /** The server at the local address [local] is not the account's: the public one takes over until the network changes. */
+    fun localRefused(local: HttpUrl) {
+        rule.refused(local)
+        recheck()
+    }
 
     /**
      * A request to the server failed on the network (a stream that broke off): probe again now instead of at the next
@@ -158,7 +172,7 @@ class AddressResolver(
             while (true) {
                 var state = resolve(a)
                 var attempts = 0
-                while (needsConfirming(last, state, periodic) && connected && attempts < CONFIRM_ATTEMPTS) {
+                while (needsConfirming(last, state, periodic) && connected && !leftOut(last, a) && attempts < CONFIRM_ATTEMPTS) {
                     delay(confirmDelay)
                     attempts++
                     state = resolve(a)
@@ -178,6 +192,10 @@ class AddressResolver(
             }
         }
     }.distinctUntilChanged()
+
+    /** The address in use so far is one the [rule] does not allow any more: there is nothing to confirm. */
+    private suspend fun leftOut(last: ConnectionState?, a: ServerAddresses): Boolean =
+        (last as? ConnectionState.Online)?.via == Via.LOCAL && rule.use(a) != LocalAddressUse.USED
 
     /**
      * What one failed probe must not decide: from online to offline, and in a [periodic] re-check also from the local

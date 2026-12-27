@@ -27,7 +27,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -52,6 +51,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
@@ -59,6 +59,10 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -68,15 +72,20 @@ import io.wolftown.lauschig.R
 import io.wolftown.lauschig.serverqr.ServerQrError
 import io.wolftown.lauschig.serverqr.ServerQrScanner
 import io.wolftown.lauschig.ui.common.AnnouncedLine
+import io.wolftown.lauschig.ui.common.LocalNetworkQuestion
 import io.wolftown.lauschig.ui.common.PasswordField
+import androidx.compose.material3.minimumInteractiveComponentSize
+import io.wolftown.lauschig.ui.common.openAppSettings
 
 @Composable
 fun SetupRoute(onDone: () -> Unit, modifier: Modifier = Modifier, onBack: () -> Unit = {}, viewModel: SetupViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     LaunchedEffect(state.done) { if (state.done) onDone() }
     val context = LocalContext.current
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) viewModel.enableSsidBinding() else viewModel.ssidPermissionDenied()
+    // Both together: Android 12+ lets the person choose, and may ignore a request for the precise location alone.
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
+        if (granted[Manifest.permission.ACCESS_FINE_LOCATION] == true) viewModel.enableSsidBinding()
+        else viewModel.ssidPermissionDenied(approximate = granted[Manifest.permission.ACCESS_COARSE_LOCATION] == true)
     }
     // Server addresses from another device's QR code. The camera is asked for when the button is tapped, never before;
     // a device without one has no button.
@@ -124,7 +133,7 @@ fun SetupRoute(onDone: () -> Unit, modifier: Modifier = Modifier, onBack: () -> 
                 !on -> viewModel.disableSsidBinding()
                 ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
                     PackageManager.PERMISSION_GRANTED -> viewModel.enableSsidBinding()
-                else -> permission.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+                else -> permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
             }
         },
         onLogin = viewModel::login,
@@ -138,7 +147,10 @@ fun SetupRoute(onDone: () -> Unit, modifier: Modifier = Modifier, onBack: () -> 
             if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) scan()
             else camera.launch(Manifest.permission.CAMERA)
         },
+        onCheckServer = viewModel::checkServer,
+        onAppSettings = context::openAppSettings,
     )
+    if (state.localNetworkPrompt) LocalNetworkQuestion(viewModel::onLocalNetworkAnswered, state.localNetworkOrSettings)
 }
 
 @Composable
@@ -162,6 +174,9 @@ fun SetupScreen(
     /** The device has a camera: the form offers to scan the addresses from another device's QR code. */
     canScan: Boolean = false,
     onScan: () -> Unit = {},
+    onCheckServer: () -> Unit = {},
+    /** To the app's page in the system settings, where a refused permission can be given. */
+    onAppSettings: () -> Unit = {},
 ) {
     Column(
         modifier.verticalScroll(rememberScrollState()).imePadding().padding(16.dp).testTag("setupScreen"),
@@ -212,32 +227,71 @@ fun SetupScreen(
             R.string.setup_public_address, R.string.setup_public_placeholder, "setupPublic", "setupPublicScheme",
         )
 
+        // One group: no gap for a line that is not there.
+        Column {
+            if (!state.addressesFixed) {
+                Text(stringResource(R.string.setup_one_address), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            val check = state.serverCheck
+            AnnouncedLine(
+                check?.let { stringResource(it.message()) },
+                tag = "serverCheck",
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (check?.isProblem == true) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                padding = PaddingValues(top = 8.dp),
+            )
+            if (check?.isProblem == true) {
+                TextButton(onClick = onCheckServer, enabled = !state.loading, modifier = Modifier.testTag("checkServer")) {
+                    Text(stringResource(if (check == ServerCheck.NOT_ALLOWED) R.string.local_network_allow else R.string.setup_check_server))
+                }
+            }
+        }
+
         if (state.insecureTlsOffered) InsecureTlsSwitch(state.insecureTls, onInsecureTls, enabled = !state.addressesFixed && !state.loading)
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(
-                checked = state.ssidBinding,
-                onCheckedChange = onSsidBinding,
-                enabled = state.local.isNotBlank() && !state.addressesFixed,
-                modifier = Modifier.testTag("ssidCheckbox"),
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            // Also for a forgotten PIN: the addresses are fixed there, but the home Wi-Fi may have another name by now.
+            val canBind = state.local.isNotBlank()
+            Row(
+                Modifier.fillMaxWidth()
+                    .toggleable(value = state.ssidBinding, enabled = canBind, role = Role.Checkbox, onValueChange = onSsidBinding)
+                    .minimumInteractiveComponentSize()
+                    .testTag("ssidCheckbox"),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(checked = state.ssidBinding, onCheckedChange = null, enabled = canBind)
+                Text(stringResource(R.string.setup_ssid_binding), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            }
+            if (state.ssidBinding && state.currentSsid != null) {
+                Text(stringResource(R.string.setup_ssid_current, state.currentSsid), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("ssidName"))
+            }
+            if (state.bindingAdvised) {
+                Text(
+                    stringResource(R.string.setup_ssid_advised), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("ssidAdvised"),
+                )
+            }
+            AnnouncedLine(
+                state.ssidHint?.let { stringResource(it.message()) }, tag = "ssidHint",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
             )
-            Text(stringResource(R.string.setup_ssid_binding), style = MaterialTheme.typography.bodyMedium)
-        }
-        if (state.ssidBinding && state.currentSsid != null) {
-            AssistChip(onClick = {}, label = { Text(state.currentSsid) })
-        }
-        if (state.ssidHint) {
-            Text(stringResource(R.string.setup_ssid_unreadable), style = MaterialTheme.typography.bodySmall)
+            if (state.ssidHint == SsidHint.DENIED || state.ssidHint == SsidHint.ONLY_APPROXIMATE) {
+                TextButton(onClick = onAppSettings, modifier = Modifier.testTag("ssidSettings")) { Text(stringResource(R.string.app_settings_open)) }
+            }
         }
 
         OutlinedTextField(
-            state.username, onUsername, Modifier.fillMaxWidth(), singleLine = true,
+            state.username, onUsername,
+            Modifier.fillMaxWidth().testTag("setupUsername").semantics { contentType = ContentType.Username }, singleLine = true,
             label = { Text(stringResource(R.string.setup_username)) },
+            keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = ImeAction.Next),
         )
         PasswordField(
             state.password, onPassword,
             label = { Text(stringResource(R.string.setup_password)) },
             modifier = Modifier.fillMaxWidth().testTag("setupPassword"),
+            onDone = onLogin,
         )
 
         // One group: no gap for an error that is not there.
@@ -249,7 +303,10 @@ fun SetupScreen(
                 color = MaterialTheme.colorScheme.error,
                 padding = PaddingValues(bottom = 12.dp),
             )
-            Button(onClick = onLogin, enabled = state.canLogin, modifier = Modifier.fillMaxWidth().testTag("loginButton")) {
+            if (state.error == SetupError.LOCAL_WIFI_UNKNOWN) {
+                TextButton(onClick = onAppSettings, modifier = Modifier.testTag("wifiSettings")) { Text(stringResource(R.string.app_settings_open)) }
+            }
+            Button(onClick = onLogin, enabled = !state.loading, modifier = Modifier.fillMaxWidth().testTag("loginButton")) {
                 if (state.loading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                 else Text(stringResource(R.string.setup_login))
             }
@@ -381,4 +438,38 @@ internal fun SetupError.message(): Int = when (this) {
     SetupError.SSO_FAILED -> R.string.setup_error_sso_failed
     SetupError.UNLOCK_OTHER_ACCOUNT -> R.string.setup_error_unlock_other
     SetupError.CERTIFICATE -> R.string.setup_error_certificate
+    SetupError.MISSING_ADDRESS -> R.string.setup_error_missing_address
+    SetupError.MISSING_USERNAME -> R.string.setup_error_missing_username
+    SetupError.MISSING_PASSWORD -> R.string.setup_error_missing_password
+    SetupError.REDIRECT_TO_HTTPS -> R.string.setup_error_redirect_https
+    SetupError.REDIRECT -> R.string.setup_error_redirect
+    SetupError.NOT_AUDIOBOOKSHELF -> R.string.setup_error_not_audiobookshelf
+    SetupError.TOO_MANY_TRIES -> R.string.setup_error_too_many_tries
+    SetupError.SERVER_ERROR -> R.string.setup_error_server
+    SetupError.LOCAL_NOT_HOME -> R.string.setup_error_local_not_home
+    SetupError.LOCAL_WIFI_UNKNOWN -> R.string.setup_error_local_wifi_unknown
+    SetupError.LOCAL_ON_MOBILE_DATA -> R.string.setup_error_local_mobile_data
+    SetupError.LOCAL_NOT_ALLOWED -> R.string.setup_error_local_not_allowed
+}
+
+/** The words for [this] below the addresses; the TV form shows the same. */
+internal fun ServerCheck.message(): Int = when (this) {
+    ServerCheck.CHECKING -> R.string.setup_check_running
+    ServerCheck.FOUND -> R.string.setup_check_found
+    ServerCheck.FOUND_UNENCRYPTED -> R.string.setup_check_found_unencrypted
+    ServerCheck.UNCONFIRMED -> R.string.setup_check_unconfirmed
+    ServerCheck.CERTIFICATE -> R.string.setup_check_certificate
+    ServerCheck.OTHER_ANSWER -> R.string.setup_check_other_answer
+    ServerCheck.NO_ANSWER -> R.string.setup_check_no_answer
+    ServerCheck.NOT_ALLOWED -> R.string.setup_check_not_allowed
+    ServerCheck.NOT_HERE -> R.string.setup_check_not_here
+}
+
+internal val ServerCheck.isProblem: Boolean
+    get() = this != ServerCheck.CHECKING && this != ServerCheck.FOUND && this != ServerCheck.FOUND_UNENCRYPTED
+
+private fun SsidHint.message(): Int = when (this) {
+    SsidHint.DENIED -> R.string.setup_ssid_denied
+    SsidHint.ONLY_APPROXIMATE -> R.string.setup_ssid_approximate
+    SsidHint.UNREADABLE -> R.string.setup_ssid_unreadable
 }
