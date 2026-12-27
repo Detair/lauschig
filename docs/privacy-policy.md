@@ -1,6 +1,6 @@
 # Privacy Policy / Datenschutzerklärung — Lauschig
 
-Last updated / Stand: 2026-11-28
+Last updated / Stand: 2026-12-27
 
 Für die Versionen bis 0.5.2 gilt die [Fassung vom 2026-11-06](https://github.com/Detair/lauschig/blob/v0.5.2/docs/privacy-policy.md). / For versions up to 0.5.2 the [version of 2026-11-06](https://github.com/Detair/lauschig/blob/v0.5.2/docs/privacy-policy.md) applies.
 
@@ -33,7 +33,8 @@ Für die Versionen bis 0.5.2 gilt die [Fassung vom 2026-11-06](https://github.co
 **Was passiert nicht?** Keine Analyse- oder Tracking-Dienste, keine Werbung, keine automatische Übertragung von Absturzberichten durch die App (Google Play kann je nach den Android-Einstellungen des Geräts selbst Absturzdaten erheben), kein Verkauf von Daten, kein Konto beim Entwickler.
 
 **Berechtigungen.**
-- Standort (ungefähr/genau) und „Geräte in der Nähe“: Android verlangt diese Berechtigung, damit die App den WLAN-Namen (SSID) lesen kann, nur für die optionale Heimnetz-Bindung. Die SSID wird ausschließlich auf dem Gerät verarbeitet und weder auf einem Server gespeichert noch übertragen. Der Standort selbst wird nicht verwendet.
+- Geräte in der Nähe (lokales Netzwerk, ab Android 17): Verbindungen in deinem Heimnetz, zu deinem Server dort und zwischen Handy und Fernseher unter „Fernseher einrichten“. Die App sucht nicht nach Geräten. Ohne die Berechtigung nutzt sie nur die Adresse deines Servers für unterwegs.
+- Standort (ungefähr/genau): Android verlangt diese Berechtigung, damit die App den WLAN-Namen (SSID) lesen kann, nur für die optionale Heimnetz-Bindung. Die SSID wird ausschließlich auf dem Gerät verarbeitet und weder auf einem Server gespeichert noch übertragen. Der Standort selbst wird nicht verwendet.
 - Netzwerkstatus: erkennen, ob eine Verbindung besteht.
 - Benachrichtigungen: Wiedergabe- und Download-Benachrichtigungen.
 - Vordergrunddienste: Wiedergabe und Downloads im Hintergrund.
@@ -78,7 +79,8 @@ Für die Versionen bis 0.5.2 gilt die [Fassung vom 2026-11-06](https://github.co
 **What does not happen?** No analytics or tracking, no ads, no automatic sending of crash reports by the app (Google Play may collect crash data depending on your Android settings), no selling of data, no account with the developer.
 
 **Permissions.**
-- Location (approximate/precise) and "nearby devices": Android requires this permission so the app can read the Wi-Fi name (SSID), only for the optional home-network binding. The SSID is processed on the device only and is never stored on a server or transmitted. The location itself is not used.
+- Nearby devices (local network, Android 17 and later): connections in your home network, to your server there and between phone and TV under "Set up TV". The app does not search for devices. Without the permission it only uses your server's address away from home.
+- Location (approximate/precise): Android requires this permission so the app can read the Wi-Fi name (SSID), only for the optional home-network binding. The SSID is processed on the device only and is never stored on a server or transmitted. The location itself is not used.
 - Network state: detect whether a connection is available.
 - Notifications: playback and download notifications.
 - Foreground services: playback and downloads in the background.

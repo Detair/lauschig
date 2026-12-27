@@ -24,7 +24,8 @@ Basis: the app talks to the Audiobookshelf server the user enters, and to one mo
 ## Permissions and their purpose
 
 - INTERNET, ACCESS_NETWORK_STATE: talk to the user's server
-- ACCESS_WIFI_STATE, ACCESS_FINE/COARSE_LOCATION, NEARBY_WIFI_DEVICES: read the Wi-Fi SSID only when home-network behavior is configured (the location permission is required by Android for this); the SSID is processed on-device only and is never stored on a server or transmitted; location itself is not used
+- ACCESS_LOCAL_NETWORK (Android 17 and later): connections in the home network, to the user's server there and between phone and TV under "Set up TV"; the app does not scan for devices; without it only the public address is used
+- ACCESS_WIFI_STATE, ACCESS_FINE/COARSE_LOCATION: read the Wi-Fi SSID only when home-network behavior is configured (the location permission is required by Android for this); the SSID is processed on-device only and is never stored on a server or transmitted; location itself is not used
 - FOREGROUND_SERVICE (+ MEDIA_PLAYBACK, DATA_SYNC), POST_NOTIFICATIONS: playback and download notifications
 - CAMERA: scanning another device's server QR code in the setup form, or a TV's code under "Set up TV", requested when the user taps "Scan QR code" or "Scan code" and not before; no camera is required (`uses-feature … android:required="false"` for `android.hardware.camera`, `.any` and `.autofocus`), devices without one get the app without the scan button
 - USE_BIOMETRIC: the system's lock prompt, only when a profile is protected by the device lock; the app learns only whether it was passed and sees no fingerprint or lock code
