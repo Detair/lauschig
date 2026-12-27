@@ -1,6 +1,8 @@
 package io.wolftown.lauschig.ui.library
 
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.height
@@ -129,5 +131,20 @@ class LibraryScreenTest {
     @Test fun noTags_noTagChip() {
         rule.setContent { LauschigTheme { LibraryScreen(LibraryUiState(items = listOf(book("a")), loaded = true), {}, {}, {}) } }
         rule.onNodeWithText("Tags").assertDoesNotExist()
+    }
+
+    @Test fun firstLibraryOnItsWay_saysSo_insteadOfNothingHere() {
+        rule.mainClock.autoAdvance = false
+        rule.setContent { LauschigTheme { LibraryScreen(LibraryUiState(loaded = true), {}, {}, {}, firstLoad = true) } }
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.onNodeWithText("Loading your library…").assertIsDisplayed()
+        rule.onNodeWithText("Nothing here yet").assertDoesNotExist()
+    }
+
+    @Test fun pullingTheTitlesDown_refreshes() {
+        var refreshed = 0
+        rule.setContent { LauschigTheme { LibraryScreen(LibraryUiState(items = listOf(book("1")), loaded = true), {}, {}, {}, onRefresh = { refreshed++ }) } }
+        rule.onNodeWithTag("pullToRefresh").performTouchInput { swipeDown() }
+        rule.runOnIdle { assertEquals(1, refreshed) }
     }
 }

@@ -370,4 +370,21 @@ class BrowseViewModelTest {
         vm(BrowseKind.SERIES, "Saga", missing = source).await { s -> s.entries.any { it is BrowseEntry.Missing && it.volume != null } }
         assertEquals(listOf("lib1/Saga"), calls.toList())
     }
+
+    @Test fun aKindFilterThatHidesEverything_isNamedAsTheReason() = runTest {
+        libs()
+        db.itemDao().upsertFromList(listOf(item("book", "lib1", author = "Ann", series = "Saga"), item("other", "lib2", author = "Bob")))
+        for ((kind, name) in listOf(BrowseKind.AUTHOR to "Ann", BrowseKind.SERIES to "Saga")) {
+            val vm = vm(kind, name)
+            assertFalse(vm.await { it.count == 1 }.hiddenByFilter)
+            vm.setKinds(setOf(LibraryKind.HOERSPIEL))
+            assertTrue(vm.await { it.loaded && it.count == 0 }.hiddenByFilter)
+            vm.setKinds(emptySet())
+            vm.await { it.count == 1 }
+        }
+        // Nothing of this author anywhere: not the filter's doing.
+        val nobody = vm(BrowseKind.AUTHOR, "Nobody")
+        nobody.setKinds(setOf(LibraryKind.HOERSPIEL))
+        assertFalse(nobody.await { it.loaded && it.selectedKinds.isNotEmpty() }.hiddenByFilter)
+    }
 }

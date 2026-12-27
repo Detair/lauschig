@@ -12,6 +12,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dagger.hilt.android.AndroidEntryPoint
 import io.wolftown.lauschig.MainActivity
 import io.wolftown.lauschig.MainViewModel
+import io.wolftown.lauschig.R
 import io.wolftown.lauschig.auto.VoicePlayer
 import io.wolftown.lauschig.links.IncomingIntents
 import androidx.lifecycle.lifecycleScope
@@ -38,6 +39,9 @@ class TvActivity : FragmentActivity() {
     /** "Play X in Lauschig", until TvRoot runs it: not before "who is listening?" is answered (TV spec E8). */
     private val voiceInbox = TvVoiceInbox(lifecycleScope)
 
+    /** Why a voice request played nothing; TvRoot says it once and clears it. */
+    private val voiceNotice = MutableStateFlow<Int?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Here and not later: the prompt's answer can come right after a recreation (see AndroidDeviceLockPrompter).
@@ -50,6 +54,7 @@ class TvActivity : FragmentActivity() {
             val pages by viewModel.pages.collectAsState()
             val open by openRequest.collectAsStateWithLifecycle()
             val voice by voiceInbox.pending.collectAsStateWithLifecycle()
+            val notice by voiceNotice.collectAsStateWithLifecycle()
             CompositionLocalProvider(LocalDeviceLockPrompter provides deviceLock) {
                 pages?.let {
                     TvRoot(
@@ -59,7 +64,14 @@ class TvActivity : FragmentActivity() {
                         voice = voice,
                         onVoiceDone = voiceInbox::done,
                         // Once a title plays, its player page opens, as from the now-playing card.
-                        playVoice = { v -> voicePlayer.playFromSearch(v.query, v.extras) { openRequest.value = MainActivity.OPEN_PLAYER } },
+                        playVoice = { v ->
+                            voicePlayer.playFromSearch(
+                                v.query, v.extras,
+                                onNothing = { words -> voiceNotice.value = if (words.isBlank()) R.string.car_error_nothing_to_resume else R.string.car_error_nothing_found },
+                            ) { openRequest.value = MainActivity.OPEN_PLAYER }
+                        },
+                        voiceNotice = notice,
+                        onVoiceNoticeDone = { voiceNotice.value = null },
                     )
                 }
             }

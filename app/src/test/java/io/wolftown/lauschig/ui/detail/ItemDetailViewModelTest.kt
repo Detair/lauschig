@@ -260,6 +260,20 @@ class ItemDetailViewModelTest {
         assertNotNull(v)
     }
 
+    @Test fun aFailedFetch_isShown_andRetryFetchesAgain() = runTest {
+        seed(loaded = false)
+        loadFails = true
+        val v = vm()
+        assertTrue("nothing read yet: not \"not available\"", v.state.value.opening)
+        val failed = v.await { it.detailsFailed }
+        assertTrue(failed.found && !failed.detailsLoading && !failed.opening)
+        loadFails = false
+        v.retry()
+        awaitLoads(2)
+        v.await { !it.detailsFailed }
+        assertEquals(2, loadCalls.size)
+    }
+
     @Test fun aWaitingDownload_knowsWhetherSomethingIsLoaded() = runTest {
         seed(download = DownloadEntity(sid, "b1", DownloadState.QUEUED, 1))
         val progress = MutableStateFlow<DownloadProgress?>(DownloadProgress(DownloadState.QUEUED, 0, 10))

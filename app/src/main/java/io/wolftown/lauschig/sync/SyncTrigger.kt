@@ -11,6 +11,9 @@ import dagger.hilt.components.SingletonComponent
 interface SyncTrigger {
     fun syncNow()
 
+    /** [syncNow], unless such a run is under way. One that only waits (to try again after a failure) starts over at once. */
+    suspend fun ensureNow() = syncNow()
+
     /** Pushes and pulls only the bookmarks (after a local bookmark change). */
     fun syncBookmarks() = syncNow()
 
@@ -20,7 +23,7 @@ interface SyncTrigger {
     /** A full sync in about a minute (after an admin started a library scan, which the server runs in the background). */
     fun syncLibrarySoon() = syncNow()
 
-    /** True while a [syncNow] run is waiting (for a network) or running; "Refresh library" shows it and starts none then. */
+    /** True while a [syncNow] run is waiting (for a network) or running; the pages of the library show it. */
     fun nowRunning(): Flow<Boolean> = flowOf(false)
 }
 

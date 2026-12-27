@@ -120,8 +120,11 @@ internal fun AccountNavHost(pages: AccountNavigation, startDestination: Any, mod
             // player (PlayerOverlay) slides over it and is there at once when the player slides away.
             enterTransition = { fadeIn(tween(DEFAULT_FADE_MS)) },
             exitTransition = { if (targetState.destination.hasRoute<Player>()) ExitTransition.KeepUntilTransitionsFinished else fadeOut(tween(DEFAULT_FADE_MS)) },
-            popEnterTransition = { if (initialState.destination.hasRoute<Player>()) EnterTransition.None else fadeIn(tween(DEFAULT_FADE_MS)) },
-            popExitTransition = { fadeOut(tween(DEFAULT_FADE_MS)) },
+            popEnterTransition = { if (initialState.destination.hasRoute<Player>()) EnterTransition.None else pagePopEnter() },
+            popExitTransition = { pagePopExit() },
+            // The back gesture has transitions of its own, and one page cannot override them: the player's exception is here.
+            predictivePopEnterTransition = { _ -> if (initialState.destination.hasRoute<Player>()) EnterTransition.None else pagePopEnter() },
+            predictivePopExitTransition = { _ -> if (initialState.destination.hasRoute<Player>()) ExitTransition.None else pagePopExit() },
             builder = routes,
         )
     }
@@ -129,6 +132,17 @@ internal fun AccountNavHost(pages: AccountNavigation, startDestination: Any, mod
 
 /** The navigation library's default cross-fade, kept for every page but the player. */
 private const val DEFAULT_FADE_MS = 700
+
+/**
+ * "Back": the page left fades out first, then the one underneath fades in. The back gesture holds this at any point for as
+ * long as the finger stays, and pages have no background of their own: a cross-fade would show two texts on top of each other.
+ */
+internal fun pagePopExit(): ExitTransition = fadeOut(tween(POP_EXIT_MS))
+
+/** See [pagePopExit]. */
+internal fun pagePopEnter(): EnterTransition = fadeIn(tween(DEFAULT_FADE_MS - POP_EXIT_MS, delayMillis = POP_EXIT_MS))
+
+private const val POP_EXIT_MS = 200
 
 /** Off the host's lifecycle: the activity would otherwise keep every navigation of its lifetime as an observer. */
 private fun NavHostController.retire() = setLifecycleOwner(EndedHost())

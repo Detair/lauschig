@@ -1,6 +1,7 @@
 package io.wolftown.lauschig.ui.library
 
 import androidx.compose.runtime.Immutable
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -79,13 +80,15 @@ class LibraryViewModel(
     private val catalog: Catalog,
     /** Where the lists are computed and the progress throttle waits; tests pass a test dispatcher (virtual time). */
     private val dispatcher: CoroutineDispatcher,
+    /** Keeps the tab when Android ends the app in the background. */
+    private val savedState: SavedStateHandle = SavedStateHandle(),
 ) : ViewModel() {
     @Inject constructor(
         accountStore: AccountStore, itemDao: ItemDao, libraryDao: LibraryDao, progressDao: ProgressDao, covers: CoverPathCache,
-        prefs: FilterPreferences, downloadDao: DownloadDao, catalog: Catalog,
-    ) : this(accountStore, itemDao, libraryDao, progressDao, covers, prefs, downloadDao, catalog, Dispatchers.Default)
+        prefs: FilterPreferences, downloadDao: DownloadDao, catalog: Catalog, savedState: SavedStateHandle,
+    ) : this(accountStore, itemDao, libraryDao, progressDao, covers, prefs, downloadDao, catalog, Dispatchers.Default, savedState)
 
-    private val tab = MutableStateFlow(LibraryTab.InProgress)
+    private val tab = MutableStateFlow(LibraryTab.entries.firstOrNull { it.name == savedState.get<String>(TAB) } ?: LibraryTab.InProgress)
     private val tag = MutableStateFlow<String?>(null)
 
     val state: StateFlow<LibraryUiState> = accountStore.account
@@ -97,6 +100,7 @@ class LibraryViewModel(
 
     fun selectTab(t: LibraryTab) {
         tab.value = t
+        savedState[TAB] = t.name
     }
 
     /** Session-only (not stored): a forgotten tag filter must not make the library look empty next time. */
@@ -166,6 +170,7 @@ class LibraryViewModel(
 
     companion object {
         const val SCREEN = "library"
+        private const val TAB = "tab"
 
         /** At most one recomputation per this long for position-only progress writes while playing. */
         const val PROGRESS_THROTTLE_MS = 1_500L

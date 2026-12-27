@@ -126,8 +126,9 @@ private fun Hint(text: String, modifier: Modifier = Modifier) = Text(
 @Composable
 fun BookmarksContent(key: String, positionSec: Double, onDone: () -> Unit, viewModel: TitleExtrasViewModel = hiltViewModel()) {
     val rows by remember(key) { viewModel.bookmarks(key) }.collectAsStateWithLifecycle(emptyList())
-    var adding by remember { mutableStateOf<Double?>(null) }
-    var editing by remember { mutableStateOf<BookmarkEntity?>(null) }
+    // The places in the title: an open dialog survives a rotation.
+    var adding by rememberSaveable { mutableStateOf<Double?>(null) }
+    var editing by rememberSaveable { mutableStateOf<Double?>(null) }
     Column(Modifier.fillMaxWidth().testTag("bookmarksTab")) {
         FilledTonalButton(
             onClick = { adding = kotlin.math.floor(positionSec) },
@@ -140,13 +141,13 @@ fun BookmarksContent(key: String, positionSec: Double, onDone: () -> Unit, viewM
         else if (!BookmarkRules.isSyncable(key)) Hint(stringResource(R.string.bookmarks_local_only))
         if (rows.isEmpty()) Hint(stringResource(R.string.bookmarks_empty))
         LazyColumn {
-            bookmarkItems(rows, onJump = { viewModel.jumpTo(key, it.timeSec); onDone() }, onEdit = { editing = it }, onDelete = viewModel::deleteBookmark)
+            bookmarkItems(rows, onJump = { viewModel.jumpTo(key, it.timeSec); onDone() }, onEdit = { editing = it.timeSec }, onDelete = viewModel::deleteBookmark)
         }
     }
     adding?.let { at ->
         BookmarkNoteDialog(stringResource(R.string.bookmark_new, formatClock(at)), null, onSave = { viewModel.addBookmark(key, at, it); adding = null }, onDismiss = { adding = null })
     }
-    editing?.let { row ->
+    rows.firstOrNull { it.timeSec == editing }?.let { row ->
         BookmarkNoteDialog(stringResource(R.string.bookmark_edit_title), row.note, onSave = { viewModel.editBookmark(row, it); editing = null }, onDismiss = { editing = null })
     }
 }
@@ -161,15 +162,15 @@ fun LogbookContent(key: String, onDone: () -> Unit, onShowAll: () -> Unit, viewM
     LaunchedEffect(key) { viewModel.refreshLogbook(key) }
     val entries by remember(key) { viewModel.logbook(key) }.collectAsStateWithLifecycle(emptyList())
     val online by viewModel.online.collectAsStateWithLifecycle(true)
-    var open by remember { mutableStateOf<LogbookItem?>(null) }
+    var open by rememberSaveable { mutableStateOf<String?>(null) } // the entry's id
     Column(Modifier.fillMaxWidth().padding(top = 4.dp).testTag("historyTab")) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { LogbookSummary(entries, online) }
             TextButton(onClick = onShowAll, modifier = Modifier.padding(end = 8.dp).testTag("logbookShowAll")) { Text(stringResource(R.string.logbook_show_all)) }
         }
-        LazyColumn { logbookItems(entries, onOpen = { open = it }, onJump = { item, fromStart -> viewModel.jumpFromLog(item, fromStart); onDone() }) }
+        LazyColumn { logbookItems(entries, onOpen = { open = it.entry.id }, onJump = { item, fromStart -> viewModel.jumpFromLog(item, fromStart); onDone() }) }
     }
-    open?.let { item ->
+    entries.firstOrNull { it.entry.id == open }?.let { item ->
         LogbookEntrySheet(item, onJump = { viewModel.jumpFromLog(item, it); onDone() }, onDismiss = { open = null })
     }
 }

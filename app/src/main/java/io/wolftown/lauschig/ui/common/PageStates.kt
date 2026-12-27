@@ -43,10 +43,10 @@ const val LOADING_INDICATOR_DELAY_MS = 400L
 
 /**
  * A list page whose first data is not there yet: nothing at first, then a quiet centred progress indicator – never the
- * empty state, which would claim there is nothing.
+ * empty state, which would claim there is nothing. [text] says what a longer wait is for (the first library).
  */
 @Composable
-fun LoadingState(modifier: Modifier = Modifier, verticalPadding: Dp = 48.dp) {
+fun LoadingState(modifier: Modifier = Modifier, verticalPadding: Dp = 48.dp, text: String? = null) {
     var show by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         delay(LOADING_INDICATOR_DELAY_MS)
@@ -54,7 +54,18 @@ fun LoadingState(modifier: Modifier = Modifier, verticalPadding: Dp = 48.dp) {
     }
     val label = stringResource(R.string.state_loading)
     Box(modifier.fillMaxWidth().padding(vertical = verticalPadding).testTag("loadingState"), contentAlignment = Alignment.Center) {
-        if (show) CircularProgressIndicator(Modifier.size(32.dp).semantics { contentDescription = label }, strokeWidth = 3.dp)
+        if (show) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                // With a text below it, that says enough.
+                CircularProgressIndicator(Modifier.size(32.dp).then(if (text == null) Modifier.semantics { contentDescription = label } else Modifier), strokeWidth = 3.dp)
+                if (text != null) {
+                    Text(
+                        text, Modifier.padding(horizontal = Spacing.xl).padding(top = Spacing.l), textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -72,6 +83,15 @@ fun StatePage(modifier: Modifier = Modifier, content: @Composable (verticalPaddi
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) { content(padding) }
+    }
+}
+
+/** A part of a page that could not be loaded: what is missing, and "try again". */
+@Composable
+fun LoadFailedHint(text: String, onRetry: () -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth().padding(horizontal = Spacing.gutter, vertical = Spacing.s).testTag("loadFailed")) {
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        OutlinedButton(onClick = onRetry, modifier = Modifier.padding(top = Spacing.s).testTag("retryLoad")) { Text(stringResource(R.string.state_retry)) }
     }
 }
 

@@ -1,6 +1,6 @@
 # Architektur
 
-Stand: 2026-12-27 · `main` nach Version 0.9.0 (mit PR #73, #74 und #75), Datenbank-Version 13
+Stand: 2026-12-27 · `main` nach Version 0.9.0 (mit PR #73, #74, #75, #77 und #79), Datenbank-Version 13
 
 Lauschig ist eine Android-App für Audiobookshelf (ABS). Diese Seite zeigt, aus welchen Teilen sie besteht und wie sie zusammenarbeiten. Sie ist für alle, die am Code arbeiten.
 
@@ -63,6 +63,17 @@ Sie liegen in `ui/common`. Neue Seiten nutzen sie, statt eigene Kopien anzulegen
 | `DownloadControls` | Download-Knopf, Menüeinträge und Rückfragen: Ein Tipp auf den Ring pausiert; Abbrechen fragt nach, wenn schon etwas geladen ist |
 | `AppMessages` | kurze Meldungen am unteren Rand, auf Wunsch mit „Rückgängig“ |
 | `AnnouncedLine` | Zeile, die TalkBack vorliest, sobald sie sich ändert |
+| `LoadingState`, `LoadFailedHint` | „wird geladen“ und „ging nicht, erneut versuchen“. „Nicht verfügbar“ zeigt eine Seite erst, wenn die Datenbank gelesen ist |
+| `LibraryRefreshViewModel`, `PullToRefreshPage` | Ziehen zum Aktualisieren und der Hinweis auf den allerersten Abgleich |
+| `FacetChips` | lange Listen von Genres und Tags, zuerst nur zwölf |
+| `dropKeyboardOnDrag` | Rollen schließt die Tastatur |
+| `rememberMenuItem` | der Titel, dessen Menü offen ist, auch nach dem Drehen |
+
+### Navigation
+
+- Eine Seite navigiert nur, solange sie oben liegt (`ui/nav/PageNavigation.kt`: `back` und `open`). Eine Seite, die gerade ausblendet, nimmt noch Tipps an. Ohne diese Regel ginge ein Doppeltipp zwei Seiten zurück oder öffnete einen Titel zweimal. Neue Seiten rufen deshalb nie `popBackStack` oder `navigate` direkt auf.
+- `openInProgress` und `openSearch` öffnen einen Reiter mit einem Wunsch (Reiter „Am Hören“, Suchwörter). Der Wunsch liegt im Zustand der Zielseite, bis sie ihn übernommen hat.
+- Findet eine Sprachanfrage nichts, öffnet das Handy die Suche mit den gesprochenen Wörtern. Der Fernseher zeigt eine Meldung.
 
 ## Einstiege
 
@@ -100,7 +111,7 @@ Jede Zeile eines Titels gehört zu einer `serverId`, also zu einem Konto auf ein
 3. Der Abgleich startet 10 Sekunden nach einer Pause, alle 15 Minuten, bei „wieder online“ mit offener App und nach der Anmeldung. Von Hand geht er auch.
 4. `ProgressSync` sendet zuerst die Stelle, danach die Sitzungen. Umgekehrt würde ein zu Ende gehörter Titel am Server wieder als „nicht beendet“ gelten.
 5. Die Stelle trägt die Zeit, zu der sie gehört wurde, nicht die Zeit des Sendens. Von zwei Geräten, die offline waren, gewinnt also das zuletzt gehörte.
-6. Ist der Stand am Server neuer, gewinnt er. Springt die Stelle dabei um mehr als 60 Sekunden, meldet der Abgleich das der App.
+6. Ist der Stand am Server neuer, gewinnt er. Springt die Stelle dabei um mehr als 60 Sekunden, meldet der Abgleich das der App. Der Hinweis nennt den Titel. „Zurück“ springt im geladenen Titel; bei jedem anderen setzt es nur die Stelle zurück und startet nichts.
 7. Lehnt der Server einen Titel ab, bleibt dieser markiert. Die anderen Titel laufen weiter.
 8. Eine Hörsitzung, die der Server ablehnt, sendet die App nach 7 Tagen nicht mehr. Sie bleibt auf dem Gerät und zählt dort in der Statistik.
 

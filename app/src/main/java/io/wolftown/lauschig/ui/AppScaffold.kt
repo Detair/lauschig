@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -154,7 +155,8 @@ fun AppScaffold(
     val body: @Composable (PaddingValues) -> Unit = { inner ->
         // A page's backdrop may reach over the status bar only while no banner sits between them.
         val reach = backdropReach(inner, LocalLayoutDirection.current, bannerShown = showReauthBanner || banner != null, barsBelow = showBottomBar)
-        Column(Modifier.fillMaxSize().padding(inner)) {
+        // Consumed: a page that keeps clear of the keyboard must not add the bars below it once more.
+        Column(Modifier.fillMaxSize().padding(inner).consumeWindowInsets(inner)) {
             FrameBanners(banner, showReauthBanner, onReauth, onOpenConnection)
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 CompositionLocalProvider(LocalBackdropReach provides reach) { content(PaddingValues()) }

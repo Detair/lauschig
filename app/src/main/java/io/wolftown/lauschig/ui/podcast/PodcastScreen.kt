@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,6 +50,8 @@ import io.wolftown.lauschig.ui.common.DownloadIconButton
 import io.wolftown.lauschig.ui.common.EmptyState
 import io.wolftown.lauschig.ui.common.EpisodeActionsSheet
 import io.wolftown.lauschig.ui.common.ItemActionsViewModel
+import io.wolftown.lauschig.ui.common.LoadFailedHint
+import io.wolftown.lauschig.ui.common.LoadingState
 import io.wolftown.lauschig.ui.common.LocalOfflineDimming
 import io.wolftown.lauschig.ui.common.LocalServerBaseUrl
 import io.wolftown.lauschig.ui.common.PageHeader
@@ -72,8 +75,9 @@ fun PodcastRoute(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val askNotifications = rememberNotificationPermissionOnce()
-    var menuFor by remember { mutableStateOf<EpisodeUi?>(null) }
-    PodcastScreen(state, onBack, viewModel::setFilter, modifier) { episode ->
+    // The episode's key and title: an open menu survives a rotation.
+    var menuFor by rememberSaveable { mutableStateOf<Pair<String, String>?>(null) }
+    PodcastScreen(state, onBack, viewModel::setFilter, modifier, onRetry = viewModel::retry) { episode ->
         // Complete comes from the state (no flicker, one source); the per-row flow only adds queued/running/paused/failed.
         val live by remember(episode.key) { actions.downloadState(episode.key) }.collectAsStateWithLifecycle(QuickDownload.None)
         EpisodeRow(
@@ -81,12 +85,12 @@ fun PodcastRoute(
             onPlay = { viewModel.play(episode.key) },
             onDownload = { actions.download(episode.key); askNotifications() },
             onDeleteDownload = { actions.deleteDownload(episode.key) },
-            onLongClick = { menuFor = episode },
+            onLongClick = { menuFor = episode.key to episode.title },
             onPauseDownload = { actions.pauseDownload(episode.key) },
             onDownloadOverMobile = { actions.downloadOverMobile(episode.key) },
         )
     }
-    menuFor?.let { EpisodeActionsSheet(it.key, it.title, actions, onDismiss = { menuFor = null }) }
+    menuFor?.let { (key, title) -> EpisodeActionsSheet(key, title, actions, onDismiss = { menuFor = null }) }
 }
 
 /** Header, filter chips and the episode list; [episodeRow] renders one row (the route wires it to the actions). */
@@ -96,12 +100,18 @@ fun PodcastScreen(
     onBack: () -> Unit,
     onFilter: (EpisodeFilter) -> Unit,
     modifier: Modifier = Modifier,
+    /** Fetches the episodes again after a failure. */
+    onRetry: () -> Unit = {},
     episodeRow: @Composable LazyItemScope.(EpisodeUi) -> Unit,
 ) {
     val settledOffline = LocalOfflineDimming.current
     LazyColumn(modifier.fillMaxSize().testTag("podcastScreen")) {
         item("back") {
             PageHeader(null, onBack)
+        }
+        if (state.opening) {
+            item("loading") { LoadingState() }
+            return@LazyColumn
         }
         if (!state.found) {
             item("missing") { Text(stringResource(R.string.podcast_not_found), Modifier.padding(16.dp), style = MaterialTheme.typography.bodyLarge) }
@@ -119,7 +129,12 @@ fun PodcastScreen(
                 )
             }
         }
-        if (state.episodes.isEmpty() && !state.loading) {
+        val failed = state.loadFailed && !settledOffline
+        if (failed) item("failed") { LoadFailedHint(stringResource(R.string.podcast_load_failed), onRetry) }
+        if (state.episodes.isEmpty() && state.loading && !settledOffline) item("episodes-loading") { LoadingState() }
+        // "No episodes" only when that is known: not while they are still to come. What is downloaded is always known.
+        val toCome = state.loading || failed || (state.incomplete && settledOffline)
+        if (state.episodes.isEmpty() && (!toCome || state.filter == EpisodeFilter.DOWNLOADED)) {
             item("empty") { EmptyState(Icons.Rounded.Podcasts, stringResource(R.string.podcast_no_episodes)) }
         }
         items(state.episodes, key = EpisodeUi::key, contentType = { "episode" }) { episodeRow(it) }

@@ -66,6 +66,11 @@ Version 0.9.0, in daily use on our own devices; not on Google Play yet (a closed
   of an entry; the sign-in form takes http or https as a choice and shows an example address; and an account with a
   local and a public address is re-checked while online, so the app moves to the other address when one fails or
   comes back. These have run in tests and partly on one tablet, not yet in daily use.
+- Next version: pull down on the start page, the library and Discover to sync; the first load of a library, a failed
+  load and "nothing here" look different, with a retry where one helps; filters, open menus and expanded search results
+  survive turning the device; a voice request without a match opens the search with your words; and the hint about
+  another device names the title and never starts playback by itself. Covered by automated tests, not yet tried on real
+  devices.
 
 The design spec and the phase plans (mostly German) live in [`docs/superpowers/specs/`](docs/superpowers/specs/) and [`docs/superpowers/plans/`](docs/superpowers/plans/).
 

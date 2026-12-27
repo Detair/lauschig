@@ -2,9 +2,11 @@ package io.wolftown.lauschig.connection
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -12,6 +14,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -77,5 +80,32 @@ class ConnectionWaitTest {
         connection.value = ConnectionState.Offline
         assertEquals(null, awaitOnlineAnswer(connection, checking, CONNECTION_ANSWER_WAIT_MS))
         assertEquals(10_000L, CONNECTION_ANSWER_WAIT_MS)
+    }
+
+    private val home = ConnectionState.Online("http://192.0.2.1".toHttpUrl(), ConnectionState.Via.LOCAL)
+    private val outside = ConnectionState.Online("https://abs.example.org".toHttpUrl(), ConnectionState.Via.PUBLIC)
+
+    /** The shared state still says "online" for a server that has just stopped. */
+    @Test fun reachNow_aServerThatIsGone_isNotTakenForReachable() = runTest {
+        var rechecks = 0
+        assertFalse(reachServerNow({ ConnectionState.Offline }, MutableStateFlow(home), { rechecks++ }, 8_000))
+        assertEquals("the shared state finds out too", 1, rechecks)
+        assertTrue("within seconds", testScheduler.currentTime <= 8_000)
+    }
+
+    @Test fun reachNow_noAnswerAtAll_endsInTime() = runTest {
+        assertFalse(reachServerNow({ awaitCancellation() }, MutableStateFlow(home), {}, 8_000))
+        assertEquals(8_000, testScheduler.currentTime)
+    }
+
+    @Test fun reachNow_oneFailedProbe_isAskedAgain_andNothingIsRechecked() = runTest {
+        val answers = ArrayDeque(listOf(ConnectionState.Offline, home))
+        assertTrue(reachServerNow({ answers.removeFirst() }, MutableStateFlow(home), { fail("nothing changed") }, 8_000))
+    }
+
+    @Test fun reachNow_atAnotherAddress_waitsUntilRequestsGoThere() = runTest {
+        val shared = MutableStateFlow<ConnectionState>(home)
+        assertTrue(reachServerNow({ outside }, shared, { backgroundScope.launch { delay(500); shared.value = outside } }, 8_000))
+        assertEquals(outside, shared.value)
     }
 }

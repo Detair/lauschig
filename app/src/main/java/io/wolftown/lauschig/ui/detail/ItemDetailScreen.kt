@@ -95,6 +95,8 @@ import io.wolftown.lauschig.ui.common.CoverArt
 import io.wolftown.lauschig.ui.common.CoverShapes
 import io.wolftown.lauschig.ui.common.DeleteDownloadDialog
 import io.wolftown.lauschig.ui.common.FinishedCard
+import io.wolftown.lauschig.ui.common.LoadFailedHint
+import io.wolftown.lauschig.ui.common.LoadingState
 import io.wolftown.lauschig.ui.common.LocalBackdropReach
 import io.wolftown.lauschig.ui.common.LocalOfflineDimming
 import io.wolftown.lauschig.ui.common.LocalServerBaseUrl
@@ -112,6 +114,7 @@ import io.wolftown.lauschig.ui.extras.listenedText
 import io.wolftown.lauschig.ui.extras.titleExtrasSections
 import io.wolftown.lauschig.ui.logbook.LogbookEntrySheet
 import io.wolftown.lauschig.ui.nav.BrowseKind
+import io.wolftown.lauschig.ui.theme.Spacing
 import io.wolftown.lauschig.ui.theme.animateCoverTint
 
 @Composable
@@ -132,8 +135,9 @@ fun ItemDetailRoute(
     val bookmarks by remember(key) { extrasViewModel.bookmarks(key) }.collectAsStateWithLifecycle(emptyList())
     val logbook by remember(key) { extrasViewModel.logbook(key.ifEmpty { null }) }.collectAsStateWithLifecycle(emptyList())
     val online by extrasViewModel.online.collectAsStateWithLifecycle(true)
-    var openEntry by remember { mutableStateOf<LogbookItem?>(null) }
-    var editing by remember { mutableStateOf<BookmarkEntity?>(null) }
+    // By their keys: an open sheet or dialog survives a rotation.
+    var openEntry by rememberSaveable { mutableStateOf<String?>(null) }
+    var editing by rememberSaveable { mutableStateOf<Double?>(null) }
     ItemDetailScreen(
         state, onBack, viewModel::onPrimary, { viewModel.download(); askNotifications() }, viewModel::pauseDownload,
         viewModel::deleteDownload, viewModel::onChapter, modifier,
@@ -147,22 +151,23 @@ fun ItemDetailRoute(
         finished = { if (state.found) FinishedCard(state.itemId, onOpenItem, Modifier.padding(top = 16.dp)) },
         onOpenBrowse = onOpenBrowse,
         onMobile = viewModel::downloadOverMobile,
+        onRetry = viewModel::retry,
         extras = {
             titleExtrasSections(
                 key, bookmarks, logbook, online,
                 onShowLogbook = { onOpenLogbook(key) },
-                onOpenEntry = { openEntry = it },
+                onOpenEntry = { openEntry = it.entry.id },
                 onJumpEntry = extrasViewModel::jumpFromLog,
                 onJump = { extrasViewModel.jumpTo(key, it) },
-                onEditBookmark = { editing = it },
+                onEditBookmark = { editing = it.timeSec },
                 onDeleteBookmark = extrasViewModel::deleteBookmark,
             )
         },
     )
-    editing?.let { row ->
+    bookmarks.firstOrNull { it.timeSec == editing }?.let { row ->
         BookmarkNoteDialog(stringResource(R.string.bookmark_edit_title), row.note, onSave = { extrasViewModel.editBookmark(row, it); editing = null }, onDismiss = { editing = null })
     }
-    openEntry?.let { item -> LogbookEntrySheet(item, onJump = { extrasViewModel.jumpFromLog(item, it) }, onDismiss = { openEntry = null }) }
+    logbook.firstOrNull { it.entry.id == openEntry }?.let { item -> LogbookEntrySheet(item, onJump = { extrasViewModel.jumpFromLog(item, it) }, onDismiss = { openEntry = null }) }
 }
 
 /** Below this height the cover moves beside the texts (see [headerBesideCover]). */
@@ -206,6 +211,8 @@ fun ItemDetailScreen(
     onOpenBrowse: (BrowseKind, String) -> Unit = { _, _ -> },
     /** Loads a download that waits for Wi-Fi over mobile data. */
     onMobile: () -> Unit = {},
+    /** Fetches the chapters again after a failure. */
+    onRetry: () -> Unit = {},
     /** Bookmarks and listening log sections (see `titleExtrasSections`). */
     extras: LazyListScope.() -> Unit = {},
 ) {
@@ -235,6 +242,10 @@ fun ItemDetailScreen(
             item("back") {
                 PageHeader(null, onBack, Modifier.onSizeChanged { marks.backRowHeight = it.height }) { topActions() }
             }
+            if (state.opening) {
+                item("loading") { LoadingState() }
+                return@LazyColumn
+            }
             if (!state.found) {
                 item("missing") {
                     Text(stringResource(R.string.detail_not_found), Modifier.padding(16.dp), style = MaterialTheme.typography.bodyLarge)
@@ -246,7 +257,9 @@ fun ItemDetailScreen(
             extras()
             val chaptersOffline = state.chapters.isEmpty() && !state.detailsLoaded && settledOffline
             // A title without chapters (one file, e.g. a radio play) gets no heading over nothing.
-            if (state.chapters.isNotEmpty() || chaptersOffline) {
+            val chaptersLoading = state.chapters.isEmpty() && state.detailsLoading && !settledOffline
+            val chaptersFailed = state.chapters.isEmpty() && state.detailsFailed && !settledOffline
+            if (state.chapters.isNotEmpty() || chaptersOffline || chaptersLoading || chaptersFailed) {
                 item("chapters-title") {
                     SectionTitle(stringResource(R.string.detail_chapters), Modifier.padding(DETAIL_SECTION_PADDING))
                 }
@@ -261,6 +274,8 @@ fun ItemDetailScreen(
                     )
                 }
             }
+            if (chaptersLoading) item("chapters-loading") { LoadingState(verticalPadding = Spacing.l) }
+            if (chaptersFailed) item("chapters-failed") { LoadFailedHint(stringResource(R.string.detail_chapters_failed), onRetry) }
             chapterItems(state.chapters, onChapter)
         }
     }
@@ -379,7 +394,7 @@ private fun QuickBar(state: ItemDetailUiState, onOpenBrowse: (BrowseKind, String
         }
         if (narrators.isNotEmpty()) {
             val names = narrators.joinToString(", ")
-            var pick by remember { mutableStateOf(false) }
+            var pick by rememberSaveable { mutableStateOf(false) }
             // A device title's people lead nowhere (entity pages list the server's catalog).
             val open = when {
                 state.isLocal -> null

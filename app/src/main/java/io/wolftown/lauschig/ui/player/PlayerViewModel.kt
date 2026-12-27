@@ -76,6 +76,8 @@ data class PlayerScreenState(
     /** The seek steps of the settings, for the back / forward buttons. */
     val seekBackSec: Int = PlaybackSettings.DEFAULT_SEEK_BACK,
     val seekForwardSec: Int = PlaybackSettings.DEFAULT_SEEK_FORWARD,
+    /** Nothing has been read yet: "nothing loaded" cannot be said. */
+    val opening: Boolean = false,
 )
 
 /** Maps the controller state to the player screen and exposes the player actions. */
@@ -170,7 +172,7 @@ class PlayerViewModel(
             seekBackSec = p.seekBackSec,
             seekForwardSec = p.seekForwardSec,
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PlayerScreenState())
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PlayerScreenState(opening = true))
 
     fun togglePlayPause() = player.togglePlayPause()
     fun seekBy(deltaSec: Int) = player.seekBy(deltaSec)

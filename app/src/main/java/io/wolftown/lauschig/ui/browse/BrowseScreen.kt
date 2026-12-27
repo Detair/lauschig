@@ -31,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,6 +61,7 @@ import io.wolftown.lauschig.ui.common.CoverArt
 import io.wolftown.lauschig.ui.common.CoverShapes
 import io.wolftown.lauschig.ui.common.CoverTile
 import io.wolftown.lauschig.ui.common.EmptyState
+import io.wolftown.lauschig.ui.common.FilterEmptyState
 import io.wolftown.lauschig.ui.common.ItemActionsSheet
 import io.wolftown.lauschig.ui.common.ItemActionsViewModel
 import io.wolftown.lauschig.ui.common.ItemSummary
@@ -70,6 +72,7 @@ import io.wolftown.lauschig.ui.common.PageHeader
 import io.wolftown.lauschig.ui.common.PageTitle
 import io.wolftown.lauschig.ui.common.SectionTitle
 import io.wolftown.lauschig.ui.common.coverOutline
+import io.wolftown.lauschig.ui.common.rememberMenuItem
 import io.wolftown.lauschig.ui.detail.Description
 import io.wolftown.lauschig.ui.nav.BrowseKind
 import io.wolftown.lauschig.ui.theme.Spacing
@@ -86,7 +89,7 @@ fun BrowseRoute(
     rmab: RmabBrowse = rmabBrowse(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    var menuFor by remember { mutableStateOf<ItemSummary?>(null) }
+    var menuFor by rememberMenuItem()
     BrowseScreen(
         state, onBack, viewModel::setKinds, onOpenItem, onOpenBrowse, modifier,
         onPlay = actions::play, onMenu = { menuFor = it },
@@ -114,7 +117,7 @@ fun BrowseScreen(
     missingStatuses: Map<String, RmabStatus> = emptyMap(),
     onAnswerMissingVolumes: (allow: Boolean) -> Unit = {},
 ) {
-    var sheetFor by remember { mutableStateOf<MissingVolume?>(null) }
+    var sheetFor by rememberSaveable { mutableStateOf<String?>(null) } // the ASIN
     Column(modifier.fillMaxSize()) {
         PageHeader(null, onBack)
         KindFilterChips(state.availableKinds, state.selectedKinds, onKinds, Modifier.padding(bottom = 8.dp))
@@ -148,7 +151,9 @@ fun BrowseScreen(
             }
             if (state.loaded && state.entries.isEmpty()) {
                 item(key = "empty", span = { GridItemSpan(maxLineSpan) }, contentType = "empty") {
-                    EmptyState(Icons.Rounded.FilterListOff, stringResource(R.string.browse_empty))
+                    // Empty only because of the kind filter: say so, and offer to reset it.
+                    if (state.hiddenByFilter) FilterEmptyState(onReset = { onKinds(emptySet()) }, Modifier.testTag("browseEmpty"))
+                    else EmptyState(Icons.Rounded.FilterListOff, stringResource(R.string.browse_empty), Modifier.testTag("browseEmpty"))
                 }
             }
             items(state.entries, key = { it.key() }, contentType = { if (it is BrowseEntry.Tile) "tile" else "missing" }) { entry ->
@@ -157,12 +162,12 @@ fun BrowseScreen(
                         entry.item,
                         onClick = { onOpenItem(entry.item.id) }, onLongClick = { onMenu(entry.item) }, onPlay = { onPlay(entry.item.id) },
                     )
-                    is BrowseEntry.Missing -> MissingTile(entry, entry.volume?.let { missingStatuses[it.volume.asin] }, onOpen = { sheetFor = it })
+                    is BrowseEntry.Missing -> MissingTile(entry, entry.volume?.let { missingStatuses[it.volume.asin] }, onOpen = { sheetFor = it.volume.asin })
                 }
             }
         }
     }
-    sheetFor?.let { v -> MissingVolumeSheet(v, onDismiss = { sheetFor = null }) { missingActions(v) } }
+    sheetFor?.let { asin -> state.entries.firstNotNullOfOrNull { e -> (e as? BrowseEntry.Missing)?.volume?.takeIf { it.volume.asin == asin } } }?.let { v -> MissingVolumeSheet(v, onDismiss = { sheetFor = null }) { missingActions(v) } }
 }
 
 private fun BrowseEntry.key(): String = when (this) {

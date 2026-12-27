@@ -58,8 +58,8 @@ class CarMediaItemsTest {
     @Test fun texts_inGerman() {
         val t = ResourceCarTexts(res)
         assertEquals("Weiterhören", t.continueListening)
-        assertEquals("noch 2 h 5 min", t.remaining(2 * 3600.0 + 5 * 60 + 30))
-        assertEquals("noch 1 min", t.remaining(10.0))
+        assertEquals("noch 2 Std. 5 Min.", t.remaining(2 * 3600.0 + 5 * 60 + 30))
+        assertEquals("noch 1 Min.", t.remaining(10.0))
         assertEquals("Band 3", t.volume("3"))
     }
 
@@ -74,7 +74,7 @@ class CarMediaItemsTest {
         assertEquals("Sleep-Timer aus", plain[3].displayName)
         val running = b.buttons(CarButtons.State(1.3f, SleepMode.Minutes(15), hasChapters = true))
         assertEquals(CommandButton.ICON_PLAYBACK_SPEED, running[2].icon)
-        assertEquals("Sleep-Timer: 15 min", running[3].displayName)
+        assertEquals("Sleep-Timer: 15 Min.", running[3].displayName)
         assertEquals(listOf(CarButtons.CHAPTER_BACK, CarButtons.CHAPTER_NEXT), running.drop(4).map { it.sessionCommand!!.customAction })
     }
 

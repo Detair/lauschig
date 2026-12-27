@@ -28,6 +28,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -47,6 +48,7 @@ import io.wolftown.lauschig.ui.common.EpisodeActionsSheet
 import io.wolftown.lauschig.ui.common.ItemActionsSheet
 import io.wolftown.lauschig.ui.common.ItemActionsViewModel
 import io.wolftown.lauschig.ui.common.ItemSummary
+import io.wolftown.lauschig.ui.common.LoadingState
 import io.wolftown.lauschig.ui.common.LocalOfflineDimming
 import io.wolftown.lauschig.ui.common.OfflineIcon
 import io.wolftown.lauschig.ui.common.PageHeader
@@ -54,6 +56,7 @@ import io.wolftown.lauschig.ui.common.PageTitle
 import io.wolftown.lauschig.ui.common.StatePage
 import io.wolftown.lauschig.ui.common.UNAVAILABLE_ALPHA
 import io.wolftown.lauschig.ui.common.episodeClicks
+import io.wolftown.lauschig.ui.common.rememberMenuItem
 import io.wolftown.lauschig.ui.detail.formatClock
 
 /** Content of the Library tabs "Collections" and "Playlists": the cached lists, newest from the server when online. */
@@ -66,7 +69,7 @@ fun CollectionListTab(kind: CollectionKind, onOpen: (id: String) -> Unit, modifi
 
 @Composable
 fun CollectionList(kind: CollectionKind, lists: List<CollectionWithCount>?, onOpen: (id: String) -> Unit, modifier: Modifier = Modifier) {
-    val rows = lists ?: return
+    val rows = lists ?: return StatePage(modifier) { LoadingState(verticalPadding = it) }
     if (rows.isEmpty()) {
         val collections = kind == CollectionKind.COLLECTION
         StatePage(modifier) {
@@ -102,8 +105,9 @@ fun CollectionRoute(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val offline = LocalOfflineDimming.current
-    var menuFor by remember { mutableStateOf<ItemSummary?>(null) }
-    var episodeMenuFor by remember { mutableStateOf<CollectionEntryUi.Episode?>(null) }
+    var menuFor by rememberMenuItem()
+    // The episode's key and title: an open menu survives a rotation.
+    var episodeMenuFor by rememberSaveable { mutableStateOf<Pair<String, String>?>(null) }
     val playable: (CollectionEntryUi) -> Boolean = { e ->
         !offline || when (e) {
             is CollectionEntryUi.Book -> e.summary.isDownloaded
@@ -116,11 +120,11 @@ fun CollectionRoute(
         onOpenItem = onOpenItem,
         onPlay = viewModel::play,
         onMenu = { menuFor = it },
-        onEpisodeMenu = { episodeMenuFor = it },
+        onEpisodeMenu = { episodeMenuFor = it.key to it.title },
         canPlay = playable,
     )
     menuFor?.let { ItemActionsSheet(it, onDismiss = { menuFor = null }, onOpenDetails = onOpenItem, viewModel = actions) }
-    episodeMenuFor?.let { EpisodeActionsSheet(it.key, it.title, actions, onDismiss = { episodeMenuFor = null }) }
+    episodeMenuFor?.let { (key, title) -> EpisodeActionsSheet(key, title, actions, onDismiss = { episodeMenuFor = null }) }
 }
 
 @Composable
@@ -145,7 +149,11 @@ fun CollectionScreen(
         item("back", span = { GridItemSpan(maxLineSpan) }) {
             PageHeader(null, onBack)
         }
-        if (state.loaded && !state.found) {
+        if (!state.loaded) {
+            item("loading", span = { GridItemSpan(maxLineSpan) }) { LoadingState() }
+            return@LazyVerticalGrid
+        }
+        if (!state.found) {
             item("missing", span = { GridItemSpan(maxLineSpan) }) {
                 Text(stringResource(R.string.collection_not_found), style = MaterialTheme.typography.bodyLarge)
             }

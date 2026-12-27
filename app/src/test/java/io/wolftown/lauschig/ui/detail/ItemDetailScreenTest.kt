@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
 import androidx.compose.ui.test.onNodeWithText
@@ -421,6 +422,24 @@ class ItemDetailScreenTest {
         rule.onNodeWithTag("downloadCompanion").performClick()
         rule.onNodeWithTag("downloadOverMobile").performClick()
         assertEquals(2, mobile)
+    }
+
+    @Test fun opening_showsNeitherTheTitleNorNotAvailable() {
+        show(ItemDetailUiState(itemId = "b1", opening = true))
+        rule.onNodeWithText("This book is not available.").assertDoesNotExist()
+        rule.onNodeWithTag("loadingState").assertExists()
+    }
+
+    @Test fun chaptersThatCouldNotBeLoaded_offerARetry() {
+        var retried = 0
+        rule.setContent {
+            LauschigTheme {
+                ItemDetailScreen(base.copy(chapters = emptyList(), detailsLoaded = false, detailsFailed = true), {}, {}, {}, {}, {}, {}, onRetry = { retried++ })
+            }
+        }
+        rule.onNodeWithTag("retryLoad").performScrollTo().performClick()
+        assertEquals(1, retried)
+        rule.onNodeWithText("The chapters could not be loaded.").assertExists()
     }
 
     /** As while it loads: what is there already does not go without a question. */

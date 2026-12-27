@@ -175,6 +175,7 @@ fun TvItemScreen(
 ) {
     when {
         isPodcast -> TvMessage(stringResource(R.string.tv_item_podcast))
+        state.opening -> TvMessage(stringResource(R.string.tv_loading))
         !state.found -> TvMessage(stringResource(R.string.detail_not_found))
         else -> ItemContent(state, playable = online || state.playableOffline, onPrimary, onFromStart, onChapter, onOpenSeries, onRetry)
     }

@@ -1,5 +1,6 @@
 package io.wolftown.lauschig.tv
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -7,6 +8,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination
 import androidx.navigation.NavHostController
@@ -64,6 +66,9 @@ fun TvRoot(
     voice: TvVoice? = null,
     onVoiceDone: (TvVoice) -> Unit = {},
     playVoice: (VoiceRequest) -> Unit = {},
+    /** Why the last voice request played nothing (a text), until [onVoiceNoticeDone]. */
+    @StringRes voiceNotice: Int? = null,
+    onVoiceNoticeDone: () -> Unit = {},
     questions: TvQuestions = remember { TvQuestions() },
     viewModel: AppViewModel = hiltViewModel(),
     pagesScope: AccountPagesScope = hiltViewModel(),
@@ -96,6 +101,7 @@ fun TvRoot(
                         TvVoiceRequest(account.controller, voice, questions, onVoiceDone, playVoice)
                     }
                     TvUnlockedNotice(outcome, profiles::shown)
+                    voiceNotice?.let { TvNoticeDialog(stringResource(it), onOk = onVoiceNoticeDone) }
                 }
             }
         }
