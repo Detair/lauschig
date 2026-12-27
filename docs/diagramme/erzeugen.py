@@ -99,6 +99,45 @@ FORTSCHRITT = dict(
 )
 
 
+NAVIGATION = dict(
+    datei="navigation", titel="Lauschig: Wege durch die App am Handy und Tablet (Stand 2026-12-27)", breite=1400, hoehe=880,
+    bereiche=[
+        (20, 60, 1360, 120, "1 · Vor der App, ohne Reiter und Mini-Player"),
+        (20, 210, 1360, 130, "2 · Reiter, jeder merkt sich seine offenen Seiten", 200),
+        (20, 370, 1360, 280, "3 · Seiten über einem Reiter", 200),
+        (20, 680, 1360, 120, "4 · Ebene über allem"),
+    ],
+    kaesten=[
+        ("willkommen", 60, 96, 290, 66, "grau", ["Willkommen", "nur beim ersten Start"]),
+        ("anmeldung", 390, 96, 290, 66, "grau", ["Anmeldung", "erstes Konto, neues Profil, neu anmelden"]),
+        ("wer", 720, 96, 290, 66, "grau", ["Profil wählen", "wenn Profile da sind, aber keines aktiv ist"]),
+        ("start", 60, 250, 290, 66, "gelb", ["Start", "erster Reiter, in den Einstellungen änderbar"]),
+        ("bib", 390, 250, 290, 66, "gelb", ["Bibliothek", "breites Fenster: Titel daneben"]),
+        ("entdecken", 720, 250, 290, 66, "gelb", ["Entdecken", "Serien, Autoren, Genres"]),
+        ("suche", 1050, 250, 290, 66, "gelb", ["Suche", "breites Fenster: Titel daneben"]),
+        ("einst", 60, 420, 290, 84, "blau", ["Einstellungen, Statistik", "darunter Downloads, Logbuch,", "Verbindung, Fernseher einrichten"]),
+        ("samml", 390, 420, 290, 84, "blau", ["Sammlung, Downloads"]),
+        ("browse", 720, 420, 620, 84, "blau", ["Stöbern", "Autor, Sprecher, Serie, Genre, Tag"]),
+        ("titel", 60, 550, 1280, 70, "blau", ["Titelseite", "aus jedem Reiter auch direkt; führt weiter zu Stöbern, anderen Titeln und Logbuch"]),
+        ("player", 390, 716, 620, 66, "gruen", ["Player", "Zurück führt dorthin, wo er geöffnet wurde"]),
+    ],
+    pfeile=[
+        ("willkommen", "anmeldung", [(350, 129), (390, 129)], "", None, False),
+        ("anmeldung", "start", [(450, 162), (450, 195), (205, 195), (205, 250)], "", None, False),
+        ("start", "bib", [(350, 283), (390, 283)], "„Alle“", (370, 268), False),
+        ("start", "einst", [(205, 316), (205, 420)], "", None, False),
+        ("bib", "samml", [(535, 316), (535, 420)], "", None, False),
+        ("entdecken", "browse", [(865, 316), (865, 420)], "", None, False),
+        ("suche", "browse", [(1195, 316), (1195, 420)], "", None, False),
+        ("einst", "titel", [(205, 504), (205, 550)], "", None, False),
+        ("samml", "titel", [(535, 504), (535, 550)], "", None, False),
+        ("browse", "titel", [(1030, 504), (1030, 550)], "", None, False),
+        ("player", "titel", [(700, 716), (700, 620)], "Details", (730, 666), False),
+    ],
+    legende=[("grau", "vor der App"), ("gelb", "Reiter"), ("blau", "Seite"), ("gruen", "Ebene über allem")],
+)
+
+
 def esc(s):
     return html.escape(s, quote=True)
 
@@ -186,7 +225,7 @@ def svg(d, quelle):
 
 if __name__ == "__main__":
     ziel = pathlib.Path(__file__).resolve().parent
-    for d in (ARCHITEKTUR, FORTSCHRITT):
+    for d in (ARCHITEKTUR, FORTSCHRITT, NAVIGATION):
         quelle = drawio(d)
         (ziel / f'{d["datei"]}.drawio').write_text(quelle + "\n", encoding="utf-8")
         (ziel / f'{d["datei"]}.svg').write_text(svg(d, quelle) + "\n", encoding="utf-8")
