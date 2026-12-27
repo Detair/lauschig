@@ -33,6 +33,7 @@ Wrap Gradle runs in `timeout`, a hung daemon otherwise blocks the session.
 
 - **ReadMeABook is switched off for the launch.** The code in package `rmab` stays, the build leaves it out; `-Plauschig.rmab=true` builds it in. `RmabTextsTest` fails if any string outside `rmab_*` names "RMAB" or "ReadMeABook", so in-app texts such as "What's new" must not mention it. Release notes may.
 - **User-facing texts exist in English (`values/`) and German (`values-de/`).** Add both when adding a string.
+- **Documentation moves with the code.** A change in behaviour and its Markdown docs go into the same pull request; `docs/README.md` says which page belongs to what and how the diagrams are made. The maintainer's wiki is updated in the same go; it is private, so its address never goes into this repository.
 - **Never commit a keystore or signing values.** Signing comes from the environment only.
 - **Work in a worktree, not in the main checkout.** `main` only takes pull requests, and only with green `test`, `lint` and `build`.
 - **A tag `v*` on `main` is a release.** The release workflow repeats tests, lint and builds on the tagged commit, then signs the bundle and the APK and publishes the GitHub release. Tags cannot be moved or deleted, so check version, "What's new" and `docs/release-notes/v<version>.md` before tagging. Tagging needs Fabian's OK. The steps are in `docs/release-anleitung.md`.
@@ -40,6 +41,7 @@ Wrap Gradle runs in `timeout`, a hung daemon otherwise blocks the session.
 
 ## Where things are
 
+- Index of all documentation: `docs/README.md`. How the app is built (modules, packages, sync, connection): `docs/architektur.md` (German).
 - Design spec and phase plans (mostly German): `docs/superpowers/specs/`, `docs/superpowers/plans/`.
 - Play Store texts and privacy policy: `docs/play-store/`, `docs/privacy-policy.md`.
 - Release notes: `docs/release-notes/`.
