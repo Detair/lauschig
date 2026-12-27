@@ -52,6 +52,18 @@ Alle unter `io.wolftown.lauschig`.
 | `diagnostics` | Diagnose-Log mit Maskierung |
 | `rmab` | ReadMeABook, im normalen Build abgeschaltet |
 
+### Gemeinsame Bausteine der Oberfläche
+
+Sie liegen in `ui/common`. Neue Seiten nutzen sie, statt eigene Kopien anzulegen.
+
+| Baustein | Wofür |
+|---|---|
+| `PageHeader`, `PageTitle`, `SettingsSection` | Kopf und Abschnittstitel; TalkBack findet sie als Überschriften |
+| `ScrollingSheet` | Blatt mit Aktionen, das auch im Querformat und bei großer Schrift rollt |
+| `DownloadControls` | Download-Knopf, Menüeinträge und Rückfragen: Ein Tipp auf den Ring pausiert; Abbrechen fragt nach, wenn schon etwas geladen ist |
+| `AppMessages` | kurze Meldungen am unteren Rand, auf Wunsch mit „Rückgängig“ |
+| `AnnouncedLine` | Zeile, die TalkBack vorliest, sobald sie sich ändert |
+
 ## Einstiege
 
 | Einstieg | Wofür |
@@ -115,6 +127,7 @@ Bleibt das Netz gleich, gilt die App erst nach zwei weiteren Fehlversuchen als o
 - `PlaybackService` spielt mit Media3 (ExoPlayer), aus der Datei oder als Stream.
 - Wird ein Download während des Hörens fertig, wechselt der Player auf die Datei.
 - `DownloadWorker` schreibt in eine `.part`-Datei und benennt sie erst um, wenn die Größe stimmt. Ein Abbruch macht dort weiter, wo er war.
+- Fehlt einem Download nur das WLAN, meldet das `DownloadManager.waitsForWifi`. Die Oberfläche zeigt es an und bietet an, über Mobilfunk zu laden.
 - Ein laufender Stream hat Vorrang: Der Download wird langsamer oder pausiert (`StreamPriority`).
 
 ## Schutz der Daten
