@@ -8,6 +8,7 @@ import io.wolftown.lauschig.account.Account
 import io.wolftown.lauschig.account.AccountStore
 import io.wolftown.lauschig.account.effectiveInsecureTls
 import io.wolftown.lauschig.connection.ConnectionState
+import io.wolftown.lauschig.connection.ServerAddresses
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -39,6 +40,10 @@ class ApiProvider(
     private val baseClient: OkHttpClient,
     private val store: AccountStore,
     scope: CoroutineScope,
+    /** The server at a local address is not the account's (see [TokenAuthenticator]). */
+    private val onLocalRefused: (HttpUrl) -> Unit = {},
+    /** Whether the local address may be used in the network the device is in now. */
+    private val localAllowed: suspend (ServerAddresses) -> Boolean = { true },
 ) {
     // Network interceptor: sees every hop incl. redirects. Every client (also the refresh client) refuses http:// to servers the user has not confirmed.
     // The certificate exception covers the servers of whoever is signed in at the time of each handshake and request: API,
@@ -134,8 +139,8 @@ class ApiProvider(
     @Synchronized
     fun clientFor(serverId: String?, baseUrl: HttpUrl): OkHttpClient = clients.getOrPut(serverId to baseUrl) {
         okHttp.newBuilder()
-            .addInterceptor(AuthInterceptor(store, baseUrl, serverId))
-            .authenticator(TokenAuthenticator(store, okHttp, baseUrl, serverId, refreshLocks.getOrPut(serverId) { Any() }))
+            .addInterceptor(AuthInterceptor(store, baseUrl, serverId, localAllowed))
+            .authenticator(TokenAuthenticator(store, okHttp, baseUrl, serverId, refreshLocks.getOrPut(serverId) { Any() }, onLocalRefused, localAllowed))
             .build()
     }
 

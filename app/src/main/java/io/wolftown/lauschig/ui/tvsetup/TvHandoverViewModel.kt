@@ -9,9 +9,13 @@ import io.wolftown.lauschig.account.Account
 import io.wolftown.lauschig.account.AccountStore
 import io.wolftown.lauschig.account.ServerLogout
 import io.wolftown.lauschig.account.cleartextKey
+import io.wolftown.lauschig.account.effectiveInsecureTls
+import io.wolftown.lauschig.account.tlsKey
 import io.wolftown.lauschig.connection.ConnectionState
+import io.wolftown.lauschig.connection.LocalNetworkPermission
 import io.wolftown.lauschig.connection.belongsTo
 import io.wolftown.lauschig.net.ApiProvider
+import io.wolftown.lauschig.net.isCertificateFailure
 import io.wolftown.lauschig.serverqr.ServerQr
 import io.wolftown.lauschig.serverqr.ServerQrResult
 import io.wolftown.lauschig.tvsetup.HandoverSender
@@ -64,11 +68,17 @@ sealed interface TvHandoverStep {
     data class Failed(val reason: TvHandoverError, val sessionMayBeOpen: Boolean = false) : TvHandoverStep
 }
 
-enum class TvHandoverNote { CAMERA_REFUSED, NOT_A_TV_CODE, SERVER_CODE, OTHER_VERSION, NOT_HOME_NETWORK }
+enum class TvHandoverNote { CAMERA_REFUSED, NOT_A_TV_CODE, SERVER_CODE, OTHER_VERSION, NOT_HOME_NETWORK, LOCAL_NETWORK_REFUSED }
 
 enum class TvHandoverError {
     WRONG_PASSWORD, SERVER_UNREACHABLE, NO_HOME_NETWORK, TV_UNREACHABLE, CODE_EXPIRED, TV_CANNOT_REACH_SERVER, TV_REFUSED,
     DECLINED_ON_TV, NO_REPLY, FAILED,
+
+    /** The server's certificate passes only with the account's exception, and a TV never gets that one. */
+    CERTIFICATE,
+
+    /** The server answered, but with an error. */
+    SERVER_ERROR,
 }
 
 /**
@@ -87,11 +97,14 @@ class TvHandoverViewModel(
     private val connection: () -> ConnectionState,
     /** The phone is in a Wi-Fi or cable network that is no VPN: without one no packet can reach a TV. */
     private val hasHomeNetwork: () -> Boolean,
+    /** Android 17+: the phone may not reach a TV in the local network. */
+    val localNetworkMissing: () -> Boolean = { false },
 ) : ViewModel() {
     @Inject constructor(
         accounts: AccountStore, loginClient: LoginClient, sender: HandoverSender, logout: ServerLogout, api: ApiProvider, network: HomeNetwork,
+        permission: LocalNetworkPermission,
     ) : this(
-        accounts, loginClient, sender::send, logout::logoutAt, { api.connectionState.value }, { network.ownAddress() != null },
+        accounts, loginClient, sender::send, logout::logoutAt, { api.connectionState.value }, { network.ownAddress() != null }, permission::missing,
     )
 
     private val _step = MutableStateFlow<TvHandoverStep>(TvHandoverStep.Intro())
@@ -111,6 +124,11 @@ class TvHandoverViewModel(
         if (_step.value is TvHandoverStep.Intro) _step.value = TvHandoverStep.Intro(TvHandoverNote.CAMERA_REFUSED)
     }
 
+    /** Without the local network no packet can reach a TV: said before the camera opens. */
+    fun localNetworkRefused() {
+        if (_step.value is TvHandoverStep.Intro) _step.value = TvHandoverStep.Intro(TvHandoverNote.LOCAL_NETWORK_REFUSED)
+    }
+
     fun scanClosed() {
         if (_step.value == TvHandoverStep.Scanning) _step.value = TvHandoverStep.Intro()
     }
@@ -126,10 +144,29 @@ class TvHandoverViewModel(
                     _step.value = TvHandoverStep.Failed(TvHandoverError.FAILED)
                     return@launch
                 }
+                // Said before a password is typed: a new try would not help.
+                if (needsException(account)) {
+                    _step.value = TvHandoverStep.Failed(TvHandoverError.CERTIFICATE)
+                    return@launch
+                }
                 code = result.code
                 confirmedServerId = account.serverId
                 _step.value = TvHandoverStep.Confirm(result.code.number, account.servers().toList().filterNotNull(), account.username)
             }
+        }
+    }
+
+    /** The app is connected through an address whose certificate a strict check, the TV's, refuses. */
+    private suspend fun needsException(account: Account): Boolean {
+        val url = (connection() as? ConnectionState.Online)?.takeIf { it.belongsTo(account.addresses) }?.baseUrl ?: return false
+        if (!url.isHttps || url.tlsKey() !in account.effectiveInsecureTls) return false
+        return try {
+            loginClient.status(url)
+            false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            e.isCertificateFailure()
         }
     }
 
@@ -289,9 +326,9 @@ class TvHandoverViewModel(
             throw e
         } catch (e: HttpException) {
             // The server answered: a wrong password, or another error at the one address there is.
-            SignIn.Error(if (e.code() == 401 || e.code() == 403) TvHandoverError.WRONG_PASSWORD else TvHandoverError.SERVER_UNREACHABLE)
-        } catch (_: Exception) {
-            SignIn.Error(TvHandoverError.SERVER_UNREACHABLE)
+            SignIn.Error(if (e.code() == 401 || e.code() == 403) TvHandoverError.WRONG_PASSWORD else TvHandoverError.SERVER_ERROR)
+        } catch (e: Exception) {
+            SignIn.Error(if (e.isCertificateFailure()) TvHandoverError.CERTIFICATE else TvHandoverError.SERVER_UNREACHABLE)
         }
     }
 

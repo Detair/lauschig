@@ -63,11 +63,13 @@ fun TvPhoneSetupScreen(
     onType: () -> Unit,
     onConfirm: () -> Unit,
     onDecline: () -> Unit,
+    /** Asks Android for the local network ([TvPhoneSetupState.NotAllowed]). */
+    onAllow: () -> Unit = {},
 ) {
     val focus = remember { PhoneFocus.entries.associateWith { FocusRequester() } }
     val target = when (state) {
         TvPhoneSetupState.Starting, is TvPhoneSetupState.Waiting -> PhoneFocus.TYPE
-        TvPhoneSetupState.NoHomeNetwork, is TvPhoneSetupState.Stopped -> PhoneFocus.AGAIN
+        TvPhoneSetupState.NoHomeNetwork, TvPhoneSetupState.NotAllowed, is TvPhoneSetupState.Stopped -> PhoneFocus.AGAIN
         TvPhoneSetupState.SigningIn -> PhoneFocus.STATUS
         // The safe answer, as in the TV's question about plain http.
         is TvPhoneSetupState.Confirming -> PhoneFocus.CANCEL
@@ -115,6 +117,8 @@ fun TvPhoneSetupScreen(
                     Text(stringResource(R.string.tv_phone_no_network), style = body, modifier = Modifier.testTag(TAG_PHONE_STATUS))
                     Text(stringResource(R.string.tv_phone_same_network), style = body, color = muted)
                 }
+                TvPhoneSetupState.NotAllowed ->
+                    Text(stringResource(R.string.tv_phone_not_allowed), style = body, modifier = Modifier.testTag(TAG_PHONE_STATUS))
                 is TvPhoneSetupState.Stopped ->
                     Text(stringResource(state.reason.message()), style = body, modifier = Modifier.testTag(TAG_PHONE_STATUS))
                 is TvPhoneSetupState.Confirming -> {
@@ -147,8 +151,19 @@ fun TvPhoneSetupScreen(
             if (state != TvPhoneSetupState.SigningIn && state !is TvPhoneSetupState.Confirming) {
                 Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (target == PhoneFocus.AGAIN) {
-                        Button(onClick = onNewCode, modifier = Modifier.focusRequester(focus.getValue(PhoneFocus.AGAIN)).testTag(TAG_PHONE_AGAIN)) {
-                            Text(stringResource(if (state == TvPhoneSetupState.NoHomeNetwork) R.string.tv_retry else R.string.tv_phone_new_code))
+                        Button(
+                            onClick = if (state == TvPhoneSetupState.NotAllowed) onAllow else onNewCode,
+                            modifier = Modifier.focusRequester(focus.getValue(PhoneFocus.AGAIN)).testTag(TAG_PHONE_AGAIN),
+                        ) {
+                            Text(
+                                stringResource(
+                                    when (state) {
+                                        TvPhoneSetupState.NotAllowed -> R.string.local_network_allow
+                                        TvPhoneSetupState.NoHomeNetwork -> R.string.tv_retry
+                                        else -> R.string.tv_phone_new_code
+                                    },
+                                ),
+                            )
                         }
                         OutlinedButton(onClick = onType, modifier = Modifier.focusRequester(focus.getValue(PhoneFocus.TYPE)).testTag(TAG_PHONE_TYPE)) {
                             Text(stringResource(R.string.tv_phone_type))
