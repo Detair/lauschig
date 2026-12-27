@@ -119,6 +119,16 @@ class LibraryApiTest {
     }
 
     @Test
+    fun audioFileBase_isTheBaseOfAnAudioFileUrl() {
+        for (base in listOf("https://h:8443/", "https://h/abs/", "https://h/a/b")) {
+            val url = audioFileUrl(base.toHttpUrl(), "li_1", "123").newBuilder().fragment("owner").build()
+            assertEquals((base.trimEnd('/') + "/").toHttpUrl(), audioFileBase(url))
+        }
+        assertEquals(null, audioFileBase("https://h/api/items/li_1/cover".toHttpUrl()))
+        assertEquals(null, audioFileBase("https://h/".toHttpUrl()))
+    }
+
+    @Test
     fun audioFileUrl_buildsDownloadPath() {
         assertEquals(
             "/api/items/li_1/file/123/download",

@@ -1,6 +1,7 @@
 package io.wolftown.lauschig.playback
 
 import androidx.media3.common.MediaItem
+import okhttp3.HttpUrl
 
 /** [isBuffering]: the player wants to play but is waiting for data (stream start, seek into an unbuffered range). */
 data class PlayerSnapshot(val isPlaying: Boolean, val mediaIndex: Int, val positionMs: Long, val speed: Float, val isBuffering: Boolean = false)
@@ -33,8 +34,8 @@ interface PlayerFacade {
     /** Invoked on a playback error (e.g. a file vanished) with its `PlaybackException` error code. */
     fun setOnError(onError: (errorCode: Int) -> Unit)
 
-    /** The server the queue's streamed files point at (`MediaItemFactory.EXTRA_STREAM_BASE`), null if nothing streams. */
-    fun streamBase(): String? = null
+    /** The server the queue's streamed files point at ([MediaItemFactory.streamBase]), null if nothing streams. */
+    fun streamBase(): HttpUrl? = null
 
     /** Invoked when the service connection was lost (service stopped); the queue is gone. */
     fun setOnDisconnected(onDisconnected: () -> Unit)

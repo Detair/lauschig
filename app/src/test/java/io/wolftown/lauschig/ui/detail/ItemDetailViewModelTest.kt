@@ -48,13 +48,14 @@ import org.robolectric.annotation.Config
 private class FakePlayer : PlayerController {
     override val state = MutableStateFlow(PlayerUiState())
     val plays = mutableListOf<Triple<String, String, Double?>>()
-    val chapterSeeks = mutableListOf<Int>()
+    val startedAt = mutableListOf<Triple<String, String, Double>>()
     override fun play(serverId: String, itemId: String, startSec: Double?) { plays += Triple(serverId, itemId, startSec) }
     override fun togglePlayPause() {}
     override fun pause() {}
     override fun seekBy(deltaSec: Int) {}
     override fun seekTo(globalSec: Double) {}
-    override fun seekToChapter(index: Int) { chapterSeeks += index }
+    override fun seekToChapter(index: Int) {}
+    override fun playAt(serverId: String, itemId: String, startSec: Double) { startedAt += Triple(serverId, itemId, startSec) }
     override fun setSpeed(speed: Float) {}
 }
 
@@ -213,18 +214,19 @@ class ItemDetailViewModelTest {
         assertFalse(s.online)
     }
 
-    @Test fun chapterTap_seeksToChapterStart() = runTest {
+    /** Loaded, paused or only shown (back on a profile, after the service stopped): the chosen chapter plays. */
+    @Test fun chapterTap_playsFromTheChapterStart_whateverThePlayerShows() = runTest {
         seed()
         val v = vm()
         v.await { it.chapters.size == 3 }
-        // Not loaded in the player: starts playback at the chapter start.
         v.onChapter(1)
-        assertEquals(Triple(sid, "b1", 100.0), player.plays.last())
-        // Loaded in the player: seeks within the player.
-        player.state.value = PlayerUiState(itemId = "b1", chapterIndex = 0, positionSec = 5.0)
+        assertEquals(Triple(sid, "b1", 100.0), player.startedAt.last())
+        player.state.value = PlayerUiState(itemId = "b1", chapterIndex = 0, positionSec = 5.0, isPlaying = false)
         v.onChapter(2)
-        assertEquals(listOf(2), player.chapterSeeks)
-        assertEquals(1, player.plays.size)
+        assertEquals(Triple(sid, "b1", 200.0), player.startedAt.last())
+        assertEquals(2, player.startedAt.size)
+        v.onChapter(7) // no such chapter
+        assertEquals(2, player.startedAt.size)
     }
 
     @Test fun currentChapter_fromPlayerOtherwiseFromProgress() = runTest {

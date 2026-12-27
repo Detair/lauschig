@@ -69,11 +69,16 @@ class CarLibraryTest {
         assertEquals(listOf("Testreihe"), titles(CarNode.SeriesList, offline))
     }
 
-    @Test fun downloads_inNaturalOrder() = runTest {
-        val entries = lib.children(CarNode.Downloads, online)!!
-        assertEquals(listOf("Band 1", "Mehrteilig"), entries.map { it.title })
-        assertTrue(entries.all { it.downloaded })
-        assertTrue(entries[0].finished)
+    @Test fun downloads_booksInNaturalOrder_thenEpisodes() = runTest {
+        CarTestData.download(db, "pod~e1", files = 1)
+        for (ctx in listOf(online, offline)) {
+            val entries = lib.children(CarNode.Downloads, ctx)!!
+            assertEquals(listOf("Band 1", "Mehrteilig", "Zweite Folge", "Erste Folge"), entries.map { it.title })
+            assertTrue(entries.all { it.downloaded && it.playable })
+            assertTrue(entries[0].finished)
+            assertEquals(CarNode.Title(S, "pod~e2"), entries[2].node)
+            assertEquals("Der Podcast", entries[2].subtitle)
+        }
     }
 
     @Test fun series_activeFirst_thenByName_volumesInSequence() = runTest {

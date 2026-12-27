@@ -31,10 +31,13 @@ class ChapterTrackerTest {
     private class Fake(var items: MutableList<MediaItem>, var position: Long) {
         val seeks = mutableListOf<Pair<Int, Long>>()
         var replaced = 0
+        var index = 0
         val player: Player = Proxy.newProxyInstance(Player::class.java.classLoader, arrayOf(Player::class.java)) { _, m, args ->
             when (m.name) {
-                "getCurrentMediaItem" -> items.firstOrNull()
-                "getCurrentMediaItemIndex" -> 0
+                "getCurrentMediaItem" -> items.getOrNull(index)
+                "getCurrentMediaItemIndex" -> index
+                "getMediaItemCount" -> items.size
+                "getMediaItemAt" -> items[args!![0] as Int]
                 "getCurrentPosition" -> position
                 "seekTo" -> { if (args?.size == 2) seeks += (args[0] as Int) to (args[1] as Long); null }
                 "replaceMediaItem" -> { items[args!![0] as Int] = args[1] as MediaItem; replaced++; null }
@@ -68,6 +71,23 @@ class ChapterTrackerTest {
         assertTrue(tracker.seekChapter(back = false))
         assertTrue(tracker.seekChapter(back = true))
         assertEquals(listOf(0 to 250_000L, 0 to 100_000L), fake.seeks)
+        tracker.release()
+    }
+
+    /** The same title is started again after the server split its file: the chapters lead into the new files. */
+    @Test fun sameTitleWithOtherFiles_jumpsOnItsNewTimeline() = runTest {
+        var item = title(threeChapters)
+        val factory = MediaItemFactory({ true }) { _, _ -> null }
+        val fake = Fake(factory.build(item, null).toMutableList(), position = 10_000)
+        val tracker = ChapterTracker(fake.player, { _, _ -> item }, CoroutineScope(UnconfinedTestDispatcher(testScheduler)), onTitle = {})
+        tracker.start()
+        item = item.copy(audioFiles = (0..1).map { AudioFileEntity(s, "b", it, "new$it", 200.0, 1, "m4b", "/d/new$it.m4b") })
+        fake.items = factory.build(item, null).toMutableList()
+        fake.index = 1
+        fake.position = 10_000 // 210 s: chapter two
+        tracker.onMediaItemTransition(fake.items[1], Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
+        assertTrue(tracker.seekChapter(back = false))
+        assertEquals(listOf(1 to 50_000L), fake.seeks)
         tracker.release()
     }
 

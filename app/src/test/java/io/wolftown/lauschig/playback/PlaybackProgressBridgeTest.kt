@@ -50,6 +50,7 @@ private class FakePlayerState {
             }
             "getCurrentMediaItem" -> items.getOrNull(index)
             "getCurrentMediaItemIndex" -> index
+            "getMediaItemAt" -> items[args!![0] as Int]
             "getCurrentPosition" -> positionMs
             "isPlaying" -> playing
             "getPlayWhenReady" -> playWhenReady ?: playing
@@ -93,6 +94,22 @@ class PlaybackProgressBridgeTest {
     }
 
     @After fun tearDown() = db.close()
+
+    /** The server merged the files of a title that stays loaded, and it is started again: one file now, not two. */
+    @Test fun sameTitleWithOtherFiles_isSavedOnItsNewTimeline() = runTest {
+        val (p, br) = pausedA()
+        val merged = book("A", 900.0)
+        val old = p.positionInfo()
+        p.items = factory.build(merged, null); p.index = 0; p.positionMs = 0
+        br.onPositionDiscontinuity(old, p.positionInfo(), Player.DISCONTINUITY_REASON_REMOVE)
+        br.onMediaItemTransition(p.items[0], Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED); runCurrent()
+        p.playing = true
+        br.onIsPlayingChanged(true); runCurrent()
+        p.positionMs = 700_000
+        advanceTimeBy(10_000); runCurrent()
+        assertEquals(700.0, db.progressDao().get(s, "A")!!.currentTimeSec, 0.0)
+        assertEquals(700.0, br.currentGlobalSec()!!, 0.0)
+    }
 
     private fun TestScope.bridge(p: FakePlayerState): PlaybackProgressBridge {
         val tracker = ProgressTracker(db.progressDao(), db.sessionDao(), clock = { currentTime }, scope = backgroundScope, recorder = ListenLogRecorder(db.listenLogDao()))

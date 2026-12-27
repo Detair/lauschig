@@ -62,11 +62,20 @@ class LibraryCallback(
     private val onResumption: (ok: Boolean, message: String?) -> Unit = { _, _ -> },
     /** Media3 asks for a playback resumption for playing, so [onResumption] will answer. Main thread, before that answer. */
     private val onResumptionAsked: () -> Unit = {},
+    private val callers: CallerCheck = CallerCheck(context),
 ) : MediaLibrarySession.Callback {
     private val own = context.packageName
     private val coverAuthority = CoverUris.authority(own)
 
-    private fun level(controller: MediaSession.ControllerInfo) = CarAccess.levelFor(controller.packageName, own, controller.isTrusted)
+    /** The caller's package name is its own: checked by Media3 or the system, or else by its uid. */
+    private fun nameHolds(controller: MediaSession.ControllerInfo) =
+        controller.isPackageNameVerified || callers.ownsName(controller.uid, controller.packageName)
+
+    private fun level(controller: MediaSession.ControllerInfo) = when {
+        controller.isTrusted -> CarAccess.Level.FULL
+        !nameHolds(controller) -> CarAccess.Level.CONTROL
+        else -> CarAccess.levelFor(controller.packageName, own, trusted = false, callers::isGenuine)
+    }
 
     override fun onConnectAsync(session: MediaSession, controller: MediaSession.ControllerInfo): ListenableFuture<MediaSession.ConnectionResult> {
         if (level(controller) == CarAccess.Level.CONTROL) {
@@ -82,7 +91,7 @@ class LibraryCallback(
                     .build(),
             )
         }
-        if (CarAccess.grantsCovers(controller.packageName, own, controller.isTrusted)) grantCovers(controller.packageName)
+        if (CarAccess.grantsCovers(controller.packageName, own, controller.isTrusted, callers::isGenuine)) grantCovers(controller.packageName)
         val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
         CarButtons.ACTIONS.forEach { commands.add(CarButtons.command(it)) }
         return Futures.immediateFuture(

@@ -110,8 +110,10 @@ data class PeriodSummary(
  * - A session counts for the local date (device zone) of its start, also when it runs past midnight.
  * - A day is active with at least [ACTIVE_DAY_SEC]; a streak includes today once today is active, otherwise it ends
  *   yesterday (it is not broken before the day is over).
- * - A book is finished on the day of the last update of its first session that ends at [ProgressTracker.FINISHED_FRACTION]
- *   of its duration; books only the progress marks finished count in [StatsPeriod.ALL]. Episodes are never books.
+ * - A book is finished on the day of the last update of its first session that heard it to the end, by the player's own
+ *   rule ([ProgressTracker.finishedAt]). A book marked finished without one (by hand, during the credits) counts on the day
+ *   of its first session that got to [ProgressTracker.FINISHED_FRACTION]. Books only the progress marks finished count in
+ *   [StatsPeriod.ALL]. Episodes are never books.
  */
 object ListeningStats {
     const val ACTIVE_DAY_SEC = 60.0
@@ -218,13 +220,21 @@ object ListeningStats {
         /** Names the books only the progress knows (no session of them is cached). */
         catalog: Map<String, ItemEntity> = emptyMap(),
     ): List<FinishedBook> {
+        val marked = progress.filter { it.isFinished }.mapTo(HashSet()) { it.itemId }
         val first = HashMap<String, StatSession>()
+        val nearEnd = HashMap<String, StatSession>()
         for (s in sessions) {
             if (s.itemKey.isEmpty() || s.isEpisode || DeviceLibrary.isLocalKey(s.itemKey)) continue
             if (s.durationSec <= 0 || s.listenedSec <= 0 || s.currentTimeSec / s.durationSec < ProgressTracker.FINISHED_FRACTION) continue
-            val known = first[s.itemKey]
-            if (known == null || s.updatedAt < known.updatedAt) first[s.itemKey] = s
+            val into = when {
+                ProgressTracker.finishedAt(s.currentTimeSec, s.durationSec) -> first
+                s.itemKey in marked -> nearEnd
+                else -> continue // minutes of a long book are left
+            }
+            val known = into[s.itemKey]
+            if (known == null || s.updatedAt < known.updatedAt) into[s.itemKey] = s
         }
+        nearEnd.forEach { (key, s) -> first.putIfAbsent(key, s) }
         val dated = first.values.sortedByDescending { it.updatedAt }
             .map { FinishedBook(it.itemKey, it.title, it.author, dayOf(it.updatedAt, zone), finishedAt = it.updatedAt) }
         val names = sessions.associateBy { it.itemKey }

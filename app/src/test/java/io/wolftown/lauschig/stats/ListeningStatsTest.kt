@@ -284,6 +284,25 @@ class ListeningStatsTest {
         assertEquals(listOf("li_a", "li_old"), all.finishedBooks.map { it.itemId })
     }
 
+    /** Five minutes before the end of a 20-hour book on New Year's Eve, the rest on New Year's Day. */
+    @Test fun finishedBooks_aLongBookWithMinutesLeft_isNotFinished_andCountsOnTheDayItReallyEnded() {
+        val hours20 = 72_000.0
+        val pause = stat("1", "2026-12-31T22:00", 100.0, item = "li_a", duration = hours20, current = hours20 - 300)
+        assertEquals(emptyList<FinishedBook>(), ListeningStats.finishedBooks(listOf(pause), listOf(ProgressEntity(s, "li_a", hours20 - 300, hours20, false, 1)), berlin))
+
+        val end = stat("2", "2027-01-01T10:00", 300.0, item = "li_a", duration = hours20, current = hours20)
+        val finished = ListeningStats.finishedBooks(listOf(pause, end), listOf(ProgressEntity(s, "li_a", hours20, hours20, true, 1)), berlin)
+        assertEquals(listOf("li_a" to d("2027-01-01")), finished.map { it.itemId to it.day })
+    }
+
+    /** Marked finished by hand during the credits: the session that got there dates it. */
+    @Test fun finishedBooks_markedFinishedByHandNearTheEnd_keepTheirDay() {
+        val hours20 = 72_000.0
+        val credits = stat("1", "2026-12-30T22:00", 100.0, item = "li_a", duration = hours20, current = hours20 - 300)
+        val finished = ListeningStats.finishedBooks(listOf(credits), listOf(ProgressEntity(s, "li_a", hours20 - 300, hours20, true, 1)), berlin)
+        assertEquals(listOf("li_a" to d("2026-12-30")), finished.map { it.itemId to it.day })
+    }
+
     @Test fun finishedBooks_knowTheMomentOfTheFinish_andProgressOnlyOnesTheDayTheProgressLastChanged() {
         val sessions = listOf(
             stat("1", "2026-11-02T10:00", 100.0, item = "li_a", updated = "2026-11-03T00:20", current = 3582.0),

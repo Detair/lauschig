@@ -4,11 +4,13 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import io.wolftown.lauschig.account.TokenCipher
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -52,6 +54,18 @@ class OidcLoginTest {
     @After fun tearDown() {
         server.shutdown()
         scope.cancel()
+    }
+
+    /**
+     * Ends [store] and waits until it has let go of its file; a second DataStore on the file is refused before that. It does so
+     * in a completion handler of the scope's job, after everything still running there. Handlers run in the order they were
+     * added, so this one runs after it. A plain join could return between the end of the job and its handlers.
+     */
+    private suspend fun closeStore() {
+        val released = CompletableDeferred<Unit>()
+        scope.coroutineContext.job.invokeOnCompletion { released.complete(Unit) }
+        scope.cancel()
+        released.await()
     }
 
     private fun oidc() = OidcLogin(store, cipher, OkHttpClient(), nowMs = { now })
@@ -250,7 +264,7 @@ class OidcLoginTest {
     @Test fun pending_survivesRecreate() = runBlocking {
         val state = startAndState(oidc())
         // New instance, new DataStore on the same file = process restart while the Custom Tab was open.
-        scope.cancel()
+        closeStore()
         scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         store = PreferenceDataStoreFactory.create(scope = scope) { File(tmp.root, "oidc_pending.preferences_pb") }
         server.enqueue(MockResponse().setBody(loginJson))

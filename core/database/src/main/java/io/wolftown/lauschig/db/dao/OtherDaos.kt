@@ -251,8 +251,13 @@ interface SessionDao {
     @Query("SELECT * FROM local_sessions WHERE serverId = :serverId AND synced = 0 ORDER BY startedAt")
     suspend fun unsynced(serverId: String): List<LocalSessionEntity>
 
-    @Query("UPDATE local_sessions SET synced = 1 WHERE id = :id")
-    suspend fun markSynced(id: String)
+    /** Sent as it was at [updatedAt]; a session that went on since stays unsynced. */
+    @Query("UPDATE local_sessions SET synced = 1 WHERE id = :id AND updatedAt = :updatedAt")
+    suspend fun markSynced(id: String, updatedAt: Long)
+
+    /** When the newest session of one playable the server does not have yet was last saved; null for none. */
+    @Query("SELECT MAX(updatedAt) FROM local_sessions WHERE serverId = :serverId AND itemId = :itemKey AND synced = 0")
+    suspend fun newestUnsynced(serverId: String, itemKey: String): Long?
 
     /** Every session of one playable recorded on this device (synced or not), for the history. */
     @Query("SELECT * FROM local_sessions WHERE serverId = :serverId AND itemId = :itemKey")

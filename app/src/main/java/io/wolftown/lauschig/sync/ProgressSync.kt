@@ -37,8 +37,11 @@ import kotlin.math.abs
  * The order matters with ABS (`PlaybackSessionManager.syncLocalSession`): an uploaded session overwrites the server
  * progress with its position and its own `updatedAt` unless the progress is newer, and never carries `isFinished`. The
  * tracker writes progress and session with one timestamp, so uploading sessions first turned a title heard to its end
- * into "not finished" on the server at the same timestamp, and the push then saw nothing newer to send. Pushed first,
- * the progress carries the server's clock and ABS keeps it.
+ * into "not finished" on the server at the same timestamp, and the push then saw nothing newer to send. Pushed first, the
+ * progress carries a stamp just after its session ([sentStamp]) and ABS keeps it.
+ *
+ * The progress is stamped with the time it was heard, not the time it is sent: of two devices that were offline the one
+ * heard last wins, whichever reaches the server first.
  */
 class ProgressSync(
     /** The API of that account: null while offline and whenever it is not the signed-in one ([ApiProvider.meApi]). */
@@ -105,19 +108,31 @@ class ProgressSync(
             .filter { it.libraryItemId != null }
             .associateBy { it.episodeId?.let { ep -> PlayableKey.episode(it.libraryItemId!!, ep) } ?: it.libraryItemId!! }
 
-    /** True if anything was uploaded. */
+    /** True if the server took anything (only then its progress may have changed). */
     private suspend fun uploadSessions(api: MeApi, serverId: String): Boolean {
-        val pending = sessions.unsynced(serverId).filterNot { DeviceLibrary.isLocalKey(it.itemId) }
+        val pending = sessions.unsynced(serverId).filterNot { DeviceLibrary.isLocalKey(it.itemId) || givenUp(it) }
         if (pending.isEmpty()) return false
         val device = deviceInfo()
         val result = api.syncLocalSessions(
             LocalSessionsBody(pending.map { toDto(it, device) }, deviceInfo = device),
         )
-        val ok = result.results.filter { it.success }.map { it.id }.toSet()
         // No per-id info at all: HTTP success counts for everything.
-        val done = if (result.results.isEmpty()) pending.map { it.id } else pending.map { it.id }.filter { it in ok }
-        done.forEach { sessions.markSynced(it) }
-        return true
+        val ok = result.results.filter { it.success }.map { it.id }.toSet()
+        val (done, refused) = pending.partition { result.results.isEmpty() || it.id in ok }
+        // Only what was sent: a pause saved while the upload ran stays for the next run.
+        done.forEach { sessions.markSynced(it.id, it.updatedAt) }
+        refused.forEach { if (stamps.get(refusedKey(serverId, it.id)) == null) stamps.set(refusedKey(serverId, it.id), clock()) }
+        return done.isNotEmpty()
+    }
+
+    /**
+     * The server has refused [session] for [REFUSED_KEPT_MS] (its title was deleted there, or this account may not open
+     * it): it is not sent any more. It stays unsynced, since the server does not have it, and counts in this device's
+     * statistics.
+     */
+    private suspend fun givenUp(session: LocalSessionEntity): Boolean {
+        val since = stamps.get(refusedKey(session.serverId, session.id)) ?: return false
+        return clock() - since >= REFUSED_KEPT_MS
     }
 
     /**
@@ -131,20 +146,48 @@ class ProgressSync(
             return false
         }
         val dur = local.durationSec
-        val update = ProgressUpdate(
-            currentTime = local.currentTimeSec,
-            duration = dur,
-            // A finished title may keep an earlier position (see ProgressActions.markFinished); ABS must still see 100 %.
-            progress = if (local.isFinished) 1.0 else if (dur > 0) (local.currentTimeSec / dur).coerceIn(0.0, 1.0) else 0.0,
-            isFinished = local.isFinished,
-            hideFromContinueListening = local.hideFromContinue,
-        )
-        val key = PlayableKey.parse(local.itemId)
+        val pos = local.currentTimeSec
+        val fraction = if (dur > 0) (pos / dur).coerceIn(0.0, 1.0) else 0.0
+        val stamp = sentStamp(local, server)
+        val wasFinished = server?.isFinished == true
+        val update = when {
+            local.isFinished -> {
+                // A finished title may keep an earlier position (see ProgressActions.markFinished). The server would take the
+                // move for "heard again" and drop the mark, so the position goes ahead. It keeps the server's old stamp: if the
+                // second request is lost, this row is still the newer one and the next run sends both again.
+                val moves = server != null && server.currentTime != pos && !(dur > 0 && dur - pos < SERVER_FINISHES_SEC)
+                if (moves) send(api, local.itemId, ProgressUpdate(pos, dur, fraction, lastUpdate = server.lastUpdate))
+                // ABS must see 100 % whatever the position is.
+                ProgressUpdate(pos.takeUnless { moves }, dur, 1.0, isFinished = true)
+            }
+            // Back to the start: what the server does by itself with a finished title that is unmarked.
+            wasFinished && pos <= 0 -> ProgressUpdate(0.0, dur, 0.0, isFinished = false)
+            // Unmarked at a position: only the position is sent, the server drops the mark because it changes. Saying
+            // "not finished" would throw it away. The same position is moved by a hair, else nothing would change.
+            wasFinished && server.currentTime == pos -> ProgressUpdate((pos - NUDGE_SEC).coerceAtLeast(0.0), dur, fraction)
+            else -> ProgressUpdate(pos, dur, fraction)
+        }
+        send(api, local.itemId, update.copy(hideFromContinueListening = local.hideFromContinue, lastUpdate = stamp))
+        progress.markSynced(serverId, local.itemId, local.lastUpdate)
+        return true
+    }
+
+    /**
+     * When [local] was heard, for the server. Never in the future (this device's clock may have been set back since), but
+     * always newer than the server's row and than every session of the title still to be uploaded, which would overwrite
+     * the progress otherwise. One ms newer than [local] itself, so the merge after the push takes over what the server
+     * made of it (finished by itself near the end).
+     */
+    private suspend fun sentStamp(local: ProgressEntity, server: MediaProgressDto?): Long {
+        val heard = minOf(local.lastUpdate, maxOf(clock(), (server?.lastUpdate ?: 0) + 1))
+        return maxOf(heard, sessions.newestUnsynced(local.serverId, local.itemId) ?: 0) + 1
+    }
+
+    private suspend fun send(api: MeApi, itemKey: String, update: ProgressUpdate) {
+        val key = PlayableKey.parse(itemKey)
         val episodeId = key.episodeId
         if (episodeId != null) api.updateEpisodeProgress(key.libraryItemId, episodeId, update)
         else api.updateProgress(key.libraryItemId, update)
-        progress.markSynced(serverId, local.itemId, local.lastUpdate)
-        return true
     }
 
     private fun sameState(local: ProgressEntity, server: MediaProgressDto) =
@@ -179,6 +222,18 @@ class ProgressSync(
         /** [SyncStamps] key of the last successful run for [serverId]. */
         fun stampKey(serverId: String) = "progress_sync:$serverId"
         const val JUMP_THRESHOLD_SEC = 60.0
+
+        /** [SyncStamps] key: when the server first refused the session [id]. */
+        private fun refusedKey(serverId: String, id: String) = "session_refused:$id:$serverId"
+
+        /** How long a refused session is sent again: a title can come back (a library that was away, access given again). */
+        private const val REFUSED_KEPT_MS = 7 * 24 * 3_600_000L
+
+        /** With less than this left the server marks a title finished by itself. */
+        private const val SERVER_FINISHES_SEC = 10.0
+
+        /** The smallest move the server sees as one. */
+        private const val NUDGE_SEC = 0.001
         private const val TAG = "ProgressSync"
 
         /** Not signed in any more (401) or told to slow down (429): no title of this run would fare better. */
