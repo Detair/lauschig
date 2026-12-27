@@ -7,15 +7,12 @@ import android.os.Build
 import androidx.core.content.ContextCompat
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.wolftown.lauschig.connection.NetworkDescription.Transport
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import java.io.IOException
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
 import javax.inject.Inject
-import javax.inject.Singleton
 
 /** Whether the local address is used in the network the device is in now, and if not, why. */
 enum class LocalAddressUse {
@@ -60,16 +57,12 @@ class AndroidLocalNetworkPermission @Inject constructor(@ApplicationContext priv
  * The one rule for the local server address: may it be used in the network the device is in now? The connection
  * ([AddressResolver]) and the sign-in form both ask here.
  */
-@Singleton
 class LocalAddressRule(
     private val network: NetworkInfo,
     private val permission: LocalNetworkPermission = LocalNetworkPermission { false },
     /** The addresses behind a host name; only for [needsPermission]. */
     private val lookup: suspend (String) -> List<InetAddress> = { emptyList() },
 ) {
-    @Inject constructor(network: NetworkInfo, permission: LocalNetworkPermission) :
-        this(network, permission, { withContext(Dispatchers.IO) { InetAddress.getAllByName(it).toList() } })
-
     /** The Wi-Fi whose name was read last. In the background Android keeps the name back, but it is still the same network. */
     @Volatile private var named: Pair<Long, String>? = null
 
