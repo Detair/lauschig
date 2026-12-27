@@ -246,7 +246,8 @@ Bekannte Grenzen:
 | Beenden nicht nachweisbar | Hat ein fremder Empfänger das Token schon zweimal getauscht oder ist der Server nicht erreichbar, bleibt die Sitzung vielleicht offen. Das Handy sagt es. |
 | Fremdes Paket zuerst | Die Rückfrage am Fernseher kann dein Paket nicht von einem fremden unterscheiden, das zuerst ankommt, während du am Handy noch tippst. Der einzige Hinweis ist die angezeigte Server-Adresse. Meldet das Handy danach, dass es den Fernseher nicht erreicht, obwohl der Fernseher angemeldet ist, melde den Fernseher ab. |
 | Cast | Ungeprüft: ob ein Gerät im Netz per Cast eine nachgemachte Code-Seite über die echte legen kann. Das braucht ein echtes Gerät. |
-| Android 17 | verlangt für Verbindungen im Heimnetz vielleicht eine eigene Berechtigung. Ungeprüft. |
+| Android 17 | verlangt für Verbindungen im Heimnetz eine eigene Berechtigung („Geräte in der Nähe“), auf Handy und Fernseher. Lauschig fragt vor dem Scannen und vor dem Code danach. Ohne sie bleibt das Tippen. Auf einem Gerät mit Android 17 noch ungeprüft. |
+| Selbstsigniertes Zertifikat | Der Fernseher bekommt die Ausnahme „Zertifikatsfehler akzeptieren“ nicht mit. Das Handy sagt es vor der Passworteingabe; einrichten geht mit der Fernbedienung. |
 
 ## Technik
 

@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -47,6 +48,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.wolftown.lauschig.BuildConfig
 import io.wolftown.lauschig.R
@@ -55,14 +57,22 @@ import io.wolftown.lauschig.connection.ConnectionDiagnostics
 import io.wolftown.lauschig.connection.ConnectionState
 import io.wolftown.lauschig.connection.ConnectionStatusUi
 import io.wolftown.lauschig.connection.LinkState
+import io.wolftown.lauschig.connection.LocalAddressUse
 import io.wolftown.lauschig.connection.NetworkDescription
 import io.wolftown.lauschig.connection.ReconnectState
 import io.wolftown.lauschig.serverqr.ServerQrDialog
+import io.wolftown.lauschig.ui.common.rememberLocalNetworkRequest
 
 @Composable
-fun ConnectionStatusRoute(onBack: () -> Unit, viewModel: ConnectionStatusViewModel = hiltViewModel()) {
+fun ConnectionStatusRoute(onBack: () -> Unit, onSignInAgain: () -> Unit = {}, viewModel: ConnectionStatusViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val allow = rememberLocalNetworkRequest(orSettings = true, onAnswered = viewModel::localNetworkAnswered)
+    // Back from the system settings, where the permission may have been given.
+    LifecycleResumeEffect(Unit) {
+        viewModel.refresh()
+        onPauseOrDispose {}
+    }
     ConnectionStatusScreen(
         state, onBack, viewModel::reconnect,
         onCopy = {
@@ -74,6 +84,8 @@ fun ConnectionStatusRoute(onBack: () -> Unit, viewModel: ConnectionStatusViewMod
             // Android 13+ confirms the copy itself.
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) Toast.makeText(context, R.string.connection_copied, Toast.LENGTH_SHORT).show()
         },
+        onAllowLocalNetwork = allow,
+        onSignInAgain = onSignInAgain,
     )
 }
 
@@ -85,6 +97,8 @@ fun ConnectionStatusScreen(
     onCopy: () -> Unit,
     modifier: Modifier = Modifier,
     now: Long = System.currentTimeMillis(),
+    onAllowLocalNetwork: () -> Unit = {},
+    onSignInAgain: () -> Unit = {},
 ) {
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).testTag("connectionScreen")) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -98,6 +112,22 @@ fun ConnectionStatusScreen(
             ListItem(headlineContent = { Text(stringResource(R.string.connection_not_signed_in)) })
         }
         state.addresses.forEach { AddressItem(it, state.homeSsids, now) }
+        if (state.localNetworkBlocked) {
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.connection_local_network)) },
+                supportingContent = { Text(stringResource(R.string.connection_local_network_hint)) },
+                leadingContent = { Icon(Icons.Rounded.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onAllowLocalNetwork).testTag("connectionLocalNetwork"),
+            )
+        }
+        if (state.bindingAdvised) {
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.connection_binding)) },
+                supportingContent = { Text(stringResource(R.string.connection_binding_hint)) },
+                leadingContent = { Icon(Icons.Rounded.Wifi, contentDescription = null) },
+                modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onSignInAgain).testTag("connectionBinding"),
+            )
+        }
         if (state.insecureTls) {
             ListItem(
                 headlineContent = { Text(stringResource(R.string.connection_insecure_tls)) },
@@ -225,7 +255,14 @@ private fun AddressItem(row: AddressRow, homeSsids: Set<String>, now: Long) {
         supportingContent = {
             Column {
                 Text(status)
-                if (row.onlyAtHome) Text(stringResource(R.string.connection_only_home, homeSsids.sorted().joinToString()))
+                when (row.skipped) {
+                    null, LocalAddressUse.USED -> null
+                    LocalAddressUse.NOT_HOME_WIFI -> stringResource(R.string.connection_only_home, homeSsids.sorted().joinToString())
+                    LocalAddressUse.WIFI_UNKNOWN -> stringResource(R.string.connection_wifi_unknown, homeSsids.sorted().joinToString())
+                    LocalAddressUse.MOBILE_DATA -> stringResource(R.string.connection_not_on_mobile_data)
+                    LocalAddressUse.NOT_ALLOWED -> stringResource(R.string.connection_not_allowed)
+                    LocalAddressUse.OTHER_SERVER -> stringResource(R.string.connection_other_server)
+                }?.let { Text(it) }
             }
         },
         modifier = Modifier.testTag("address:${row.via}"),

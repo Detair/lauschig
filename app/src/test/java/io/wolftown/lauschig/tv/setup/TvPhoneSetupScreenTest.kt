@@ -59,6 +59,7 @@ class TvPhoneSetupScreenTest {
     private var types = 0
     private var confirms = 0
     private var declines = 0
+    private var allows = 0
     private var state by mutableStateOf<TvPhoneSetupState>(TvPhoneSetupState.Starting)
 
     private fun show(initial: TvPhoneSetupState, addProfile: Boolean = false) {
@@ -66,7 +67,7 @@ class TvPhoneSetupScreenTest {
         rule.setContent {
             TvTheme {
                 TvPhoneSetupScreen(
-                    state, addProfile, onNewCode = { newCodes++ }, onType = { types++ }, onConfirm = { confirms++ }, onDecline = { declines++ },
+                    state, addProfile, onNewCode = { newCodes++ }, onType = { types++ }, onConfirm = { confirms++ }, onDecline = { declines++ }, onAllow = { allows++ },
                 )
             }
         }
@@ -322,5 +323,13 @@ class TvPhoneSetupScreenTest {
         for (tag in listOf(TAG_PHONE_CONFIRM, TAG_PHONE_CANCEL)) {
             assertTrue(tag, rule.onNodeWithTag(tag).getBoundsInRoot().bottom <= root.bottom - TvDimens.overscanVertical)
         }
+    }
+
+    @Test fun withoutTheLocalNetwork_theFocusIsOnAllow_andOkAsks() {
+        show(TvPhoneSetupState.NotAllowed)
+        rule.onNodeWithTag(TAG_PHONE_STATUS).assertExists()
+        rule.onNodeWithTag(TAG_PHONE_AGAIN).assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+        assertEquals(1, allows)
+        assertEquals(0, newCodes)
     }
 }

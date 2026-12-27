@@ -86,7 +86,7 @@ fun AppNavHost(
             }
         }
         composable<NavigationSettings> { ReadableWidth { NavigationSettingsRoute(onBack = { navController.popBackStack() }) } }
-        composable<ConnectionStatus> { ReadableWidth { ConnectionStatusRoute(onBack = { navController.popBackStack() }) } }
+        composable<ConnectionStatus> { ReadableWidth { ConnectionStatusRoute(onBack = { navController.popBackStack() }, onSignInAgain = { navController.navigate(Setup()) { launchSingleTop = true } }) } }
         composable<TvSetup> { ReadableWidth { TvHandoverRoute(onBack = { navController.popBackStack() }) } }
         composable<ServerAdmin> { ReadableWidth { ServerAdminRoute(onBack = { navController.popBackStack() }) } }
         composable<Downloads> {

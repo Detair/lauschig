@@ -1,5 +1,9 @@
 package io.wolftown.lauschig.ui.connection
 
+import org.junit.Assert.assertEquals
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
@@ -58,5 +62,21 @@ class ConnectionStatusScreenTest {
         rule.onNodeWithTag("connectionScreen").assertExists()
         rule.onNodeWithTag("showServerQr").assertDoesNotExist()
         rule.onNodeWithText("Server addresses as QR code").assertDoesNotExist()
+    }
+
+    @Test fun theLocalNetworkAndTheBinding_showWhenThereIsSomethingToDo() {
+        var allows = 0
+        var signIns = 0
+        var state by mutableStateOf(ConnectionStatusUi(signedIn = true))
+        rule.setContent {
+            LauschigTheme { ConnectionStatusScreen(state, {}, {}, {}, onAllowLocalNetwork = { allows++ }, onSignInAgain = { signIns++ }) }
+        }
+        rule.onNodeWithTag("connectionLocalNetwork").assertDoesNotExist()
+        rule.onNodeWithTag("connectionBinding").assertDoesNotExist()
+        state = state.copy(localNetworkBlocked = true, bindingAdvised = true)
+        rule.onNodeWithTag("connectionLocalNetwork").performClick()
+        rule.onNodeWithTag("connectionBinding").performClick()
+        assertEquals(1, allows)
+        assertEquals(1, signIns)
     }
 }

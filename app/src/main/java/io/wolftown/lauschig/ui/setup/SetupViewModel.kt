@@ -15,6 +15,8 @@ import io.wolftown.lauschig.account.AccountStore
 import io.wolftown.lauschig.account.ServerLogout
 import io.wolftown.lauschig.account.cleartextKey
 import io.wolftown.lauschig.account.tlsKey
+import io.wolftown.lauschig.connection.LocalAddressRule
+import io.wolftown.lauschig.connection.LocalAddressUse
 import io.wolftown.lauschig.diagnostics.Log
 import io.wolftown.lauschig.net.isCertificateFailure
 import io.wolftown.lauschig.connection.NetworkInfo
@@ -22,6 +24,7 @@ import io.wolftown.lauschig.connection.ServerAddresses
 import io.wolftown.lauschig.serverqr.ServerQr
 import io.wolftown.lauschig.serverqr.ServerQrError
 import io.wolftown.lauschig.serverqr.ServerQrResult
+import io.wolftown.lauschig.settings.UiSettings
 import io.wolftown.lauschig.sync.SyncTrigger
 import io.wolftown.lauschig.tvsetup.HandoverReply
 import io.wolftown.lauschig.tvsetup.PhoneHandover
@@ -48,12 +51,49 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import retrofit2.HttpException
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
+import java.io.IOException
 
 enum class SetupError {
     INVALID_ADDRESS, UNREACHABLE, WRONG_LOGIN, SERVER_TOO_OLD, SAVE_FAILED, SSO_REDIRECT_NOT_ALLOWED, SSO_FAILED, UNLOCK_OTHER_ACCOUNT,
 
     /** An https address refused the server's certificate while "Zertifikatsfehler akzeptieren" was off. */
     CERTIFICATE,
+
+    /** The form was sent with a gap. */
+    MISSING_ADDRESS, MISSING_USERNAME, MISSING_PASSWORD,
+
+    /** A server answered, but not as Audiobookshelf does: a redirect (to https, or elsewhere), another page, or an error. */
+    REDIRECT_TO_HTTPS, REDIRECT, NOT_AUDIOBOOKSHELF, TOO_MANY_TRIES, SERVER_ERROR,
+
+    /** The local address was left out here ([LocalAddressUse]), and nothing else answered. */
+    LOCAL_NOT_HOME, LOCAL_WIFI_UNKNOWN, LOCAL_ON_MOBILE_DATA, LOCAL_NOT_ALLOWED,
+}
+
+/** What the line below the addresses says about the server ([SetupViewModel.checkServer]). */
+enum class ServerCheck {
+    CHECKING, FOUND, FOUND_UNENCRYPTED,
+
+    /** Only an http address the user has not agreed to yet: nothing was asked. */
+    UNCONFIRMED,
+    CERTIFICATE, OTHER_ANSWER, NO_ANSWER,
+
+    /** Android 17+: the server is in the home network, and the app may not go there. */
+    NOT_ALLOWED,
+
+    /** The local address is not used in this network, and there is no other. */
+    NOT_HERE,
+}
+
+/** Why the binding to the home Wi-Fi stayed off. */
+enum class SsidHint {
+    /** No location permission at all. */
+    DENIED,
+
+    /** Only the approximate location: not enough for the Wi-Fi's name. */
+    ONLY_APPROXIMATE,
+
+    /** Allowed, but there is no name: not on Wi-Fi, or the device's location is switched off. */
+    UNREADABLE,
 }
 
 /** What the form says about the last try to scan a server QR code ([SetupViewModel.onQrScanned]). */
@@ -80,8 +120,8 @@ data class SetupUiState(
     val currentSsid: String? = null,
     /** Home SSIDs of the existing account (re-auth), kept while the binding stays on. */
     val keptSsids: Set<String> = emptySet(),
-    /** The SSID could not be read (permission denied or no Wi-Fi), so the binding stays off. */
-    val ssidHint: Boolean = false,
+    /** The SSID could not be read, so the binding stays off; null: nothing to say. */
+    val ssidHint: SsidHint? = null,
     val loading: Boolean = false,
     val error: SetupError? = null,
     /** Plain-HTTP servers awaiting the user's confirmation (`http://host:port`), or null. */
@@ -108,6 +148,12 @@ data class SetupUiState(
      * account keeps that exception ([Account.allowInsecureTls]). Off by default; never set by a QR code or a phone's handover.
      */
     val insecureTls: Boolean = false,
+    /** About the server at the addresses typed so far; null: no address, or not asked yet. */
+    val serverCheck: ServerCheck? = null,
+    /** Android's question about the local network is due, with a word on why before it. */
+    val localNetworkPrompt: Boolean = false,
+    /** The person asked for it with a button: should Android not ask any more, the system settings open. */
+    val localNetworkOrSettings: Boolean = false,
 ) {
     /** The way of a forgotten PIN asks the account's own server: another address could answer anything. */
     val addressesFixed: Boolean
@@ -125,8 +171,25 @@ data class SetupUiState(
     val insecureTlsOffered: Boolean
         get() = (local.isNotBlank() && localScheme == AddressScheme.HTTPS) || (public.isNotBlank() && publicScheme == AddressScheme.HTTPS)
 
+    /** An unencrypted local address belongs to the home Wi-Fi only: the form recommends the binding while it is off. */
+    val bindingAdvised: Boolean
+        get() = local.isNotBlank() && localScheme == AddressScheme.HTTP && !ssidBinding && !addressesFixed
+
+    /** The first gap in the form; null: it can be sent. */
+    val missing: SetupError?
+        get() = when {
+            local.isBlank() && public.isBlank() -> SetupError.MISSING_ADDRESS
+            username.isBlank() -> SetupError.MISSING_USERNAME
+            password.isEmpty() -> SetupError.MISSING_PASSWORD
+            else -> null
+        }
+
     val canLogin: Boolean
-        get() = !loading && (local.isNotBlank() || public.isNotBlank()) && username.isNotBlank() && password.isNotEmpty()
+        get() = !loading && missing == null
+
+    /** The addresses with the Wi-Fi binding as the form has it. */
+    fun addresses(local: HttpUrl?, public: HttpUrl?) =
+        ServerAddresses(local, public, if (ssidBinding && local != null) keptSsids + setOfNotNull(currentSsid) else emptySet())
 }
 
 /** Both address fields set from whole addresses (an account's, a QR code's): each splits into its scheme choice and field. Blank: the default choice. */
@@ -160,14 +223,19 @@ class SetupViewModel(
     private val endSession: suspend (Account, refreshToken: String) -> Unit = { _, _ -> },
     /** One line for the diagnostic log; never an address or a host. */
     private val diagnostics: (String) -> Unit = {},
+    /** Whether the local address may be used here, the same rule as for the connection. */
+    private val rule: LocalAddressRule = LocalAddressRule(network),
+    /** The question about the local network was put here: the app does not put it once more on its own. */
+    private val localNetworkAsked: suspend () -> Unit = {},
 ) : ViewModel() {
     @Inject constructor(
         savedState: SavedStateHandle, accounts: AccountStore, loginClient: LoginClient, network: NetworkInfo, sync: SyncTrigger,
         oidc: OidcSignIn, callbacks: OidcCallbackBus, signOut: AccountSignOut, operations: ProfileOperations, logout: ServerLogout,
+        rule: LocalAddressRule, settings: UiSettings,
     ) : this(
         accounts, loginClient, network, sync, oidc, callbacks, signOut, operations::add, setupMode(savedState),
         setupUnlockTarget(savedState), operations::unlock, { account, refresh -> logout.logoutProfile(account, refresh) },
-        { Log.i(TAG, it) },
+        { Log.i(TAG, it) }, rule, settings::setLocalNetworkAsked,
     )
 
     private val _state = MutableStateFlow(SetupUiState(addProfile = mode == SetupMode.ADD_PROFILE, unlockServerId = unlockTarget))
@@ -176,6 +244,10 @@ class SetupViewModel(
     private val confirmed = mutableSetOf<String>()
     private var afterCleartext: (() -> Unit)? = null
     private var statusJob: Job? = null
+
+    /** What waits for the answer to [SetupUiState.localNetworkPrompt]; [localNetworkPut]: this form has asked on its own. */
+    private var afterLocalNetwork: (() -> Unit)? = null
+    private var localNetworkPut = false
     private var resumeJob: Job? = null
     private var ssoFinishing = false
 
@@ -308,24 +380,31 @@ class SetupViewModel(
     fun onUsernameChanged(v: String) = _state.update { it.copy(username = v, error = null) }
     fun onPasswordChanged(v: String) = _state.update { it.copy(password = v, error = null) }
 
-    fun disableSsidBinding() = _state.update { it.copy(ssidBinding = false, ssidHint = false, keptSsids = emptySet()) }
+    fun disableSsidBinding() = _state.update { it.copy(ssidBinding = false, ssidHint = null, keptSsids = emptySet()) }
 
     /** Called once the location permission is granted: pre-fills the current SSID, or shows a hint and stays off. */
     fun enableSsidBinding() {
         viewModelScope.launch {
             val ssid = network.currentSsid()
             _state.update {
-                if (ssid == null) it.copy(ssidBinding = false, currentSsid = null, ssidHint = true)
-                else it.copy(ssidBinding = true, currentSsid = ssid, ssidHint = false)
+                if (ssid == null) it.copy(ssidBinding = false, currentSsid = null, ssidHint = SsidHint.UNREADABLE)
+                else it.copy(ssidBinding = true, currentSsid = ssid, ssidHint = null)
             }
         }
     }
 
-    fun ssidPermissionDenied() = _state.update { it.copy(ssidBinding = false, ssidHint = true) }
+    /** Without the precise location Android does not tell the Wi-Fi's name; [approximate]: the other one was given. */
+    fun ssidPermissionDenied(approximate: Boolean = false) = _state.update {
+        it.copy(ssidBinding = false, ssidHint = if (approximate) SsidHint.ONLY_APPROXIMATE else SsidHint.DENIED)
+    }
 
     fun login() {
         val s = _state.value
-        if (!s.canLogin) return
+        if (s.loading) return
+        s.missing?.let { gap ->
+            _state.update { it.copy(error = gap) }
+            return
+        }
         val local = parse(s.local, s.localScheme)
         val public = parse(s.public, s.publicScheme)
         if ((s.local.isNotBlank() && local == null) || (s.public.isNotBlank() && public == null)) {
@@ -333,8 +412,47 @@ class SetupViewModel(
             return
         }
         if (needsCleartextConfirmation(listOfNotNull(local, public), ::login)) return
-        _state.update { it.copy(loading = true, error = null) }
-        viewModelScope.launch { attempt(s, local, public) }
+        _state.update { it.copy(loading = true) }
+        viewModelScope.launch {
+            if (asksForLocalNetwork(local, public, ::login)) return@launch
+            _state.update { it.copy(error = null) }
+            attempt(s, local, public)
+        }
+    }
+
+    /**
+     * Before the first request into the home network Android 17+ has to allow it: the question shows, and [retry] runs after
+     * the answer. After a no it goes on without the local address; asked again only if that led nowhere.
+     */
+    private suspend fun asksForLocalNetwork(local: HttpUrl?, public: HttpUrl?, retry: () -> Unit): Boolean {
+        if (localNetworkPut || !rule.needsPermission(ServerAddresses(local, public))) return false
+        putLocalNetwork(orSettings = _state.value.error == SetupError.LOCAL_NOT_ALLOWED, next = retry)
+        return true
+    }
+
+    private fun putLocalNetwork(orSettings: Boolean = false, next: () -> Unit) {
+        localNetworkPut = true
+        afterLocalNetwork = next
+        _state.update { it.copy(loading = false, localNetworkPrompt = true, localNetworkOrSettings = orSettings) }
+    }
+
+    /** The question about the local network is answered, by Android's own or with "not now". */
+    fun onLocalNetworkAnswered() {
+        if (!_state.value.localNetworkPrompt) return
+        _state.update { it.copy(localNetworkPrompt = false) }
+        viewModelScope.launch { localNetworkAsked() }
+        val next = afterLocalNetwork
+        afterLocalNetwork = null
+        next?.invoke()
+        checkStatus()
+    }
+
+    /** "Check server": asks what the check needs first (plain http, the local network), then checks. */
+    fun checkServer() {
+        val s = _state.value
+        if (s.loading) return
+        if (needsCleartextConfirmation(listOfNotNull(parse(s.local, s.localScheme), parse(s.public, s.publicScheme)), ::checkServer)) return
+        if (s.serverCheck == ServerCheck.NOT_ALLOWED) putLocalNetwork(orSettings = true) {} else checkStatus()
     }
 
     /** Asks the user first if a plain-HTTP address is not confirmed yet; [retry] runs once they agree. */
@@ -362,26 +480,49 @@ class SetupViewModel(
     }
 
     /**
-     * Asks `GET /status` which sign-in methods the server offers (debounced; errors are ignored). Plain-HTTP addresses
-     * are only asked once the user has confirmed them.
+     * Asks `GET /status` whether the server is there and which sign-in methods it offers (debounced). Plain-HTTP addresses
+     * are only asked once the user has confirmed them, a local one only where it is used at all.
      */
     private fun checkStatus() {
         statusJob?.cancel()
+        _state.update { it.copy(serverCheck = null) }
         statusJob = viewModelScope.launch {
             delay(STATUS_DEBOUNCE_MS)
             val s = _state.value
-            val urls = listOfNotNull(parse(s.public, s.publicScheme), parse(s.local, s.localScheme))
-                .filter { it.isHttps || it.cleartextKey() in confirmed }
+            val local = parse(s.local, s.localScheme)
+            val public = parse(s.public, s.publicScheme)
+            val use = rule.use(s.addresses(local, public))
+            val (urls, unconfirmed) = listOfNotNull(public, local.takeIf { use == LocalAddressUse.USED })
+                .partition { it.isHttps || it.cleartextKey() in confirmed }
+            if (urls.isNotEmpty()) _state.update { it.copy(serverCheck = ServerCheck.CHECKING) }
             var status: StatusResponse? = null
+            val problems = mutableSetOf<ServerCheck>()
+            var check: ServerCheck? = null
             for (url in urls) {
-                status = statusOf(s, url)
+                when (val answer = statusOf(s, url)) {
+                    is StatusAnswer.Found -> {
+                        status = answer.status
+                        check = if (url.isHttps) ServerCheck.FOUND else ServerCheck.FOUND_UNENCRYPTED
+                    }
+                    is StatusAnswer.Problem -> problems += answer.check
+                }
                 if (status != null) break
+            }
+            if (check == null) {
+                if (unconfirmed.isNotEmpty()) problems += ServerCheck.UNCONFIRMED
+                if (local != null && use == LocalAddressUse.NOT_ALLOWED) problems += ServerCheck.NOT_ALLOWED
+                else if (local != null && use != LocalAddressUse.USED && public == null) problems += ServerCheck.NOT_HERE
+                // What the person can do something about comes first.
+                check = CHECK_ORDER.firstOrNull { it in problems }
+                // A public name that leads into the home network only times out without the permission.
+                if (check == ServerCheck.NO_ANSWER && rule.needsPermission(ServerAddresses(local, public))) check = ServerCheck.NOT_ALLOWED
             }
             val sso = status != null && "openid" in status.authMethods
             _state.update {
                 it.copy(
+                    serverCheck = check,
                     ssoAvailable = sso,
-                    ssoButtonText = if (sso) status?.authFormData?.authOpenIDButtonText?.takeIf(String::isNotBlank) else null,
+                    ssoButtonText = if (sso) status.authFormData?.authOpenIDButtonText?.takeIf(String::isNotBlank) else null,
                 )
             }
         }
@@ -389,35 +530,50 @@ class SetupViewModel(
 
     /**
      * `GET /status` at [url], strictly first. Only a refused certificate at an https address, with the switch on, asks again
-     * with the exception for that one server. Null: no answer.
+     * with the exception for that one server.
      */
-    private suspend fun statusOf(s: SetupUiState, url: HttpUrl): StatusResponse? = try {
-        loginClient.status(url)
+    private suspend fun statusOf(s: SetupUiState, url: HttpUrl): StatusAnswer = try {
+        loginClient.status(url).answer()
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
         if (s.insecureTls && url.isHttps && e.isCertificateFailure()) {
             try {
-                loginClient.status(url, setOf(url.tlsKey()))
+                loginClient.status(url, setOf(url.tlsKey())).answer()
             } catch (e2: CancellationException) {
                 throw e2
-            } catch (_: Exception) {
-                null
+            } catch (e2: Exception) {
+                StatusAnswer.Problem(problemOf(e2))
             }
         } else {
-            null
+            StatusAnswer.Problem(if (url.isHttps && e.isCertificateFailure()) ServerCheck.CERTIFICATE else problemOf(e))
         }
     }
+
+    private sealed interface StatusAnswer {
+        class Found(val status: StatusResponse) : StatusAnswer
+        class Problem(val check: ServerCheck) : StatusAnswer
+    }
+
+    /** Any JSON object reads as a status; only Audiobookshelf's says a version or how to sign in. */
+    private fun StatusResponse.answer(): StatusAnswer =
+        if (serverVersion != null || authMethods.isNotEmpty()) StatusAnswer.Found(this) else StatusAnswer.Problem(ServerCheck.OTHER_ANSWER)
+
+    private fun problemOf(e: Exception): ServerCheck = if (e is IOException) ServerCheck.NO_ANSWER else ServerCheck.OTHER_ANSWER
 
     /**
      * With the switch on: the https addresses of [urls] that need the exception. Each is asked strictly first (`GET /status`
      * without it). One that passes stays checked, also in the sign-in itself. One whose certificate is refused needs it. One
      * that does not answer at all cannot be decided now; the person switched the exception on on purpose, so it gets it.
-     * With the switch off: none.
+     * Nor can one that is not used here ([leftOut]): it is not asked at all, unless another address is the same server, whose
+     * answer then counts. With the switch off: none.
      */
-    private suspend fun neededInsecureTls(s: SetupUiState, urls: List<HttpUrl>): Set<String> {
+    private suspend fun neededInsecureTls(s: SetupUiState, urls: List<HttpUrl>, leftOut: HttpUrl?): Set<String> {
         if (!s.insecureTls) return emptySet()
-        return urls.filter { it.isHttps }.filter { url ->
+        // Removes it once: the other address may be the same one.
+        val used = (if (leftOut == null) urls else urls - leftOut).filter { it.isHttps }
+        val undecided = leftOut?.takeIf { it.isHttps }?.tlsKey()?.takeIf { key -> used.none { it.tlsKey() == key } }
+        return used.filter { url ->
             try {
                 loginClient.status(url)
                 false
@@ -428,7 +584,7 @@ class SetupViewModel(
             } catch (_: Exception) {
                 true // the certificate was refused, or no answer
             }
-        }.map { it.tlsKey() }.toSet()
+        }.map { it.tlsKey() }.toSet() + setOfNotNull(undecided)
     }
 
     /** SSO button: asks the server for the identity provider's page (public address first), the screen then opens it. */
@@ -442,18 +598,23 @@ class SetupViewModel(
             return
         }
         if (needsCleartextConfirmation(listOfNotNull(local, public), ::loginWithSso)) return
-        _state.update { it.copy(loading = true, error = null) }
+        _state.update { it.copy(loading = true) }
         viewModelScope.launch {
+            if (asksForLocalNetwork(local, public, ::loginWithSso)) return@launch
+            _state.update { it.copy(error = null) }
+            val use = rule.use(s.addresses(local, public))
+            val here = local.takeIf { use == LocalAddressUse.USED }
+            val insecure = neededInsecureTls(s, listOfNotNull(local, public), leftOut = local.takeIf { here == null })
             val flow = OidcFlowContext(
                 local = local?.toString(), public = public?.toString(),
                 ssidBinding = s.ssidBinding, currentSsid = s.currentSsid, keptSsids = s.keptSsids,
                 addProfile = s.addProfile,
                 unlockServerId = s.unlockServerId,
                 freshLogin = needsFreshLogin(s),
-                insecureTls = neededInsecureTls(s, listOfNotNull(local, public)),
+                insecureTls = insecure,
             )
             var failure = SetupError.UNREACHABLE
-            for (url in listOfNotNull(public, local)) {
+            for (url in inOrder(listOfNotNull(public, here), insecure)) {
                 when (val r = oidc.start(url, flow)) {
                     is OidcStart.Launch -> {
                         _state.update { it.copy(ssoLaunchUrl = r.url) }
@@ -463,7 +624,7 @@ class SetupViewModel(
                     OidcStart.Unreachable -> Unit
                 }
             }
-            fail(failure)
+            fail(failure.orLeftOut(use))
         }
     }
 
@@ -556,23 +717,65 @@ class SetupViewModel(
 
     private suspend fun attempt(s: SetupUiState, local: HttpUrl?, public: HttpUrl?) {
         val request = LoginRequest(s.username.trim(), s.password)
-        val insecure = neededInsecureTls(s, listOfNotNull(local, public))
+        val use = rule.use(s.addresses(local, public))
+        val here = local.takeIf { use == LocalAddressUse.USED }
+        val insecure = neededInsecureTls(s, listOfNotNull(local, public), leftOut = local.takeIf { here == null })
+        val urls = inOrder(listOfNotNull(here, public), insecure)
         var failure = SetupError.UNREACHABLE
-        for (url in listOfNotNull(local, public)) {
+        // The first thing a server said counts more than that another address did not answer.
+        fun note(error: SetupError) { if (failure == SetupError.UNREACHABLE) failure = error }
+        for (url in urls) {
             try {
                 complete(s, local, public, loginClient.login(url, request, insecure), insecure)?.let(::fail)
                 return
             } catch (e: CancellationException) {
                 throw e
             } catch (e: HttpException) {
-                // The server answered: wrong credentials are final, other errors try the next address.
-                if (e.code() == 401 || e.code() == 403) return fail(SetupError.WRONG_LOGIN)
-            } catch (e: Exception) {
+                val refused = e.code() == 401 || e.code() == 403
+                if (refused && e.isFinal(url, urls, insecure)) return fail(SetupError.WRONG_LOGIN)
+                note(if (refused) SetupError.WRONG_LOGIN else e.toSetupError(url))
+            } catch (e: IOException) {
                 // A refused certificate says so, unless another address answered; with the switch on it stays "unreachable".
-                if (url.isHttps && !s.insecureTls && e.isCertificateFailure()) failure = SetupError.CERTIFICATE
+                if (url.isHttps && !s.insecureTls && e.isCertificateFailure()) note(SetupError.CERTIFICATE)
+            } catch (_: Exception) {
+                note(SetupError.NOT_AUDIOBOOKSHELF) // an answer that cannot be read
             }
         }
-        fail(failure)
+        fail(failure.orLeftOut(use))
+    }
+
+    /**
+     * Refused credentials are final from a server that has proven itself, and at the last address; otherwise the next one has
+     * its say. A 403 may also come from a proxy in front of the server.
+     */
+    private fun HttpException.isFinal(url: HttpUrl, urls: List<HttpUrl>, insecure: Set<String>) =
+        url == urls.last() || (code() == 401 && url.isProven(insecure))
+
+    private fun HttpUrl.isProven(insecure: Set<String>) = isHttps && tlsKey() !in insecure
+
+    /** Where a sign-in goes first: a checked https address, then one with the certificate exception, then http. */
+    private fun inOrder(urls: List<HttpUrl>, insecure: Set<String>): List<HttpUrl> =
+        urls.sortedBy { if (it.isProven(insecure)) 0 else if (it.isHttps) 1 else 2 }
+
+    /** Nothing answered, and the local address was not even tried: then that is what to say. */
+    private fun SetupError.orLeftOut(use: LocalAddressUse): SetupError = if (this != SetupError.UNREACHABLE) this else when (use) {
+        LocalAddressUse.USED, LocalAddressUse.OTHER_SERVER -> this
+        LocalAddressUse.NOT_HOME_WIFI -> SetupError.LOCAL_NOT_HOME
+        LocalAddressUse.WIFI_UNKNOWN -> SetupError.LOCAL_WIFI_UNKNOWN
+        LocalAddressUse.MOBILE_DATA -> SetupError.LOCAL_ON_MOBILE_DATA
+        LocalAddressUse.NOT_ALLOWED -> SetupError.LOCAL_NOT_ALLOWED
+    }
+
+    /** An error status other than refused credentials, from the server at [url]. */
+    private fun HttpException.toSetupError(url: HttpUrl): SetupError = when (code()) {
+        // Not followed ([AbsLoginClient]), but worth saying where it leads.
+        in 300..399 -> {
+            val target = response()?.headers()?.get("Location")?.let(url::resolve)
+            if (!url.isHttps && target?.isHttps == true) SetupError.REDIRECT_TO_HTTPS else SetupError.REDIRECT
+        }
+        429 -> SetupError.TOO_MANY_TRIES
+        in 500..599 -> SetupError.SERVER_ERROR
+        else -> SetupError.NOT_AUDIOBOOKSHELF
     }
 
     /**
@@ -597,15 +800,20 @@ class SetupViewModel(
         val local = handover.local?.let { it.toHttpUrlOrNull() ?: return HandoverReply.FAILED }
         val public = handover.public?.let { it.toHttpUrlOrNull() ?: return HandoverReply.FAILED }
         if (local == null && public == null) return HandoverReply.FAILED
-        for (url in listOfNotNull(local, public)) {
+        val here = local.takeIf { rule.use(ServerAddresses(local, public)) == LocalAddressUse.USED }
+        val urls = inOrder(listOfNotNull(here, public), insecure = emptySet())
+        var refused = false
+        for (url in urls) {
             val response = try {
                 // Never with the certificate exception: a handover must not switch the check off (E3).
                 loginClient.refresh(url, handover.refresh)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: HttpException) {
-                // The server answered: a session it refuses is refused at every address.
-                if (e.code() == 401 || e.code() == 403) return HandoverReply.SIGN_IN_REFUSED
+                if (e.code() == 401 || e.code() == 403) {
+                    refused = true
+                    if (e.isFinal(url, urls, insecure = emptySet())) return HandoverReply.SIGN_IN_REFUSED
+                }
                 continue
             } catch (_: Exception) {
                 continue
@@ -628,7 +836,7 @@ class SetupViewModel(
             endUnusedSession(form, local, public, response)
             return HandoverReply.FAILED
         }
-        return HandoverReply.SERVER_UNREACHABLE
+        return if (refused) HandoverReply.SIGN_IN_REFUSED else HandoverReply.SERVER_UNREACHABLE
     }
 
     /**
@@ -693,10 +901,7 @@ class SetupViewModel(
 
     /** [insecure]: the servers that need the certificate exception, as decided for this sign-in ([neededInsecureTls]). */
     private fun accountFor(s: SetupUiState, local: HttpUrl?, public: HttpUrl?, user: AbsUser, insecure: Set<String>): Account {
-        val addresses = ServerAddresses(
-            local, public,
-            if (s.ssidBinding && local != null) s.keptSsids + setOfNotNull(s.currentSsid) else emptySet(),
-        )
+        val addresses = s.addresses(local, public)
         return Account(
             serverId = Account.computeServerId(addresses, user.id),
             userId = user.id,
@@ -708,7 +913,11 @@ class SetupViewModel(
         )
     }
 
-    private fun fail(error: SetupError) = _state.update { it.copy(loading = false, error = error) }
+    private fun fail(error: SetupError) {
+        // The next try asks once more.
+        if (error == SetupError.LOCAL_NOT_ALLOWED) localNetworkPut = false
+        _state.update { it.copy(loading = false, error = error) }
+    }
 
     /**
      * Blank -> null. A field without a scheme gets the one chosen in front of it; another scheme at its start makes it
@@ -724,6 +933,9 @@ class SetupViewModel(
     private companion object {
         val LEADING_SCHEME = Regex("^[A-Za-z][A-Za-z0-9+.-]*://")
         const val TAG = "Setup"
+        val CHECK_ORDER = listOf(
+            ServerCheck.UNCONFIRMED, ServerCheck.NOT_ALLOWED, ServerCheck.CERTIFICATE, ServerCheck.OTHER_ANSWER, ServerCheck.NOT_HERE, ServerCheck.NO_ANSWER,
+        )
         const val STATUS_DEBOUNCE_MS = 500L
         const val RESUME_GRACE_MS = 1_000L
     }

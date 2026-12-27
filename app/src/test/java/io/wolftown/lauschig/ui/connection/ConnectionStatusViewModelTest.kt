@@ -5,6 +5,7 @@ import io.wolftown.lauschig.account.Account
 import io.wolftown.lauschig.connection.ConnectionLogState
 import io.wolftown.lauschig.connection.ConnectionState
 import io.wolftown.lauschig.connection.LinkState
+import io.wolftown.lauschig.connection.LocalAddressUse
 import io.wolftown.lauschig.connection.NetworkDescription
 import io.wolftown.lauschig.connection.ProbeRecord
 import io.wolftown.lauschig.connection.ReconnectState
@@ -47,7 +48,7 @@ class ConnectionStatusViewModelTest {
         ConnectionStatusViewModel(
             account, connection, checking, log,
             network = { NetworkDescription(setOf(NetworkDescription.Transport.CELLULAR), metered = true, validated = true) },
-            ssid = { null },
+            localUse = { LocalAddressUse.USED },
             syncInfo = { syncCalls++; SyncInfo(5_000, 3, 0) },
             reconnectAll = { reconnected += it; listOf(ProbeRecord(public, probesOk, 10, 0)) },
             waitOnline = { online.await() },

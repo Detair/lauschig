@@ -385,4 +385,43 @@ class AddressResolverTest {
             cancelAndIgnoreRemainingEvents()
         }
     }
+
+    @Test
+    fun localRefused_thePublicAddressTakesOver_untilTheNetworkChanges() = runTest {
+        var id = 1L
+        val net = object : NetworkInfo {
+            override val isConnected = MutableStateFlow(true)
+            override suspend fun currentSsid(): String? = null
+            override fun networkId() = id
+        }
+        val r = AddressResolver(FakeProbe(mutableSetOf(local, public)), net)
+        r.states(ServerAddresses(local, public)).test {
+            assertEquals(Online(local, Via.LOCAL), awaitItem())
+            r.localRefused(local)
+            assertEquals(Online(public, Via.PUBLIC), awaitItem())
+            id = 2
+            r.recheck()
+            assertEquals(Online(local, Via.LOCAL), awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun awayFromTheHomeWifi_theLocalAddressIsDroppedWithoutConfirming() = runTest {
+        var ssid = "Home"
+        val net = object : NetworkInfo {
+            override val isConnected = MutableStateFlow(true)
+            override suspend fun currentSsid() = ssid
+        }
+        val r = AddressResolver(FakeProbe(mutableSetOf(local)), net)
+        r.states(ServerAddresses(local, null, setOf("Home"))).test {
+            assertEquals(Online(local, Via.LOCAL), awaitItem())
+            ssid = "Cafe"
+            val start = testScheduler.currentTime
+            r.recheck()
+            assertEquals(ConnectionState.Offline, awaitItem())
+            assertEquals(start, testScheduler.currentTime)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
 }

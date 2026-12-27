@@ -24,6 +24,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -38,6 +41,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.wolftown.lauschig.R
 import io.wolftown.lauschig.serverqr.ServerQrScanner
 import io.wolftown.lauschig.ui.common.AnnouncedLine
+import io.wolftown.lauschig.ui.common.LocalNetworkQuestion
 import io.wolftown.lauschig.ui.common.PasswordField
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
@@ -48,6 +52,21 @@ fun TvHandoverRoute(onBack: () -> Unit, modifier: Modifier = Modifier, viewModel
     // The camera is asked for when the button is tapped, never before, as in the setup form.
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) viewModel.startScan() else viewModel.cameraRefused()
+    }
+    val scan = {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) viewModel.startScan()
+        else camera.launch(Manifest.permission.CAMERA)
+    }
+    // Android 17+: first the way to the TV, then the camera.
+    var askLocalNetwork by rememberSaveable { mutableStateOf(false) }
+    if (askLocalNetwork) {
+        LocalNetworkQuestion(
+            onAnswered = {
+                askLocalNetwork = false
+                if (viewModel.localNetworkMissing()) viewModel.localNetworkRefused() else scan()
+            },
+            orSettings = true,
+        )
     }
     if (step == TvHandoverStep.Scanning) {
         // Whatever code the camera finds closes the camera; the view model decides what it was.
@@ -63,10 +82,7 @@ fun TvHandoverRoute(onBack: () -> Unit, modifier: Modifier = Modifier, viewModel
     TvHandoverScreen(
         step,
         onBack = onBack,
-        onScan = {
-            if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) viewModel.startScan()
-            else camera.launch(Manifest.permission.CAMERA)
-        },
+        onScan = { if (viewModel.localNetworkMissing()) askLocalNetwork = true else scan() },
         onPassword = viewModel::onPassword,
         onSend = viewModel::send,
         onDone = onBack,
@@ -174,6 +190,7 @@ private fun noteText(note: TvHandoverNote): Int = when (note) {
     TvHandoverNote.NOT_A_TV_CODE -> R.string.tvsetup_note_not_a_tv_code
     TvHandoverNote.SERVER_CODE -> R.string.tvsetup_note_server_code
     TvHandoverNote.OTHER_VERSION -> R.string.tvsetup_note_other_version
+    TvHandoverNote.LOCAL_NETWORK_REFUSED -> R.string.tvsetup_note_local_network
     TvHandoverNote.NOT_HOME_NETWORK -> R.string.tvsetup_note_not_home_network
 }
 
@@ -187,5 +204,7 @@ private fun errorText(error: TvHandoverError): Int = when (error) {
     TvHandoverError.TV_REFUSED -> R.string.tvsetup_error_tv_refused
     TvHandoverError.DECLINED_ON_TV -> R.string.tvsetup_error_declined_on_tv
     TvHandoverError.NO_REPLY -> R.string.tvsetup_error_no_reply
+    TvHandoverError.CERTIFICATE -> R.string.tvsetup_error_certificate
+    TvHandoverError.SERVER_ERROR -> R.string.tvsetup_error_server
     TvHandoverError.FAILED -> R.string.tvsetup_error_failed
 }
