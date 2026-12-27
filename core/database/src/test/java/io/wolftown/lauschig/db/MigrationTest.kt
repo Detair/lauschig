@@ -391,4 +391,57 @@ class MigrationTest {
             room.close()
         }
     }
+
+    @Test fun v12ToV13_keepsData_andReadsServerDetailsAgain() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val file = context.getDatabasePath("migration-test-v13.db").apply { parentFile!!.mkdirs(); delete() }
+        val schema = JSONObject(File("schemas/io.wolftown.lauschig.db.LauschigDatabase/12.json").readText()).getJSONObject("database")
+        SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
+            val entities = schema.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val e = entities.getJSONObject(i)
+                val table = e.getString("tableName")
+                db.execSQL(e.getString("createSql").replace("\${TABLE_NAME}", table))
+                e.optJSONArray("indices")?.let { idx -> for (j in 0 until idx.length()) db.execSQL(idx.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", table)) }
+            }
+            val setup = schema.getJSONArray("setupQueries")
+            for (i in 0 until setup.length()) db.execSQL(setup.getString(i))
+            db.execSQL("INSERT INTO items (`serverId`, `id`, `libraryId`, `title`, `durationSec`, `coverUpdatedAt`, `genres`, `tags`, `description`, `updatedAt`, `addedAt`, `numEpisodes`, `detailsLoaded`, `orphaned`) VALUES ('s', 'a', 'l', 'Book', 0, 0, '[]', '[]', 'Text', 0, 0, 0, 1, 0)")
+            db.execSQL("INSERT INTO items (`serverId`, `id`, `libraryId`, `title`, `durationSec`, `coverUpdatedAt`, `genres`, `tags`, `updatedAt`, `addedAt`, `numEpisodes`, `detailsLoaded`, `orphaned`) VALUES ('device', 'local:x', 'device', 'Momo', 0, 0, '[]', '[]', 0, 0, 0, 1, 0)")
+            db.execSQL("INSERT INTO progress (`serverId`, `itemId`, `currentTimeSec`, `durationSec`, `isFinished`, `lastUpdate`, `dirty`, `hideFromContinue`) VALUES ('s', 'a', 12.5, 100.0, 1, 7, 1, 0)")
+            db.execSQL("INSERT INTO downloads (`serverId`, `itemId`, `state`, `requestedAt`) VALUES ('s', 'a', 'COMPLETE', 3)")
+            db.execSQL("INSERT INTO audio_files (`serverId`, `itemId`, `index`, `ino`, `durationSec`, `sizeBytes`, `ext`, `localPath`, `completedBytes`) VALUES ('s', 'a', 1, 'i', 10.0, 5, 'mp3', '/a/1.mp3', 5)")
+            db.execSQL("INSERT INTO episodes (`serverId`, `itemId`, `id`, `title`, `season`, `episode`, `publishedAt`, `durationSec`, `sizeBytes`, `recent`) VALUES ('s', 'pod', 'e', 'Pilot', '1', '2', 0, 0, 0, 0)")
+            db.execSQL("INSERT INTO local_folders (`uri`, `name`, `addedAt`, `lastScanAt`) VALUES ('content://t', 'F', 0, 0)")
+            db.execSQL("INSERT INTO local_titles (`id`, `folderUri`, `groupKey`, `relativePath`, `signature`, `scannedAt`) VALUES ('local:x', 'content://t', 'g', 'p', 'sig', 4)")
+            db.version = 12
+        }
+        val room = Room.databaseBuilder(context, LauschigDatabase::class.java, file.path).allowMainThreadQueries().build()
+        try {
+            val progress = room.progressDao().get("s", "a")!!
+            assertEquals(12.5, progress.currentTimeSec, 0.0)
+            assertTrue(progress.dirty)
+            assertEquals(null, progress.finishedAt)
+            val download = room.downloadDao().get("s", "a")!!
+            assertEquals(io.wolftown.lauschig.db.entities.DownloadState.COMPLETE, download.state)
+            assertEquals(0, download.failures)
+            assertEquals(0L, download.bestBytes)
+            assertEquals("/a/1.mp3", room.audioFileDao().forItem("s", "a").single().localPath)
+            assertEquals("Pilot", room.episodeDao().get("s", "pod", "e")!!.title)
+            // Read again from the server once (stored texts stay for offline); a device title has nowhere to read from.
+            val book = room.itemDao().get("s", "a")!!
+            assertEquals(false, book.detailsLoaded)
+            assertEquals("Text", book.description)
+            assertEquals(true, room.itemDao().get("device", "local:x")!!.detailsLoaded)
+            fun columns(table: String) = room.openHelper.readableDatabase.query("PRAGMA table_info($table)").use { c ->
+                buildSet { while (c.moveToNext()) add(c.getString(1)) }
+            }
+            assertTrue(listOf("season", "episode").none { it in columns("episodes") })
+            assertTrue("scannedAt" !in columns("local_titles"))
+            val c = room.openHelper.readableDatabase.query("SELECT signature FROM local_titles WHERE id = 'local:x'")
+            c.use { assertTrue(it.moveToFirst()); assertEquals("sig", it.getString(0)) }
+        } finally {
+            room.close()
+        }
+    }
 }

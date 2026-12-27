@@ -8,13 +8,14 @@ import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
+import io.wolftown.lauschig.settings.emptyWhenDamaged
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.flow.first
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
-private val Context.syncStampsDataStore by preferencesDataStore(name = "sync_stamps")
+private val Context.syncStampsDataStore by preferencesDataStore(name = "sync_stamps", corruptionHandler = emptyWhenDamaged("sync_stamps"))
 
 /** When a background job last succeeded (epoch ms), per key; used to throttle expensive syncs. Device-local. */
 interface SyncStamps {

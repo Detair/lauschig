@@ -22,7 +22,7 @@ import io.wolftown.lauschig.MainActivity
 import io.wolftown.lauschig.R
 import io.wolftown.lauschig.account.AccountStore
 import io.wolftown.lauschig.db.dao.AudioFileDao
-import io.wolftown.lauschig.db.dao.ItemDao
+import io.wolftown.lauschig.db.dao.DownloadDao
 import io.wolftown.lauschig.download.AutoDeleteMode
 import io.wolftown.lauschig.download.DownloadSettings
 import io.wolftown.lauschig.settings.AppSettings
@@ -30,7 +30,8 @@ import kotlinx.coroutines.flow.first
 import java.util.concurrent.TimeUnit
 
 /**
- * Once a week: if finished titles are still downloaded (and not ignored), posts one notification that opens "Clean up".
+ * Once a week: if finished titles (books or episodes, as on the page) are still downloaded (and not ignored), posts one
+ * notification that opens "Clean up".
  * Silent while the automatic clean-up is on of this account ([DownloadSettings.autoDeleteFinished]): it deletes them anyway.
  */
 @HiltWorker
@@ -38,7 +39,7 @@ class CleanupReminderWorker @AssistedInject constructor(
     @Assisted context: Context,
     @Assisted params: WorkerParameters,
     private val accounts: AccountStore,
-    private val items: ItemDao,
+    private val downloads: DownloadDao,
     private val audioFiles: AudioFileDao,
     private val settings: AppSettings,
     private val downloadSettings: DownloadSettings,
@@ -48,10 +49,10 @@ class CleanupReminderWorker @AssistedInject constructor(
         val serverId = accounts.account.first()?.serverId ?: return Result.success()
         if (downloadSettings.autoDeleteFinished(serverId).first() != AutoDeleteMode.NEVER) return Result.success()
         val ignored = settings.cleanupIgnored.first()
-        val candidates = items.observeFinishedDownloaded(serverId).first().filter { "$serverId:${it.id}" !in ignored }
+        val candidates = downloads.observeFinishedEntries(serverId).first().filter { "$serverId:${it.itemKey}" !in ignored }
         if (candidates.isEmpty()) return Result.success()
         val bytesById = audioFiles.observeLocalBytes(serverId).first().associate { it.itemId to it.bytes }
-        val bytes = candidates.sumOf { bytesById[it.id] ?: 0L }
+        val bytes = candidates.sumOf { bytesById[it.itemKey] ?: 0L }
         notify(candidates.size, bytes, candidates.take(3).map { it.title })
         return Result.success()
     }

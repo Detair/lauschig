@@ -55,7 +55,8 @@ data class Streaks(val current: Int, val longest: Int)
 /**
  * A book heard to its end; [day] is when, null when only the progress says so (finished before the known sessions).
  * [finishedAt] is the moment (epoch ms) of that finish; [progressDay] is, for a book only the progress marks finished,
- * the day its progress last changed (null when the progress has no time) – the achievements count it then.
+ * the day its progress last changed (null when the progress has no time) – the achievements count it then. [marked]: no
+ * session heard it to the end, only the progress has it as finished (by hand, or before the known sessions).
  */
 @Immutable
 data class FinishedBook(
@@ -65,6 +66,7 @@ data class FinishedBook(
     val day: LocalDate?,
     val finishedAt: Long? = null,
     val progressDay: LocalDate? = null,
+    val marked: Boolean = false,
 )
 
 /**
@@ -112,8 +114,8 @@ data class PeriodSummary(
  *   yesterday (it is not broken before the day is over).
  * - A book is finished on the day of the last update of its first session that heard it to the end, by the player's own
  *   rule ([ProgressTracker.finishedAt]). A book marked finished without one (by hand, during the credits) counts on the day
- *   of its first session that got to [ProgressTracker.FINISHED_FRACTION]. Books only the progress marks finished count in
- *   [StatsPeriod.ALL]. Episodes are never books.
+ *   of its first session that got to [ProgressTracker.FINISHED_FRACTION]. Books only the progress marks finished count on the
+ *   day it names ([ProgressEntity.finishedAt]); without one, in [StatsPeriod.ALL] only. Episodes are never books.
  */
 object ListeningStats {
     const val ACTIVE_DAY_SEC = 60.0
@@ -210,8 +212,8 @@ object ListeningStats {
     }
 
     /**
-     * Every finished book: by its first finishing session (newest first), then those only [progress] marks finished
-     * (by title, without a day).
+     * Every finished book: by its first finishing session or the date its progress was finished (newest first), then those
+     * [progress] marks finished without a date (by title, without a day).
      */
     fun finishedBooks(
         sessions: List<StatSession>,
@@ -235,22 +237,21 @@ object ListeningStats {
             if (known == null || s.updatedAt < known.updatedAt) into[s.itemKey] = s
         }
         nearEnd.forEach { (key, s) -> first.putIfAbsent(key, s) }
-        val dated = first.values.sortedByDescending { it.updatedAt }
+        val heard = first.values
             .map { FinishedBook(it.itemKey, it.title, it.author, dayOf(it.updatedAt, zone), finishedAt = it.updatedAt) }
         val names = sessions.associateBy { it.itemKey }
-        val undated = progress.asSequence()
+        val (dated, undated) = progress.asSequence()
             .filter { it.isFinished && it.itemId !in first && PlayableKey.parse(it.itemId).episodeId == null && !DeviceLibrary.isLocalKey(it.itemId) }
             .map { p ->
                 val session = names[p.itemId]
                 val item = catalog[p.itemId]
                 FinishedBook(
-                    p.itemId, session?.title ?: item?.title, session?.author ?: item?.author, day = null,
-                    progressDay = p.lastUpdate.takeIf { it > 0 }?.let { dayOf(it, zone) },
+                    p.itemId, session?.title ?: item?.title, session?.author ?: item?.author, day = p.finishedAt?.let { dayOf(it, zone) }, finishedAt = p.finishedAt,
+                    progressDay = p.lastUpdate.takeIf { it > 0 }?.let { dayOf(it, zone) }, marked = true,
                 )
             }
-            .sortedBy { it.title?.lowercase() ?: it.itemId }
-            .toList()
-        return dated + undated
+            .partition { it.finishedAt != null }
+        return (heard + dated).sortedByDescending { it.finishedAt } + undated.sortedBy { it.title?.lowercase() ?: it.itemId }
     }
 
     /**

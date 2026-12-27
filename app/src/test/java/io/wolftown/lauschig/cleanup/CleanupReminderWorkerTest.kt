@@ -58,7 +58,7 @@ class CleanupReminderWorkerTest {
     private fun run(): ListenableWorker.Result = runBlocking {
         val factory = object : WorkerFactory() {
             override fun createWorker(c: Context, name: String, p: WorkerParameters) =
-                CleanupReminderWorker(c, p, accounts, db.itemDao(), db.audioFileDao(), AppSettings(c), downloadSettings)
+                CleanupReminderWorker(c, p, accounts, db.downloadDao(), db.audioFileDao(), AppSettings(c), downloadSettings)
         }
         TestListenableWorkerBuilder<CleanupReminderWorker>(ctx).setWorkerFactory(factory).build().doWork()
     }
@@ -74,5 +74,18 @@ class CleanupReminderWorkerTest {
         downloadSettings.setAutoDeleteFinished(s, AutoDeleteMode.AFTER_7_DAYS)
         run()
         assertEquals(0, posted())
+    }
+
+    @Test fun aHeardEpisode_countsToo() = runBlocking {
+        db.downloadDao().delete(s, "b1")
+        run()
+        assertEquals(0, posted())
+        val key = io.wolftown.lauschig.playback.PlayableKey.episode("pod", "e1")
+        db.itemDao().upsertDetails(ItemEntity(s, "pod", "l", "Podcast"))
+        db.episodeDao().upsert(listOf(io.wolftown.lauschig.db.entities.EpisodeEntity(s, "pod", "e1", "Pilot")))
+        db.progressDao().replaceFromServer(ProgressEntity(s, key, 1.0, 1.0, true, 1))
+        db.downloadDao().upsert(DownloadEntity(s, key, DownloadState.COMPLETE, 0))
+        run()
+        assertEquals(1, posted())
     }
 }

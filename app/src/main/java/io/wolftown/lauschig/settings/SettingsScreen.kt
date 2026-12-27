@@ -233,6 +233,7 @@ fun SettingsRoute(
         playbackActions = viewModel.playbackActions,
         appearanceActions = viewModel.appearanceActions,
         onOpenNavigation = onOpenNavigation,
+        librarySection = { LibraryKindsSection() },
         rmabSection = { io.wolftown.lauschig.rmab.RmabSettingsSection() },
         onOpenDownloads = onOpenDownloads,
         storageSection = { DownloadLocationSection() },
@@ -268,6 +269,8 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
     appearanceActions: AppearanceActions = AppearanceActions(),
     onOpenNavigation: () -> Unit = {},
+    /** Slot for "Libraries": audiobooks or radio plays (needs Hilt). */
+    librarySection: @Composable () -> Unit = {},
     /** Slot for the ReadMeABook section (needs Hilt, so the route supplies it). */
     rmabSection: @Composable () -> Unit = {},
     onOpenDownloads: () -> Unit = {},
@@ -323,6 +326,8 @@ fun SettingsScreen(
         ModeRow(NextVolumeMode.PREFETCH, state.nextVolume, R.string.settings_next_prefetch, R.string.settings_next_prefetch_hint, onNextVolume)
         SwitchRow(R.string.settings_missing_volumes, R.string.settings_missing_volumes_hint, state.missingVolumes, onMissingVolumes, Modifier.testTag("missingVolumesSwitch"))
         RegionRow(state.audibleRegion, state.missingVolumes, onAudibleRegion)
+
+        librarySection()
 
         rmabSection()
 

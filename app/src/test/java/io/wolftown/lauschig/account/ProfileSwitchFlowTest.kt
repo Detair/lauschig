@@ -291,7 +291,7 @@ class ProfileSwitchFlowTest {
 
     /** The real worker with the provider's clients. */
     private suspend fun downloadWorker(server: String, item: String): ListenableWorker.Result {
-        val env = DownloadEnvironment(api.connection, { store.account.first()?.serverId }, api::clientFor)
+        val env = DownloadEnvironment(api.connection, { store.account.first()?.serverId }, client = api::clientFor)
         val factory = object : WorkerFactory() {
             override fun createWorker(c: Context, name: String, p: WorkerParameters) = DownloadWorker(
                 c, p, env, OnlineGate { true }, librarySync, db.itemDao(), db.episodeDao(), db.audioFileDao(), db.downloadDao(), files, DownloadNotifier(c),
@@ -308,6 +308,7 @@ class ProfileSwitchFlowTest {
                 c, p, store, librarySync, progressSync, jumps, gate,
                 EpisodeAutoDownloader(flowOf(AutoDownloadMode.OFF), db.episodeDao(), db.progressDao(), db.downloadDao(), manager, { emptySet() }, {}),
                 bookmarkSync, collectionSync, listeningSync,
+                io.wolftown.lauschig.download.MissingCovers(DownloadEnvironment(api.connection, { store.account.first()?.serverId }, client = api::clientFor), db.downloadDao(), files),
             )
         }
         return TestListenableWorkerBuilder<SyncWorker>(ctx).setWorkerFactory(factory).build().doWork()

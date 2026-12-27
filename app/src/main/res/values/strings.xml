@@ -167,6 +167,8 @@
     <string name="settings_next_suggest_hint">At the end of a volume, offer the next one.</string>
     <string name="settings_next_prefetch">Download in advance</string>
     <string name="settings_next_prefetch_hint">Also download the next volume once 80 % of the current one is heard.</string>
+    <string name="settings_section_libraries">Libraries</string>
+    <string name="settings_library_kind_hint">Decides under which filter its titles appear</string>
     <string name="settings_section_downloads">Downloads</string>
     <string name="settings_wifi_only">Only over Wi-Fi</string>
     <string name="settings_wifi_only_hint">Applies to downloads started afterwards.</string>

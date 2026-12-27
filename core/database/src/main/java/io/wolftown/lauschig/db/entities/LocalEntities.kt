@@ -35,5 +35,4 @@ data class LocalTitleEntity(
     val relativePath: String,
     /** Fingerprint of the files (document id, size, mtime) and the cover the metadata was read from. */
     val signature: String,
-    val scannedAt: Long,
 )

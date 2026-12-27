@@ -3,7 +3,7 @@ package io.wolftown.lauschig.db
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
-import io.wolftown.lauschig.absapi.me.BookmarkDto
+import io.wolftown.lauschig.bookmarks.ServerBookmark
 import io.wolftown.lauschig.db.entities.BookmarkPending
 import io.wolftown.lauschig.db.entities.CollectionEntity
 import io.wolftown.lauschig.db.entities.CollectionKind
@@ -75,7 +75,7 @@ class Phase3bDaoTest {
     @Test fun bookmark_merge_appliesPlan() = runTest {
         val dao = db.bookmarkDao()
         dao.save(s, "li_1", 10.0, "pending", now = 1)
-        dao.mergeFromServer(s, listOf(BookmarkDto("li_1", 10.0, "server", 1), BookmarkDto("li_2", 5.0, "x", 3)))
+        dao.mergeFromServer(s, listOf(ServerBookmark("li_1", 10.0, "server", 1), ServerBookmark("li_2", 5.0, "x", 3)))
         assertEquals("pending", dao.get(s, "li_1", 10.0)!!.note)
         val pulled = dao.get(s, "li_2", 5.0)!!
         assertEquals("x", pulled.note)

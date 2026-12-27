@@ -17,6 +17,8 @@ data class MediaProgressDto(
     val lastUpdate: Long,
     /** Removed from "continue listening" by the user; the server resets it when the position changes. */
     val hideFromContinueListening: Boolean = false,
+    /** When the server first saw it finished (epoch ms); null while it is not. */
+    val finishedAt: Long? = null,
 )
 
 /**

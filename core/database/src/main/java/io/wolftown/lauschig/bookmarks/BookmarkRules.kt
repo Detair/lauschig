@@ -1,11 +1,13 @@
 package io.wolftown.lauschig.bookmarks
 
 import io.wolftown.lauschig.local.DeviceLibrary
-import io.wolftown.lauschig.absapi.me.BookmarkDto
 import io.wolftown.lauschig.db.entities.BookmarkEntity
 import io.wolftown.lauschig.db.entities.BookmarkPending
 import io.wolftown.lauschig.playback.PlayableKey
 import java.util.Locale
+
+/** A bookmark as the server lists it: [libraryItemId] and [time] (seconds) are its identity, [createdAt] is epoch ms. */
+data class ServerBookmark(val libraryItemId: String, val time: Double, val title: String, val createdAt: Long = 0)
 
 /** What a pull changes locally: rows to write and rows to remove. */
 data class BookmarkMergePlan(val upserts: List<BookmarkEntity>, val deletes: List<BookmarkEntity>)
@@ -68,7 +70,7 @@ object BookmarkRules {
         else existing.copy(pending = BookmarkPending.DELETE, rev = existing.rev + 1)
 
     /** [local] = all rows of the server (any key); [server] = the full server list. */
-    fun merge(serverId: String, local: List<BookmarkEntity>, server: List<BookmarkDto>): BookmarkMergePlan {
+    fun merge(serverId: String, local: List<BookmarkEntity>, server: List<ServerBookmark>): BookmarkMergePlan {
         val remote = server.associateBy { it.libraryItemId to it.time }
         val mine = local.filter { isSyncable(it.itemKey) }.associateBy { it.itemKey to it.timeSec }
         val upserts = mutableListOf<BookmarkEntity>()

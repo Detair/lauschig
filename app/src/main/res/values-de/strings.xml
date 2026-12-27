@@ -167,6 +167,8 @@
     <string name="settings_next_suggest_hint">Am Ende eines Bands den nächsten anbieten.</string>
     <string name="settings_next_prefetch">Vorab herunterladen</string>
     <string name="settings_next_prefetch_hint">Zusätzlich den nächsten Band laden, sobald 80 % des aktuellen gehört sind.</string>
+    <string name="settings_section_libraries">Bibliotheken</string>
+    <string name="settings_library_kind_hint">Bestimmt, unter welchem Filter ihre Titel erscheinen</string>
     <string name="settings_section_downloads">Downloads</string>
     <string name="settings_wifi_only">Nur über WLAN</string>
     <string name="settings_wifi_only_hint">Gilt für Downloads, die danach starten.</string>

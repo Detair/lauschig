@@ -113,6 +113,8 @@ data class AudioFileDto(
     val ino: String,
     val duration: Double,
     val metadata: FileMetadataDto,
+    /** Taken out of the book in the server's editor: still listed (index -1), but no part of its timeline. */
+    val exclude: Boolean = false,
 )
 
 @Serializable

@@ -2,7 +2,6 @@ package io.wolftown.lauschig.net
 
 import io.wolftown.lauschig.absapi.AbsClientFactory
 import io.wolftown.lauschig.absapi.admin.AdminApi
-import io.wolftown.lauschig.absapi.auth.AuthApi
 import io.wolftown.lauschig.absapi.library.LibraryApi
 import io.wolftown.lauschig.absapi.me.MeApi
 import io.wolftown.lauschig.account.Account
@@ -101,8 +100,6 @@ class ApiProvider(
     private val retrofit: Flow<Bound?> = combine(shared, signedInId) { state, owner ->
         (state as? ConnectionState.Online)?.let { Bound(owner, retrofitFor(owner, it.baseUrl)) }
     }.distinctUntilChanged()
-
-    val authApi: Flow<AuthApi?> = retrofit.map { it?.retrofit?.create(AuthApi::class.java) }
 
     /**
      * The API of account [serverId]: null while offline and whenever [serverId] is not the signed-in account. Whoever

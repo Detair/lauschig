@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
 
-private val Context.appDataStore by preferencesDataStore(name = "app_settings")
+private val Context.appDataStore by preferencesDataStore(name = "app_settings", corruptionHandler = emptyWhenDamaged("app_settings"))
 
 /** What happens with the next volume of a series. */
 enum class NextVolumeMode {

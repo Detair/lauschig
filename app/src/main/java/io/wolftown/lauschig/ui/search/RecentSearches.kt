@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
+import io.wolftown.lauschig.settings.emptyWhenDamaged
 import io.wolftown.lauschig.account.AccountStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -15,7 +16,7 @@ import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
 
-private val Context.recentSearchDataStore by preferencesDataStore(name = "recent_searches")
+private val Context.recentSearchDataStore by preferencesDataStore(name = "recent_searches", corruptionHandler = emptyWhenDamaged("recent_searches"))
 
 /**
  * The last [MAX] submitted search terms of the signed-in account, most recent first, unique ignoring case. Stored on the

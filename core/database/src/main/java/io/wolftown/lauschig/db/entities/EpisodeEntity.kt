@@ -15,8 +15,6 @@ data class EpisodeEntity(
     val title: String,
     val subtitle: String? = null,
     val description: String? = null,
-    val season: String? = null,
-    val episode: String? = null,
     /** Epoch ms; 0 when the server omits it. */
     val publishedAt: Long = 0,
     val durationSec: Double = 0.0,

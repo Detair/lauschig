@@ -379,4 +379,18 @@ class ListeningStatsTest {
         assertNull(ListeningStats.startCard(days("2026-11-04" to 20.0, "2026-11-01" to 20.0), today, DayOfWeek.MONDAY))
         assertNull(ListeningStats.startCard(emptyMap(), today, DayOfWeek.MONDAY))
     }
+
+    @Test fun finishedBooks_markedByHand_countOnTheirDate_betweenTheHeardOnes() {
+        val sessions = listOf(
+            stat("1", "2026-11-01T10:00", 100.0, item = "li_a", current = 3600.0),
+            stat("2", "2026-11-03T10:00", 100.0, item = "li_b", current = 3600.0),
+        )
+        val progress = listOf(
+            ProgressEntity(s, "li_a", 3600.0, 3600.0, isFinished = true, lastUpdate = 1, finishedAt = at("2026-11-09T10:00")), // the session knows better
+            ProgressEntity(s, "li_hand", 0.0, 3600.0, isFinished = true, lastUpdate = 1, finishedAt = at("2026-11-02T10:00")),
+        )
+        val finished = ListeningStats.finishedBooks(sessions, progress, berlin)
+        assertEquals(listOf("li_b" to d("2026-11-03"), "li_hand" to d("2026-11-02"), "li_a" to d("2026-11-01")), finished.map { it.itemId to it.day })
+        assertEquals(listOf(false, true, false), finished.map { it.marked })
+    }
 }

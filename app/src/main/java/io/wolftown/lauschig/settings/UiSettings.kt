@@ -18,7 +18,7 @@ import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
 
-private val Context.uiDataStore by preferencesDataStore(name = "ui_settings")
+private val Context.uiDataStore by preferencesDataStore(name = "ui_settings", corruptionHandler = emptyWhenDamaged("ui_settings"))
 
 /** Light, dark, or whatever the system uses. */
 enum class ThemeMode { SYSTEM, LIGHT, DARK }

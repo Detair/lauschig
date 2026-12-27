@@ -251,7 +251,7 @@ class DaoTest {
     }
 
     private fun episode(id: String, published: Long, item: String = "pod", server: String = s, recent: Boolean = false) =
-        EpisodeEntity(server, item, id, "T$id", null, null, null, null, published, 60.0, 10, recent)
+        EpisodeEntity(server, item, id, "T$id", null, null, published, 60.0, 10, recent)
 
     @Test fun episodes_observeForItem_newestFirst_perItemAndServer() = runTest {
         db.episodeDao().upsert(listOf(episode("e1", 10), episode("e2", 30), episode("e3", 20), episode("x", 99, item = "other"), episode("y", 99, server = other)))
@@ -305,5 +305,72 @@ class DaoTest {
         db.itemDao().upsertFromList(listOf(item("pod")))
         db.episodeDao().upsert(listOf(episode("a", 10, recent = true), episode("b", 30, recent = true), episode("c", 20, recent = true), episode("d", 99)))
         assertEquals(listOf("b", "c"), db.episodeDao().observeRecent(s, 2).first().map { it.id })
+    }
+
+    private fun af(index: Int, ino: String, size: Long, path: String? = null, ext: String = "mp3") =
+        AudioFileEntity(s, "li", index, ino, 1.0, size, ext, path, if (path == null) 0 else size)
+
+    private suspend fun seed(files: List<AudioFileEntity>) {
+        db.audioFileDao().replaceFromServer(s, "li", files)
+        files.forEach { db.audioFileDao().setLocal(s, "li", it.index, it.localPath, it.completedBytes) }
+    }
+
+    private suspend fun paths() = db.audioFileDao().forItem(s, "li").map { it.localPath }
+
+    /** The library moved to another disk: the same files, all with new ids. */
+    @Test fun audioFiles_newIdsForTheSameFiles_keepTheDownload() = runTest {
+        seed(listOf(af(1, "a", 10, "/1"), af(2, "b", 20, "/2")))
+        assertEquals(false, db.audioFileDao().replaceFromServer(s, "li", listOf(af(1, "x", 10), af(2, "y", 20))))
+        assertEquals(listOf("/1", "/2"), paths())
+    }
+
+    /** After a restore an id may belong to another file of the title: the size decides, no audio lands on the wrong track. */
+    @Test fun audioFiles_swappedIds_doNotSwapTheFiles() = runTest {
+        seed(listOf(af(1, "a", 10, "/1"), af(2, "b", 20, "/2")))
+        assertEquals(false, db.audioFileDao().replaceFromServer(s, "li", listOf(af(1, "b", 10), af(2, "a", 20))))
+        assertEquals(listOf("/1", "/2"), paths())
+    }
+
+    @Test fun audioFiles_reordered_followTheirId() = runTest {
+        seed(listOf(af(1, "a", 10, "/1"), af(2, "b", 10, "/2")))
+        assertEquals(false, db.audioFileDao().replaceFromServer(s, "li", listOf(af(1, "b", 10), af(2, "a", 10))))
+        assertEquals(listOf("/2", "/1"), paths())
+    }
+
+    @Test fun audioFiles_aReplacedFile_isReportedAsMissing() = runTest {
+        seed(listOf(af(1, "a", 10, "/1"), af(2, "b", 20, "/2")))
+        assertEquals(true, db.audioFileDao().replaceFromServer(s, "li", listOf(af(1, "a", 10), af(2, "z", 99))))
+        assertEquals(listOf("/1", null), paths())
+        // Only streamed titles lose nothing.
+        db.audioFileDao().replaceFromServer(s, "other", listOf(AudioFileEntity(s, "other", 1, "q", 1.0, 5, "mp3")))
+        assertEquals(false, db.audioFileDao().replaceFromServer(s, "other", listOf(AudioFileEntity(s, "other", 1, "r", 1.0, 6, "mp3"))))
+    }
+
+    @Test fun progress_finishedAt_isSetOnce_keptByLaterSaves_andClearedByStartingOver() = runTest {
+        val dao = db.progressDao()
+        dao.saveLocal(s, "b", 100.0, 100.0, true, 50)
+        assertEquals(50L, dao.get(s, "b")!!.finishedAt)
+        dao.saveLocal(s, "b", 99.0, 100.0, true, 80)
+        assertEquals(50L, dao.get(s, "b")!!.finishedAt)
+        dao.saveLocal(s, "b", 0.0, 100.0, false, 90)
+        assertNull(dao.get(s, "b")!!.finishedAt)
+    }
+
+    @Test fun progress_finishedAt_theEarlierDayWins_andAMissingOneIsFilledIn() = runTest {
+        val dao = db.progressDao()
+        dao.saveLocal(s, "b", 100.0, 100.0, true, 50)
+        dao.mergeFromServer(listOf(ProgressEntity(s, "b", 100.0, 100.0, true, 200, finishedAt = 190)))
+        assertEquals("heard offline before the server was told", 50L, dao.get(s, "b")!!.finishedAt)
+        // A row from before the column existed: the server knows the day, although nothing else is newer.
+        dao.replaceFromServer(ProgressEntity(s, "c", 1.0, 1.0, true, 10))
+        assertEquals(emptyList<Any>(), dao.mergeFromServer(listOf(ProgressEntity(s, "c", 1.0, 1.0, true, 10, finishedAt = 7))))
+        assertEquals(7L, dao.get(s, "c")!!.finishedAt)
+    }
+
+    @Test fun nextInSeries_staysInTheLibrary() = runTest {
+        db.itemDao().upsertDetails(ItemEntity(s, "v2-play", "plays", "Play 2", seriesName = "Saga", seriesSequence = "2", seriesSortKey = 2.0))
+        db.itemDao().upsertDetails(ItemEntity(s, "v3", "books", "Book 3", seriesName = "Saga", seriesSequence = "3", seriesSortKey = 3.0))
+        assertEquals("v3", db.itemDao().nextInSeries(s, "books", "saga", 1.0)!!.id)
+        assertEquals("v2-play", db.itemDao().nextInSeries(s, "plays", "Saga", 1.0)!!.id)
     }
 }

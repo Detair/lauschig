@@ -8,8 +8,8 @@ import androidx.work.NetworkType
 import androidx.work.WorkerParameters
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
+import dagger.hilt.android.qualifiers.ApplicationContext
 import io.wolftown.lauschig.absapi.library.audioFileUrl
-import io.wolftown.lauschig.absapi.library.coverUrl
 import io.wolftown.lauschig.account.AccountStore
 import io.wolftown.lauschig.connection.ConnectionState
 import io.wolftown.lauschig.db.dao.AudioFileDao
@@ -25,16 +25,22 @@ import io.wolftown.lauschig.playback.RateWindow
 import io.wolftown.lauschig.playback.StreamMonitor
 import io.wolftown.lauschig.sync.LibrarySync
 import io.wolftown.lauschig.sync.OnlineGate
+import io.wolftown.lauschig.sync.UnmeteredNetwork
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.Call
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -50,10 +56,16 @@ import javax.inject.Inject
 class DownloadEnvironment(
     val connection: Flow<ConnectionState>,
     val signedIn: suspend () -> String?,
+    /** The signed-in account has to sign in again: the server refuses its tokens for good. */
+    val needsReauth: suspend () -> Boolean = { true },
+    /** "Only over Wi-Fi" is met now ([UnmeteredNetwork]). */
+    val unmetered: () -> Boolean = { true },
     val client: (serverId: String, HttpUrl) -> OkHttpClient,
 ) {
-    @Inject constructor(apiProvider: ApiProvider, accounts: AccountStore) :
-        this(apiProvider.connection, { accounts.account.first()?.serverId }, apiProvider::clientFor)
+    @Inject constructor(@ApplicationContext context: Context, apiProvider: ApiProvider, accounts: AccountStore) : this(
+        apiProvider.connection, { accounts.account.first()?.serverId }, { accounts.needsReauth.first() },
+        { UnmeteredNetwork.isUnmetered(context) }, apiProvider::clientFor,
+    )
 }
 
 /**
@@ -61,6 +73,9 @@ class DownloadEnvironment(
  * renamed (atomically) and recorded as `localPath` once its size is verified, so an interrupted download
  * never counts as downloaded. The `.part` length on disk is the resume offset (HTTP `Range`); a server that
  * answers 200 instead of 206 makes the file restart from the beginning.
+ *
+ * [MAX_FAILURES] failed runs in a row that brought nothing new end the download. A run that got further than any before
+ * starts the count again; being offline, waiting for Wi-Fi and a stop by the system are no failures.
  *
  * A playing stream has priority ([StreamPriority], asked before every chunk): throttled, the worker waits
  * [StreamPriority.THROTTLE_DELAY_MS] per 64 KB; told to pause, it keeps the `.part` data, marks the row PAUSED with
@@ -89,6 +104,7 @@ class DownloadWorker @AssistedInject constructor(
     private lateinit var itemId: String
     /** The library item the server knows (the podcast for an episode): used for URLs and detail loads. */
     private lateinit var libraryItemId: String
+    private var wifiOnly = false
     private var title = ""
     private var lastNotify = 0L
     private var lastPersist = 0L
@@ -121,8 +137,14 @@ class DownloadWorker @AssistedInject constructor(
             ?: return back("offline")
         val client = env.client(serverId, online.baseUrl)
 
-        downloads.setState(serverId, itemId, DownloadState.RUNNING, null)
         val network = inputData.getString(KEY_NETWORK)?.let { n -> NetworkType.entries.firstOrNull { it.name == n } }
+        wifiOnly = network == NetworkType.UNMETERED
+        if (wifiOnly && !env.unmetered()) return back(WAITS_FOR_WIFI)
+
+        // RUNNING already: left behind by a process that died. Anything else changed while this waited (paused, removed).
+        val started = downloads.setStateIf(serverId, itemId, DownloadState.QUEUED, DownloadState.RUNNING, null) +
+            downloads.setStateIf(serverId, itemId, DownloadState.RUNNING, DownloadState.RUNNING, null)
+        if (started == 0) return Result.success()
         title = (parsed.episodeId?.let { episodes.get(serverId, libraryItemId, it)?.title } ?: items.get(serverId, itemId)?.title).orEmpty()
         try {
             files.awaitLocation() // a new title goes where the setting says, also right after a cold start
@@ -144,9 +166,9 @@ class DownloadWorker @AssistedInject constructor(
                 if (fresh.isEmpty()) throw e
                 downloadAll(client, online.baseUrl, fresh)
             }
-            // Best effort: a missing cover must not fail the book; the next download run retries it.
+            // Best effort: a missing cover must not fail the book; [MissingCovers] fetches it later.
             try {
-                downloadCover(client, online.baseUrl)
+                files.downloadCover(client, online.baseUrl, serverId, itemId)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -156,6 +178,8 @@ class DownloadWorker @AssistedInject constructor(
             return Result.success()
         } catch (e: StreamPriorityPause) {
             return pauseForStream(network)
+        } catch (e: WifiLost) {
+            return back(WAITS_FOR_WIFI)
         } catch (e: AccountChangedException) {
             // Its account was left. If it is still the signed-in one this is "not a server of this account" (a re-auth changed
             // an address, an old "online" state): like any network failure.
@@ -165,7 +189,8 @@ class DownloadWorker @AssistedInject constructor(
             withContext(NonCancellable) { downloads.setStateIf(serverId, itemId, DownloadState.RUNNING, DownloadState.QUEUED, null) }
             throw e
         } catch (e: FatalDownloadException) {
-            return fail(e.code)
+            // Refused although the account can still sign in: its token ran out and could not be renewed just now.
+            return if (e.code == "http_401" && !env.needsReauth()) retryOrFail(e) else fail(e.code)
         } catch (e: Exception) {
             return retryOrFail(e)
         } finally {
@@ -186,7 +211,11 @@ class DownloadWorker @AssistedInject constructor(
 
     private suspend fun retryOrFail(e: Exception): Result {
         val msg = if (isNoSpace(e)) return fail("storage_full") else e.message ?: e.javaClass.simpleName
-        return if (runAttemptCount + 1 >= MAX_ATTEMPTS) fail(msg) else back(msg)
+        val row = downloads.get(serverId, itemId) ?: return Result.success() // removed meanwhile
+        val bytes = audioFiles.forItem(serverId, itemId).sumOf { it.completedBytes }
+        val failures = if (bytes > row.bestBytes) 1 else row.failures + 1
+        downloads.setFailures(serverId, itemId, failures, maxOf(bytes, row.bestBytes))
+        return if (failures >= MAX_FAILURES) fail(msg) else back(msg)
     }
 
     /** Paused for the stream: ask whether to keep streaming or download, with the time the rest would take now. */
@@ -251,6 +280,8 @@ class DownloadWorker @AssistedInject constructor(
         val now = System.currentTimeMillis()
         if (now - lastPersist < NOTIFY_INTERVAL_MS) return
         lastPersist = now
+        // The work's own condition does not see the Wi-Fi go behind a VPN ([UnmeteredNetwork.hiddenByVpn]).
+        if (wifiOnly && !env.unmetered()) throw WifiLost()
         audioFiles.setProgress(serverId, itemId, index, fileDone)
         notify(done, total, force = true)
     }
@@ -300,7 +331,7 @@ class DownloadWorker @AssistedInject constructor(
                     for (attempt in 0..1) {
                         val req = Request.Builder().url(audioFileUrl(base, libraryItemId, f.ino))
                             .apply { if (start > 0) header("Range", "bytes=$start-") }.build()
-                        result = client.newCall(req).execute().use { resp -> receive(resp, part, start, onProgress) }
+                        result = client.newCall(req).cancelledWithCaller { call -> call.execute().use { resp -> receive(resp, part, start, onProgress) } }
                         if (result != null) break
                         start = 0 // range refused or inconsistent: restart the file within this attempt
                     }
@@ -309,6 +340,11 @@ class DownloadWorker @AssistedInject constructor(
                 if (known && total != f.sizeBytes) {
                     if (total > f.sizeBytes) part.delete()
                     throw IOException("Size mismatch for file ${f.index}: $total of ${f.sizeBytes}")
+                }
+                // Counted is what this run wrote; a run before it that had not quite ended may have written in between.
+                if (part.length() != total) {
+                    part.delete()
+                    throw IOException("File ${f.index} was written twice")
                 }
                 Files.move(part.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
                 audioFiles.setLocal(serverId, itemId, f.index, target.absolutePath, total)
@@ -355,22 +391,28 @@ class DownloadWorker @AssistedInject constructor(
         return written
     }
 
-    private suspend fun downloadCover(client: OkHttpClient, base: HttpUrl) = withContext(Dispatchers.IO) {
-        val cover = files.coverFile(serverId, itemId)
-        if (cover.isFile && cover.length() > 0) return@withContext
-        cover.parentFile!!.mkdirs()
-        val part = File(cover.path + ".part")
-        client.newCall(Request.Builder().url(coverUrl(base, libraryItemId)).build()).execute().use { resp ->
-            if (resp.code == 404) return@withContext // item without a cover
-            if (!resp.isSuccessful) throw httpError(resp.code)
-            FileOutputStream(part).use { out -> resp.body.byteStream().use { it.copyTo(out) } }
-        }
-        Files.move(part.toPath(), cover.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-    }
-
     /** 4xx (except 408/429) will not get better by retrying; 5xx and the rest are transient. */
     private fun httpError(code: Int): Exception =
         if (code in 400..499 && code != 408 && code != 429) FatalDownloadException("http_$code") else IOException("http_$code")
+
+    /**
+     * Runs [block] with this call; when the worker is stopped the call is cancelled at once. Otherwise a read on a stalled
+     * line would go on, and write into the `.part` file the next run already continues.
+     */
+    private suspend fun <T> Call.cancelledWithCaller(block: suspend (Call) -> T): T = coroutineScope {
+        val call = this@cancelledWithCaller
+        val watcher = launch(start = CoroutineStart.UNDISPATCHED) {
+            try { awaitCancellation() } finally { call.cancel() }
+        }
+        try {
+            block(call)
+        } catch (e: IOException) {
+            ensureActive() // the read ended because of the stop: a stop, not a failure
+            throw e
+        } finally {
+            watcher.cancel()
+        }
+    }
 
     companion object {
         const val KEY_SERVER = "serverId"
@@ -379,7 +421,9 @@ class DownloadWorker @AssistedInject constructor(
         const val KEY_NETWORK = "network"
         /** `DownloadEntity.error` of a download paused because the stream needed the connection. */
         const val STREAM_PRIORITY = "stream_priority"
-        const val MAX_ATTEMPTS = 5
+        /** `DownloadEntity.error` of a waiting download that needs Wi-Fi (see [UnmeteredNetwork.hiddenByVpn]). */
+        const val WAITS_FOR_WIFI = "waits_for_wifi"
+        const val MAX_FAILURES = 5
         private const val BUFFER = 64 * 1024
         private const val NOTIFY_INTERVAL_MS = 1_000L
         private val RANGE_START = Regex("""bytes\s+(\d+)-""")
@@ -388,3 +432,6 @@ class DownloadWorker @AssistedInject constructor(
 
 /** The stream stalled although the download yielded: stop this run and ask the user. */
 private class StreamPriorityPause : Exception()
+
+/** "Only over Wi-Fi", and the Wi-Fi is gone. */
+private class WifiLost : Exception()

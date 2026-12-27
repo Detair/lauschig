@@ -346,7 +346,7 @@ object Achievements {
         val firstStart = HashMap<String, Long>()
         for (s in ordered) if (s.listenedSec > 0 && s.itemKey.isNotEmpty()) firstStart.putIfAbsent(s.itemKey, s.startedAt)
         val hit = finished.asSequence()
-            .filter { f -> f.finishedAt != null && f.day != null }
+            .filter { f -> !f.marked && f.finishedAt != null && f.day != null } // ticked off is not heard in one go
             .filter { f -> firstStart[f.itemId]?.let { f.finishedAt!! - it <= ONE_GO_MS } == true }
             .minByOrNull { it.finishedAt!! }
         return AchievementState(Achievement.ONE_GO, listOfNotNull(hit?.day), null)

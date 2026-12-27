@@ -66,6 +66,8 @@ class ServiceTitleStarter(
                 Log.w(TAG, "loading details for the title failed", e)
                 null
             }?.takeIf { it.audioFiles.isNotEmpty() } ?: return Resolved.Failed(Failure.NOT_PLAYABLE)
+        } else if (base != null) {
+            item = withFreshDetails(item, loadDetails, loadItem)
         }
         val items = try {
             withContext(io) { factory.build(item, base) }

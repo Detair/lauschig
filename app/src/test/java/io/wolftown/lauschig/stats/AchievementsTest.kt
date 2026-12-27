@@ -325,6 +325,9 @@ class AchievementsTest {
         // Only the progress says it is finished: no moment, never in one go.
         val undated = evaluate(listOf(stat("1", "2026-10-01T10:00", 600.0, item = "li_b")), listOf(book("li_b", null, progressDay = "2026-10-01")))
         assertFalse(undated.getValue(Achievement.ONE_GO).unlocked)
+        // Ticked off with a date: still not heard in one go.
+        val marked = FinishedBook("li_b", "T", null, d("2026-10-02"), finishedAt = at("2026-10-02T10:00"), marked = true)
+        assertFalse(evaluate(listOf(stat("1", "2026-10-01T10:00", 600.0, item = "li_b")), listOf(marked)).getValue(Achievement.ONE_GO).unlocked)
     }
 
     // --- genres ------------------------------------------------------------------------------------------------------

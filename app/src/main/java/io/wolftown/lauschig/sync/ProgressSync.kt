@@ -91,9 +91,7 @@ class ProgressSync(
         // The server may have advanced (or auto-finished) progress from the pushes and sessions: merge its newest state.
         if (pushed || uploaded) server = fetchProgress(api)
 
-        val rows = server.map { (key, it) ->
-            ProgressEntity(serverId, key, it.currentTime, it.duration, it.isFinished, it.lastUpdate, hideFromContinue = it.hideFromContinueListening)
-        }
+        val rows = server.map { (key, it) -> it.toEntity(serverId, key) }
         val jumps = progress.mergeFromServer(rows)
             .filter { abs(it.newCurrentTimeSec - it.oldCurrentTimeSec) > JUMP_THRESHOLD_SEC }
             .map { PositionJump(it.itemId, it.oldCurrentTimeSec, it.newCurrentTimeSec) }
@@ -244,3 +242,9 @@ class ProgressSync(
         private val lock = Mutex()
     }
 }
+
+/** The server's row of the playable [key]. */
+internal fun MediaProgressDto.toEntity(serverId: String, key: String) = ProgressEntity(
+    serverId, key, currentTime, duration, isFinished, lastUpdate,
+    hideFromContinue = hideFromContinueListening, finishedAt = finishedAt?.takeIf { isFinished && it > 0 },
+)
