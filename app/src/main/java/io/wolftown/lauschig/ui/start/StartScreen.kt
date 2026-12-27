@@ -71,6 +71,7 @@ import io.wolftown.lauschig.ui.common.ProgressLine
 import io.wolftown.lauschig.ui.common.SectionHeader
 import io.wolftown.lauschig.ui.common.SeeAllButton
 import io.wolftown.lauschig.ui.common.StatePage
+import io.wolftown.lauschig.ui.common.PageTitle
 import io.wolftown.lauschig.ui.common.UNAVAILABLE_ALPHA
 import io.wolftown.lauschig.ui.common.coverModel
 import io.wolftown.lauschig.ui.extras.listenedText
@@ -96,6 +97,18 @@ data class StartUiState(
     /** The first data is not there yet (show neither sections nor "nothing listened to"). */
     val loading: Boolean = false,
 )
+
+/** The app's name as the page's title, and the way to the settings; [action] is what stands beside the gear. */
+@Composable
+internal fun StartHeader(onOpenSettings: () -> Unit, action: @Composable () -> Unit = {}) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        PageTitle(stringResource(R.string.app_name), Modifier.padding(start = Spacing.gutter).weight(1f))
+        action()
+        IconButton(onClick = onOpenSettings, modifier = Modifier.testTag("openSettings")) {
+            Icon(Icons.Rounded.Settings, stringResource(R.string.settings_title))
+        }
+    }
+}
 
 @Composable
 fun StartRoute(
@@ -135,13 +148,7 @@ fun StartRoute(
     // An episode tile opens its podcast.
     val onOpen: (String) -> Unit = { onOpenItem(PlayableKey.parse(it).libraryItemId) }
     Column(modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = Spacing.gutter).weight(1f))
-            headerAction()
-            IconButton(onClick = onOpenSettings, modifier = Modifier.testTag("openSettings")) {
-                Icon(Icons.Rounded.Settings, stringResource(R.string.settings_title))
-            }
-        }
+        StartHeader(onOpenSettings, headerAction)
         StartScreen(
             state, onOpen = onOpen, onPlay = viewModel::play, onMenu = { menuFor = it }, onOpenLibrary = onOpenLibrary,
             onOpenDiscover = onOpenDiscover, modifier = Modifier.weight(1f), playingId = playingId, onPlayPause = viewModel::playOrPause,
