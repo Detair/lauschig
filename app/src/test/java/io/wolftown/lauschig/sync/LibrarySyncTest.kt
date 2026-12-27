@@ -90,6 +90,19 @@ class LibrarySyncTest {
         { _, key -> if (requeueFails) throw IOException("no work manager") else again += key }, stamps, { now },
     )
 
+    /** The lists get more time than what somebody waits for on screen. */
+    @Test fun onlyTheLists_askThePatientApi() = runTest {
+        api.items = listOf(dto("a"))
+        api.detail = dto("a")
+        val nobody = LibrarySync(
+            { flowOf(null) }, db.libraryDao(), db.itemDao(), db.chapterDao(), db.audioFileDao(), db.progressDao(), db.downloadDao(), db.episodeDao(),
+            { block -> db.withTransaction { block() } }, lists = { flowOf(api) },
+        )
+        nobody.syncAll(s)
+        nobody.loadDetails(s, "a")
+        assertFalse("the details asked the other one", db.itemDao().get(s, "a")!!.detailsLoaded)
+    }
+
     private fun dto(id: String, series: String? = null) =
         LibraryItemDto(id, "l1", "book", 1, BookMediaDto(BookMetadataDto(title = "T$id", seriesName = series), duration = 10.0))
 
