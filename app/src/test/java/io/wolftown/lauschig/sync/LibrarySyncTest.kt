@@ -17,6 +17,7 @@ import io.wolftown.lauschig.absapi.library.LibraryApi
 import io.wolftown.lauschig.absapi.library.LibraryDto
 import io.wolftown.lauschig.absapi.library.LibraryItemDto
 import io.wolftown.lauschig.absapi.library.LibraryItemsPage
+import io.wolftown.lauschig.absapi.library.SeriesRefDto
 import io.wolftown.lauschig.db.LauschigDatabase
 import io.wolftown.lauschig.db.entities.DownloadEntity
 import io.wolftown.lauschig.db.entities.DownloadState
@@ -48,9 +49,10 @@ private class FakeLibrary : StubLibraryApi() {
     val pageSizes = mutableListOf<Int>()
 
     var libraryType = "book"
+    var libraryIds = listOf("l1")
     var recent: List<EpisodeDto>? = null
     var recentFails = false
-    override suspend fun libraries() = LibrariesResponse(listOf(LibraryDto("l1", "Bücher", libraryType, 0)))
+    override suspend fun libraries() = LibrariesResponse(libraryIds.map { LibraryDto(it, "Bücher", libraryType, 0) })
     override suspend fun items(libraryId: String, limit: Int, page: Int, minified: Int): LibraryItemsPage {
         pageSizes += limit
         if (failOnPage == page) throw IOException("boom")
@@ -77,9 +79,15 @@ class LibrarySyncTest {
 
     @After fun tearDown() = db.close()
 
+    private val again = mutableListOf<String>()
+    private var requeueFails = false
+    private val stamps = InMemorySyncStamps()
+    private var now = 1_000L
+
     private fun sync(a: LibraryApi? = api) = LibrarySync(
         { flowOf(a) }, db.libraryDao(), db.itemDao(), db.chapterDao(), db.audioFileDao(), db.progressDao(), db.downloadDao(), db.episodeDao(),
         { block -> db.withTransaction { block() } },
+        { _, key -> if (requeueFails) throw IOException("no work manager") else again += key }, stamps, { now },
     )
 
     private fun dto(id: String, series: String? = null) =
@@ -182,14 +190,15 @@ class LibrarySyncTest {
         assertFalse(db.itemDao().get(s, "pod")!!.detailsLoaded)
     }
 
-    @Test fun book_updatedAtChange_doesNotInvalidateDetails() = runTest {
+    @Test fun book_updatedAtChange_invalidatesDetails_whatIsStoredStays() = runTest {
         api.items = listOf(dto("a"))
         sync().sync_()
-        api.detail = dto("a")
+        api.detail = book("a", file(1, "i1", 10))
         sync().loadDetails(s, "a")
         api.items = listOf(dto("a").copy(updatedAt = 99))
         sync().sync_()
-        assertTrue(db.itemDao().get(s, "a")!!.detailsLoaded)
+        assertFalse(db.itemDao().get(s, "a")!!.detailsLoaded)
+        assertEquals("still playable without the server", 1, db.audioFileDao().forItem(s, "a").size)
     }
 
     @Test fun partialFetch_deletesNothing() = runTest {
@@ -342,4 +351,122 @@ class LibrarySyncTest {
     }
 
     private suspend fun LibrarySync.sync_() = syncAll(s)
+
+    private fun file(index: Int, ino: String, size: Long, exclude: Boolean = false) =
+        AudioFileDto(index, ino, 10.0, FileMetadataDto("$index.mp3", ".mp3", size), exclude = exclude)
+
+    private fun book(id: String, vararg files: AudioFileDto) =
+        LibraryItemDto(id, "l1", "book", 1, BookMediaDto(BookMetadataDto(title = "T$id"), duration = 10.0, audioFiles = files.toList()))
+
+    private suspend fun downloaded(id: String, vararg files: AudioFileDto) {
+        api.detail = book(id, *files)
+        sync().loadDetails(s, id)
+        files.forEach { db.audioFileDao().setLocal(s, id, it.index, "/$id/${it.index}", it.metadata.size) }
+        db.downloadDao().upsert(DownloadEntity(s, id, DownloadState.COMPLETE, 1))
+    }
+
+    @Test fun files_theServerLeavesOut_areNotPlayed() = runTest {
+        api.detail = book("a", file(1, "i1", 10), file(-1, "i2", 20, exclude = true), file(2, "i3", 30))
+        sync().loadDetails(s, "a")
+        assertEquals(listOf("i1", "i3"), db.audioFileDao().forItem(s, "a").map { it.ino })
+    }
+
+    @Test fun aCompleteDownload_keepsItsFilesUnderNewIds_andLoadsAReplacedOneAgain() = runTest {
+        downloaded("a", file(1, "i1", 10), file(2, "i2", 20))
+        api.detail = book("a", file(1, "x1", 10), file(2, "x2", 20))
+        sync().loadDetails(s, "a")
+        assertEquals(DownloadState.COMPLETE, db.downloadDao().get(s, "a")!!.state)
+        assertEquals(emptyList<String>(), again)
+
+        api.detail = book("a", file(1, "x1", 10), file(2, "x9", 99))
+        sync().loadDetails(s, "a")
+        assertEquals(DownloadState.QUEUED, db.downloadDao().get(s, "a")!!.state)
+        assertEquals(listOf("a"), again)
+    }
+
+    @Test fun aReplacedFile_thatCannotBeQueued_leavesThePausedDownload() = runTest {
+        downloaded("a", file(1, "i1", 10))
+        requeueFails = true
+        api.detail = book("a", file(1, "x1", 11))
+        sync().loadDetails(s, "a")
+        assertEquals(DownloadState.PAUSED, db.downloadDao().get(s, "a")!!.state)
+    }
+
+    @Test fun aLibraryThatIsGone_takesItsTitlesAlong_exceptTheUsersOwn() = runTest {
+        api.items = listOf(dto("a"), dto("b"))
+        sync().sync_()
+        db.progressDao().saveLocal(s, "b", 5.0, 10.0, false, 1)
+        api.libraryIds = listOf("l2")
+        api.items = emptyList()
+        sync().sync_()
+        assertNull(db.itemDao().get(s, "a"))
+        assertTrue(db.itemDao().get(s, "b")!!.orphaned)
+        assertEquals("its kind and name are still needed", setOf("l1", "l2"), db.libraryDao().getAll(s).map { it.id }.toSet())
+
+        db.openHelper.writableDatabase.execSQL("DELETE FROM progress")
+        sync().sync_()
+        assertEquals(listOf("l2"), db.libraryDao().getAll(s).map { it.id })
+    }
+
+    @Test fun anAnswerWithoutAnyLibrary_removesNothing() = runTest {
+        api.items = listOf(dto("a"))
+        sync().sync_()
+        api.libraryIds = emptyList()
+        sync().sync_()
+        assertNotNull(db.itemDao().get(s, "a"))
+        assertEquals(1, db.libraryDao().getAll(s).size)
+    }
+
+    @Test fun inTheBackground_theCatalogIsReadEverySixHours() = runTest {
+        api.items = listOf(dto("a"))
+        sync().syncAll(s, background = true)
+        assertEquals(1, api.pageSizes.size)
+        now += LibrarySync.CATALOG_INTERVAL_MS - 1
+        sync().syncAll(s, background = true)
+        assertEquals(1, api.pageSizes.size)
+        now += 1
+        sync().syncAll(s, background = true)
+        assertEquals(2, api.pageSizes.size)
+        sync().syncAll(s)
+        assertEquals("opened or refreshed by the user", 3, api.pageSizes.size)
+    }
+
+    @Test fun aFailedCatalog_isReadAgainNextTime() = runTest {
+        api.items = listOf(dto("a"))
+        api.failOnPage = 0
+        try { sync().syncAll(s, background = true); fail() } catch (_: IOException) {}
+        api.failOnPage = null
+        sync().syncAll(s, background = true)
+        assertNotNull(db.itemDao().get(s, "a"))
+    }
+
+    @Test fun unchangedTitles_areNotWrittenAgain() = runTest {
+        api.items = listOf(dto("a", "Saga #1"), dto("b"))
+        sync().sync_()
+        db.openHelper.writableDatabase.execSQL("CREATE TEMP TABLE writes(id TEXT)")
+        db.openHelper.writableDatabase.execSQL("CREATE TEMP TRIGGER w AFTER UPDATE ON items BEGIN INSERT INTO writes VALUES (new.id); END")
+        sync().sync_()
+        fun written() = db.openHelper.writableDatabase.query("SELECT id FROM writes").use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
+        assertEquals(emptyList<String>(), written())
+        api.items = listOf(dto("a", "Saga #1"), dto("b").copy(updatedAt = 5))
+        sync().sync_()
+        assertEquals(setOf("b"), written().toSet())
+    }
+
+    @Test fun aSeriesNameWithAComma_survivesTheNextSync() = runTest {
+        val listed = dto("a", "Er, sie und es #2")
+        api.items = listOf(listed)
+        sync().sync_()
+        api.detail = listed.copy(media = listed.media.copy(metadata = listed.media.metadata.copy(series = listOf(SeriesRefDto("s1", "Er, sie und es", "2")))))
+        sync().loadDetails(s, "a")
+        sync().sync_()
+        val row = db.itemDao().get(s, "a")!!
+        assertEquals("Er, sie und es", row.seriesName)
+        assertEquals("2", row.seriesSequence)
+        assertTrue(row.detailsLoaded)
+        // Moved to another series on the server: that one counts.
+        api.items = listOf(listed.copy(media = listed.media.copy(metadata = listed.media.metadata.copy(seriesName = "Andere #1"))))
+        sync().sync_()
+        assertEquals("Andere", db.itemDao().get(s, "a")!!.seriesName)
+    }
 }

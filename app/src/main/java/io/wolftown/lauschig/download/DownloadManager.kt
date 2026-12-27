@@ -19,6 +19,8 @@ import io.wolftown.lauschig.db.dao.AudioFileDao
 import io.wolftown.lauschig.db.dao.DownloadDao
 import io.wolftown.lauschig.db.entities.DownloadEntity
 import io.wolftown.lauschig.db.entities.DownloadState
+import io.wolftown.lauschig.sync.UnmeteredNetwork
+import io.wolftown.lauschig.tv.isTelevision
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -54,6 +56,8 @@ class DefaultDownloadManager(
     private val settings: DownloadSettings,
     /** File deletion runs here: callers (view models) are on the main thread. */
     private val io: CoroutineDispatcher,
+    /** See [UnmeteredNetwork.hiddenByVpn]. */
+    private val hiddenByVpn: () -> Boolean = { UnmeteredNetwork.hiddenByVpn(context) },
 ) : DownloadManager {
     @Inject constructor(
         @ApplicationContext context: Context,
@@ -65,6 +69,7 @@ class DefaultDownloadManager(
 
     override suspend fun enqueue(serverId: String, itemId: String, network: NetworkType?) {
         if (DeviceLibrary.isLocal(serverId, itemId)) return // already on the device; no server has it
+        if (context.isTelevision()) return // a television always streams, see [TvDownloads]
         val existing = downloads.get(serverId, itemId)
         if (existing?.state == DownloadState.COMPLETE) return
         if (existing == null || existing.state == DownloadState.PAUSED || existing.state == DownloadState.FAILED) {
@@ -72,18 +77,22 @@ class DefaultDownloadManager(
             downloads.upsert(DownloadEntity(serverId, itemId, DownloadState.QUEUED, existing?.requestedAt ?: System.currentTimeMillis()))
         }
         val required = network ?: if (settings.wifiOnly.first()) NetworkType.UNMETERED else NetworkType.CONNECTED
+        // Behind such a VPN the worker looks for the Wi-Fi itself ([DownloadWorker.KEY_NETWORK]).
+        val condition = if (required == NetworkType.UNMETERED && hiddenByVpn()) NetworkType.CONNECTED else required
         val request = OneTimeWorkRequestBuilder<DownloadWorker>()
             .setInputData(
                 workDataOf(DownloadWorker.KEY_SERVER to serverId, DownloadWorker.KEY_ITEM to itemId, DownloadWorker.KEY_NETWORK to required.name),
             )
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(required).build())
-            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(condition).build())
+            // Linear: a download may go through many runs (being offline does not end it), and must not wait hours after them.
+            .setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.SECONDS)
             .addTag(serverTag(serverId))
+            .apply { if (condition != required) addTag(WIFI_TAG) }
             .build()
         val wm = WorkManager.getInstance(context)
         val name = workName(serverId, itemId)
         val pending = wm.getWorkInfosForUniqueWorkFlow(name).first().firstOrNull { !it.state.isFinished }
-        val policy = if (replaces(pending?.state, pending?.constraints?.requiredNetworkType, network)) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP
+        val policy = if (replaces(pending?.state, pending?.let(::networkOf), network)) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP
         wm.enqueueUniqueWork(name, policy, request)
     }
 
@@ -110,6 +119,12 @@ class DefaultDownloadManager(
         }
 
     companion object {
+        /** On work that waits for any network but loads only over Wi-Fi ([UnmeteredNetwork.hiddenByVpn]). */
+        private const val WIFI_TAG = "only-unmetered"
+
+        /** The network a waiting download was queued for. */
+        private fun networkOf(work: WorkInfo) = if (WIFI_TAG in work.tags) NetworkType.UNMETERED else work.constraints.requiredNetworkType
+
         /** Unique work name of one download. */
         fun workName(serverId: String, itemId: String) = "download-$serverId-$itemId"
 

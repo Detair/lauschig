@@ -1,6 +1,5 @@
 package io.wolftown.lauschig.bookmarks
 
-import io.wolftown.lauschig.absapi.me.BookmarkDto
 import io.wolftown.lauschig.db.entities.BookmarkEntity
 import io.wolftown.lauschig.db.entities.BookmarkPending.DELETE
 import io.wolftown.lauschig.db.entities.BookmarkPending.NONE
@@ -85,7 +84,7 @@ class BookmarkRulesTest {
             row("li_1", 20.0, "gone"),         // synced, removed elsewhere
             row("li_2", 30.0, onServer = false), // synced but never on server (cannot happen for books, but must survive)
         )
-        val server = listOf(BookmarkDto("li_1", 10.0, "new", 1), BookmarkDto("li_3", 40.0, "00:40", 7))
+        val server = listOf(ServerBookmark("li_1", 10.0, "new", 1), ServerBookmark("li_3", 40.0, "00:40", 7))
 
         val plan = BookmarkRules.merge(s, local, server)
 
@@ -106,7 +105,7 @@ class BookmarkRulesTest {
             row("li_1", 20.0, pending = DELETE),               // local delete beats the server row
             row("li_1", 30.0, "edit", pending = UPSERT),       // vanished on server while edited: kept; the push PATCHes, gets 404 and creates it
         )
-        val server = listOf(BookmarkDto("li_1", 10.0, "theirs", 1), BookmarkDto("li_1", 20.0, "x", 1))
+        val server = listOf(ServerBookmark("li_1", 10.0, "theirs", 1), ServerBookmark("li_1", 20.0, "x", 1))
 
         val plan = BookmarkRules.merge(s, local, server)
 

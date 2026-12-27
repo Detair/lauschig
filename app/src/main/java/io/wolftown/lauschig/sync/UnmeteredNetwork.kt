@@ -8,15 +8,28 @@ import android.net.NetworkCapabilities
 data class NetworkFacts(val vpn: Boolean, val wifiOrEthernet: Boolean, val notMetered: Boolean, val validated: Boolean)
 
 /**
- * Whether large downloads may run now. A VPN as the default network (NetBird, how this family reaches its server) is
- * metered unless its app says otherwise, even on home Wi-Fi; so behind a VPN the decision looks at the networks under it:
- * a validated, unmetered Wi-Fi or Ethernet counts.
+ * "Only over Wi-Fi": the one rule for downloads, "download on play" and the first run of the statistics. A VPN as the
+ * default network counts as metered unless its app says otherwise (NetBird does), even on home Wi-Fi; so behind a VPN the
+ * decision looks at the networks under it: a validated, unmetered Wi-Fi or Ethernet counts.
  */
 object UnmeteredNetwork {
     fun decide(active: NetworkFacts?, all: List<NetworkFacts>): Boolean {
         if (active == null) return false
         if (active.notMetered) return true
         return active.vpn && all.any { !it.vpn && it.wifiOrEthernet && it.notMetered && it.validated }
+    }
+
+    /**
+     * True behind a VPN that counts as metered. WorkManager's own `UNMETERED` condition sees only the VPN and would never be
+     * met; a download then waits for any network and asks [isUnmetered] itself.
+     */
+    fun hiddenByVpn(context: Context): Boolean {
+        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return false
+        return try {
+            cm.activeNetwork?.let { cm.getNetworkCapabilities(it) }?.let(::facts)?.let { it.vpn && !it.notMetered } == true
+        } catch (_: SecurityException) {
+            false
+        }
     }
 
     fun facts(caps: NetworkCapabilities) = NetworkFacts(

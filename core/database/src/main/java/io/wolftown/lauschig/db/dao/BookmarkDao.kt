@@ -5,8 +5,8 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
-import io.wolftown.lauschig.absapi.me.BookmarkDto
 import io.wolftown.lauschig.bookmarks.BookmarkRules
+import io.wolftown.lauschig.bookmarks.ServerBookmark
 import io.wolftown.lauschig.db.entities.BookmarkEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -66,7 +66,7 @@ abstract class BookmarkDao {
 
     /** Applies the server list (see [BookmarkRules.merge]) against the current local state, atomically. */
     @Transaction
-    open suspend fun mergeFromServer(serverId: String, server: List<BookmarkDto>) {
+    open suspend fun mergeFromServer(serverId: String, server: List<ServerBookmark>) {
         val plan = BookmarkRules.merge(serverId, all(serverId), server)
         plan.deletes.forEach { remove(it.serverId, it.itemKey, it.timeSec) }
         plan.upserts.forEach { put(it) }

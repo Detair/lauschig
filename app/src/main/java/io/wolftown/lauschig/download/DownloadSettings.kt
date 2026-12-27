@@ -6,12 +6,13 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
+import io.wolftown.lauschig.settings.emptyWhenDamaged
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
 
-private val Context.downloadDataStore by preferencesDataStore(name = "download_settings")
+private val Context.downloadDataStore by preferencesDataStore(name = "download_settings", corruptionHandler = emptyWhenDamaged("download_settings"))
 
 /** "Download on play" while on mobile data: ask each time, download over it, or wait for Wi-Fi. */
 enum class MeteredDownload { ASK, ALWAYS, WIFI }

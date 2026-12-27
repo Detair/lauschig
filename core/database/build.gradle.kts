@@ -47,8 +47,6 @@ room {
 
 dependencies {
     api(project(":core:model"))
-    // BookmarkDao.mergeFromServer takes the server's BookmarkDto list.
-    api(project(":abs-api"))
 
     api(libs.androidx.room.runtime)
     api(libs.androidx.room.ktx)

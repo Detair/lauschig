@@ -1,7 +1,6 @@
 package io.wolftown.lauschig.net
 
 import io.wolftown.lauschig.absapi.admin.AdminApi
-import io.wolftown.lauschig.absapi.auth.AuthApi
 import io.wolftown.lauschig.absapi.library.LibraryApi
 import io.wolftown.lauschig.absapi.me.MeApi
 import io.wolftown.lauschig.account.Account
@@ -34,12 +33,12 @@ class ApiProviderTest {
             awaitCancellation()
         }
         val provider = ApiProvider(upstream, OkHttpClient(), FakeAccountStore().apply { acc.value = a }, backgroundScope)
-        var auth: AuthApi? = null
+        var other: LibraryApi? = null
         var lib: LibraryApi? = null
-        backgroundScope.launch { provider.authApi.collect { auth = it } }
+        backgroundScope.launch { provider.libraryApi(a.serverId).collect { other = it } }
         backgroundScope.launch { provider.libraryApi(a.serverId).collect { lib = it } }
         assertEquals(1, subscriptions)
-        assertNotNull(auth)
+        assertNotNull(other)
         assertNotNull(lib)
     }
 
@@ -115,12 +114,16 @@ class ApiProviderTest {
         }
         val store = FakeAccountStore().apply { acc.value = a }
         val provider = ApiProvider(upstream, OkHttpClient(), store, backgroundScope)
-        val clients = mutableListOf<AuthApi>()
-        backgroundScope.launch { provider.authApi.collect { if (it != null) clients += it } }
-        assertEquals(1, clients.size)
+        val ofA = mutableListOf<io.wolftown.lauschig.absapi.me.MeApi?>()
+        val ofB = mutableListOf<io.wolftown.lauschig.absapi.me.MeApi?>()
+        backgroundScope.launch { provider.meApi(a.serverId).collect { ofA += it } }
+        backgroundScope.launch { provider.meApi(b.serverId).collect { ofB += it } }
+        assertNotNull(ofA.last())
+        assertEquals(listOf(null), ofB.distinct())
         store.acc.value = b
-        assertEquals(2, clients.size)
-        assertNotSame(clients[0], clients[1])
+        assertEquals(null, ofA.last())
+        assertNotNull(ofB.last())
+        assertNotSame(ofA.filterNotNull().single(), ofB.last())
     }
 
     @Test

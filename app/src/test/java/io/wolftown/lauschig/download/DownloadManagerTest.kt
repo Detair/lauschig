@@ -88,4 +88,17 @@ class DownloadManagerTest {
         assertFalse(dir.exists())
         assertTrue("file deletion must run on the IO dispatcher", dispatched > 0)
     }
+
+    /** Behind a VPN that counts as metered the system's own condition would never be met: the worker looks itself. */
+    @Test fun onlyOverWifi_behindAVpn_waitsForAnyNetwork_andAnOverrideStillReplacesIt() = runBlocking {
+        val files = DownloadFiles(File(ctx.cacheDir, "dm-vpn"), db.audioFileDao())
+        val m = DefaultDownloadManager(ctx, db.downloadDao(), db.audioFileDao(), files, DownloadSettings(ctx), kotlinx.coroutines.Dispatchers.IO) { true }
+        m.enqueue(s, "it", NetworkType.UNMETERED)
+        val first = waiting()
+        assertEquals(NetworkType.CONNECTED, first.constraints.requiredNetworkType)
+        m.enqueue(s, "it", NetworkType.UNMETERED)
+        assertEquals("the same wish keeps it", first.id, waiting().id)
+        m.enqueue(s, "it", NetworkType.CONNECTED)
+        assertTrue("now, over any network", first.id != waiting().id)
+    }
 }

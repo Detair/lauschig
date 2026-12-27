@@ -148,7 +148,7 @@ class LocalLibraryScanner(
             )
         }
         val chapters = meta.chapters.mapIndexed { i, c -> ChapterEntity(dev, id, i, c.startSec, c.endSec, c.title) }
-        dao.putTitleRows(LocalTitleRows(LocalTitleEntity(id, treeUri, g.groupKey, g.relativePath, signature, now), item, files, chapters))
+        dao.putTitleRows(LocalTitleRows(LocalTitleEntity(id, treeUri, g.groupKey, g.relativePath, signature), item, files, chapters))
         return true
     }
 

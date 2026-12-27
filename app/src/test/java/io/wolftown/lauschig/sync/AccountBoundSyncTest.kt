@@ -258,7 +258,7 @@ class AccountBoundSyncTest {
         SyncWorker(
             c, p, store, librarySync(), progressSync(), bus, gate,
             EpisodeAutoDownloader(flowOf(AutoDownloadMode.entries.first { it.count > 0 }), db.episodeDao(), db.progressDao(), db.downloadDao(), noDownloads, { emptySet() }, {}),
-            bookmarkSync(), collectionSync(), listeningSync(),
+            bookmarkSync(), collectionSync(), listeningSync(), io.wolftown.lauschig.download.noMissingCovers(db),
         )
     }
 

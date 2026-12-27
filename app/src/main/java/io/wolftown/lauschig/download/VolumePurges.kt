@@ -5,11 +5,12 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
+import io.wolftown.lauschig.settings.emptyWhenDamaged
 import kotlinx.coroutines.flow.first
 import javax.inject.Inject
 import javax.inject.Singleton
 
-private val Context.volumePurgeDataStore by preferencesDataStore(name = "volume_purges")
+private val Context.volumePurgeDataStore by preferencesDataStore(name = "volume_purges", corruptionHandler = emptyWhenDamaged("volume_purges"))
 
 /**
  * Download roots on volumes that were not there when an account's data was purged (an SD card that was out): the purge

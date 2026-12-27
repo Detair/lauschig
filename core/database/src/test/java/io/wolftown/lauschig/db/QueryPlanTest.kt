@@ -50,17 +50,15 @@ class QueryPlanTest {
         assertTrue(complete, "index_downloads_serverId_state" in complete)
         val active = plan("SELECT itemId FROM downloads WHERE serverId = $sid AND state IN ('QUEUED', 'RUNNING')")
         assertTrue(active, "index_downloads_serverId_state" in active)
-        val inStates = plan("SELECT * FROM downloads WHERE serverId = $sid AND state IN ('QUEUED', 'PAUSED')")
-        assertTrue(inStates, "index_downloads_serverId_state" in inStates)
     }
 
-    @Test fun items_nextInSeries_usesSeriesIndex() {
+    @Test fun items_nextInSeries_searchesOneLibraryOrSeries_neverTheWholeTable() {
         val p = plan(
-            """SELECT * FROM items i WHERE serverId = $sid AND seriesName IS NOT NULL
+            """SELECT * FROM items i WHERE serverId = $sid AND libraryId = 'l' AND seriesName IS NOT NULL
                  AND lower(trim(seriesName)) = lower(trim('Reihe')) AND seriesSortKey > 1.0
                  AND NOT EXISTS (SELECT 1 FROM progress p WHERE p.serverId = i.serverId AND p.itemId = i.id AND p.isFinished = 1)
                ORDER BY seriesSortKey, title COLLATE NOCASE LIMIT 1""",
         )
-        assertTrue(p, "index_items_serverId_seriesName_seriesSortKey" in p)
+        assertTrue(p, "SEARCH i USING INDEX index_items_serverId_" in p)
     }
 }

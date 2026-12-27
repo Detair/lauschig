@@ -47,6 +47,7 @@ import kotlin.time.Duration.Companion.milliseconds
 class SyncWorkerTest {
     private lateinit var db: LauschigDatabase
     private val calls = AtomicInteger()
+    private val catalogReads = AtomicInteger()
     private val ctx get() = ApplicationProvider.getApplicationContext<Context>()
 
     @Before fun setUp() {
@@ -56,8 +57,8 @@ class SyncWorkerTest {
     @After fun tearDown() = db.close()
 
     private val lib = object : StubLibraryApi() {
-        override suspend fun libraries(): LibrariesResponse { calls.incrementAndGet(); return LibrariesResponse(emptyList()) }
-        override suspend fun items(libraryId: String, limit: Int, page: Int, minified: Int) = LibraryItemsPage(emptyList(), 0, limit, page)
+        override suspend fun libraries(): LibrariesResponse { calls.incrementAndGet(); return LibrariesResponse(listOf(io.wolftown.lauschig.absapi.library.LibraryDto("l", "L", "book", 0))) }
+        override suspend fun items(libraryId: String, limit: Int, page: Int, minified: Int): LibraryItemsPage { catalogReads.incrementAndGet(); return LibraryItemsPage(emptyList(), 0, limit, page) }
         override suspend fun recentEpisodes(id: String, limit: Int, page: Int): io.wolftown.lauschig.absapi.library.RecentEpisodesResponse = error("unused")
         override suspend fun item(id: String, expanded: Int): LibraryItemDto = error("unused")
         override suspend fun authors(id: String): io.wolftown.lauschig.absapi.library.AuthorsResponse = throw UnsupportedOperationException()
@@ -93,29 +94,32 @@ class SyncWorkerTest {
         }
     }
 
-    private suspend fun runWorker(gate: OnlineGate): ListenableWorker.Result {
+    private val stamps = InMemorySyncStamps()
+
+    private suspend fun runWorker(background: Boolean = false, gate: OnlineGate): ListenableWorker.Result {
         val store = FakeAccountStore()
         store.acc.value = Account("aaaaaaaaaaaaaaaa", "u", "n", false, ServerAddresses(null, null), emptySet())
         val factory = object : WorkerFactory() {
             override fun createWorker(c: Context, name: String, p: WorkerParameters) = SyncWorker(
                 c, p, store,
-                LibrarySync({ flowOf(lib) }, db.libraryDao(), db.itemDao(), db.chapterDao(), db.audioFileDao(), db.progressDao(), db.downloadDao(), db.episodeDao(), { it() }),
+                LibrarySync({ flowOf(lib) }, db.libraryDao(), db.itemDao(), db.chapterDao(), db.audioFileDao(), db.progressDao(), db.downloadDao(), db.episodeDao(), { it() }, stamps = stamps),
                 ProgressSync({ flowOf(me) }, db.progressDao(), db.sessionDao(), db.itemDao(), db.episodeDao(), { DeviceInfoDto() }),
                 PositionJumpBus(), gate,
                 EpisodeAutoDownloader(kotlinx.coroutines.flow.flow { order += "autoDownload"; emit(AutoDownloadMode.OFF) }, db.episodeDao(), db.progressDao(), db.downloadDao(), noDownloads, { emptySet() }, {}),
                 BookmarkSync({ flowOf(me) }, db.bookmarkDao()),
                 CollectionSync({ flowOf(lib) }, db.libraryDao(), db.collectionDao(), db.episodeDao(), db.audioFileDao()) { it() },
                 ListeningSessionSync({ flowOf(listeningApi) }, db.listeningSessionDao(), db.sessionDao(), InMemorySyncStamps(), { true }),
+                io.wolftown.lauschig.download.noMissingCovers(db),
             )
         }
-        return TestListenableWorkerBuilder<SyncWorker>(ctx).setWorkerFactory(factory).build().doWork()
+        return TestListenableWorkerBuilder<SyncWorker>(ctx, androidx.work.workDataOf(SyncWorker.KEY_BACKGROUND to background)).setWorkerFactory(factory).build().doWork()
     }
 
     @Test fun coldStart_waitsForOnline_thenSyncs() = runBlocking {
         val online = MutableStateFlow(false)
         val gate = OnlineGate { withTimeoutOrNull(2_000.milliseconds) { online.first { it } } != null }
         val job = launch { delay(100.milliseconds); online.value = true }
-        val r = runWorker(gate)
+        val r = runWorker(gate = gate)
         job.join()
         assertEquals(ListenableWorker.Result.success(), r)
         assertEquals(1, calls.get())
@@ -139,5 +143,15 @@ class SyncWorkerTest {
         val r = runWorker { false }
         assertEquals(ListenableWorker.Result.retry(), r)
         assertEquals(0, calls.get())
+    }
+
+    @Test fun thePeriodicRun_readsTheCatalogOnlyNowAndThen_anyOtherRunAlways() = runBlocking {
+        runWorker(background = true) { true }
+        assertEquals(1, catalogReads.get())
+        runWorker(background = true) { true }
+        assertEquals("read a moment ago", 1, catalogReads.get())
+        assertEquals("the libraries are asked for all the same", 2, calls.get())
+        runWorker { true }
+        assertEquals(2, catalogReads.get())
     }
 }

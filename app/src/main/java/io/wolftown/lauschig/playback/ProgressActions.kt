@@ -9,6 +9,7 @@ import io.wolftown.lauschig.db.dao.SessionDao
 import io.wolftown.lauschig.db.entities.ProgressEntity
 import io.wolftown.lauschig.net.ApiProvider
 import io.wolftown.lauschig.sync.SyncTrigger
+import io.wolftown.lauschig.sync.toEntity
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -89,7 +90,7 @@ class ProgressActions(
             player.seekTo(dto.currentTime)
             delay(settleMs) // the tracker saves a title moved while paused; the server's row is written after that
         }
-        val row = ProgressEntity(serverId, itemId, dto.currentTime, dto.duration, dto.isFinished, dto.lastUpdate, hideFromContinue = dto.hideFromContinueListening)
+        val row = dto.toEntity(serverId, itemId)
         val session = newestUnsyncedSession(serverId, itemId)
         if (session != null && session >= dto.lastUpdate) {
             // What was heard here is still to be uploaded and newer: it would move the server's progress back to this

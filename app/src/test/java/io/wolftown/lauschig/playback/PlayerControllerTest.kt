@@ -1103,4 +1103,63 @@ class PlayerControllerTest {
         throttled.value = false
         assertFalse(c.state.value.downloadThrottled)
     }
+
+    private fun ItemWithDetails.details(loaded: Boolean) = ItemWithDetails(item.copy(detailsLoaded = loaded), chapters, audioFiles, progress, download)
+    private fun FakeFacade.inos() = items.map { it.localConfiguration!!.uri.toString().substringAfter("/file/").substringBefore('/').substringBefore('?').substringBefore('#') }
+    private fun remote(i: Int, dur: Double, ino: String) = AudioFileEntity(s, "it", i, ino, dur, 1, "mp3", null)
+
+    @Test fun play_aStreamWhoseDetailsChanged_readsThemFirst_andStartsWithTheOldOnesWithoutAnAnswer() = runTest {
+        val f = FakeFacade()
+        var stored = item(listOf(remote(0, 600.0, "old"))).details(false)
+        val c = controller(f, { stored }, base = home, loadDetails = { _, _ -> stored = item(listOf(remote(0, 600.0, "new"))).details(true) })
+        c.play(s, "it")
+        assertEquals(listOf("new"), f.inos())
+
+        val g = FakeFacade()
+        controller(g, { item(listOf(remote(0, 600.0, "old"))).details(false) }, base = home, loadDetails = { _, _ -> error("down") }).play(s, "it")
+        assertEquals(listOf("old"), g.inos())
+
+        val h = FakeFacade()
+        controller(h, { item(listOf(remote(0, 600.0, "old"))).details(false) }, base = home, loadDetails = { _, _ -> kotlinx.coroutines.awaitCancellation() }).play(s, "it")
+        testScheduler.advanceTimeBy(5_000)
+        assertEquals("a server that does not answer holds nothing up for long", listOf("old"), h.inos())
+    }
+
+    @Test fun play_offline_neverAsksForChangedDetails() = runTest {
+        val f = FakeFacade()
+        controller(f, { item(listOf(file(0, 600.0))).details(false) }, loadDetails = { _, _ -> error("asked") }).play(s, "it")
+        assertEquals(1, f.items.size)
+        assertTrue(f.playWhenReady)
+    }
+
+    @Test fun aRefusedStream_loadsTheReplacedFiles_onceAtTheSamePlace_withoutStartingPlayback() = runTest {
+        val f = FakeFacade()
+        var stored = item(listOf(remote(0, 600.0, "a"), remote(1, 1200.0, "b"))).details(true)
+        var asked = 0
+        val c = controller(f, { stored }, base = home, loadDetails = { _, _ ->
+            asked++
+            stored = item(listOf(remote(0, 600.0, "a2"), remote(1, 1200.0, "b2"))).details(true)
+        })
+        c.play(s, "it")
+        c.seekTo(700.0)
+        c.pause()
+        f.errorCb(httpStatus)
+        assertEquals(listOf("a2", "b2"), f.inos())
+        assertEquals(1 to 100_000L, f.started)
+        assertFalse(f.playWhenReady)
+        assertEquals("never forced to play", 1, f.playCalls)
+        f.errorCb(httpStatus)
+        assertEquals("asked once per title", 1, asked)
+        assertEquals(2, f.setCalls)
+    }
+
+    @Test fun aRefusedStream_ofUnchangedFiles_isLeftAlone() = runTest {
+        val f = FakeFacade()
+        val c = controller(f, { item(listOf(remote(0, 1800.0, "a"))).details(true) }, base = home)
+        c.play(s, "it")
+        f.errorCb(httpStatus)
+        assertEquals(1, f.setCalls)
+    }
+
+    private val httpStatus = androidx.media3.common.PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
 }

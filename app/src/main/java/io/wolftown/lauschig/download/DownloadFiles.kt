@@ -153,6 +153,14 @@ class DownloadFiles(
         SERVER_ID.matches(serverId) && ITEM_ID.matches(itemId) &&
             (try { existingItemDirs(serverId, itemId) } catch (e: FatalDownloadException) { emptyList() }).size > 1
 
+    /** True if every file of [itemId] is recorded as on the device and its directory holds audio beside them. Blocking. */
+    suspend fun hasLeftovers(serverId: String, itemId: String): Boolean {
+        val recorded = audioFiles.forItem(serverId, itemId).map { File(it.localPath ?: return false).canonicalPath }.toSet()
+        if (recorded.isEmpty()) return false
+        val dirs = try { existingItemDirs(serverId, itemId) } catch (e: FatalDownloadException) { return false }
+        return dirs.any { d -> d.listFiles().orEmpty().any { it.name != COVER && it.canonicalPath !in recorded } }
+    }
+
     /** Deletes the title's directory on every mounted volume; invalid ids have none, so there is nothing to delete. */
     fun deleteItem(serverId: String, itemId: String) {
         if (!SERVER_ID.matches(serverId) || !ITEM_ID.matches(itemId)) return

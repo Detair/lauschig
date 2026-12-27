@@ -1,5 +1,8 @@
 package io.wolftown.lauschig.playback
 
+import io.wolftown.lauschig.diagnostics.Log
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 import io.wolftown.lauschig.db.dao.EpisodeDao
 import io.wolftown.lauschig.db.dao.ItemDao
 import io.wolftown.lauschig.db.dao.ItemWithDetails
@@ -34,4 +37,28 @@ suspend fun loadPlayable(items: ItemDao, episodes: EpisodeDao, serverId: String,
         items.observeProgress(serverId, key).first(),
         items.observeDownload(serverId, key).first(),
     )
+}
+
+/** How long the start of a stream waits for changed details; after that it starts with what is stored. */
+private const val FRESH_DETAILS_WAIT_MS = 4_000L
+
+/**
+ * [item] about to be streamed: if it changed on the server since its details were stored, they are read again first (its
+ * files may have new ids, a chapter another place). Best effort: without an answer in time the stored ones are used.
+ */
+internal suspend fun withFreshDetails(
+    item: ItemWithDetails,
+    loadDetails: suspend (serverId: String, key: String) -> Unit,
+    loadItem: suspend (serverId: String, key: String) -> ItemWithDetails?,
+): ItemWithDetails {
+    if (item.item.detailsLoaded) return item
+    return try {
+        withTimeoutOrNull(FRESH_DETAILS_WAIT_MS) { loadDetails(item.item.serverId, item.item.id) }
+        loadItem(item.item.serverId, item.item.id)?.takeIf { it.audioFiles.isNotEmpty() } ?: item
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w("PlayableLoader", "refreshing the details before the stream failed", e)
+        item
+    }
 }

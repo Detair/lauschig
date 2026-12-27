@@ -8,6 +8,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import androidx.work.workDataOf
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.wolftown.lauschig.connection.ConnectionState
 import io.wolftown.lauschig.net.ApiProvider
@@ -51,7 +52,7 @@ class SyncScheduler @Inject constructor(
 
     /**
      * One-time sync (e.g. right after login); returns immediately, the work runs in WorkManager. Also schedules the
-     * periodic sync again if a sign-out cancelled it (KEEP: an existing schedule stays as it is).
+     * periodic sync again if a sign-out cancelled it (an existing schedule keeps its rhythm).
      */
     override fun syncNow() {
         val wm = WorkManager.getInstance(context)
@@ -66,9 +67,11 @@ class SyncScheduler @Inject constructor(
         WorkManager.getInstance(context).getWorkInfosForUniqueWorkFlow(NOW).map { infos -> infos.any { !it.state.isFinished } }.distinctUntilChanged()
 
     private fun schedulePeriodic(wm: WorkManager) {
+        // UPDATE keeps the rhythm of an existing schedule, but an install from before [SyncWorker.KEY_BACKGROUND] gets it too.
         wm.enqueueUniquePeriodicWork(
-            PERIODIC, ExistingPeriodicWorkPolicy.KEEP,
-            PeriodicWorkRequestBuilder<SyncWorker>(15, TimeUnit.MINUTES).setConstraints(constraints).build(),
+            PERIODIC, ExistingPeriodicWorkPolicy.UPDATE,
+            PeriodicWorkRequestBuilder<SyncWorker>(15, TimeUnit.MINUTES).setConstraints(constraints)
+                .setInputData(workDataOf(SyncWorker.KEY_BACKGROUND to true)).build(),
         )
     }
 

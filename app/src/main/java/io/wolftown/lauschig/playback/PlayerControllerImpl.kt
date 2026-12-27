@@ -9,6 +9,7 @@ import io.wolftown.lauschig.connection.CONNECTION_ANSWER_WAIT_MS
 import io.wolftown.lauschig.connection.ConnectionState
 import io.wolftown.lauschig.connection.awaitOnlineAnswer
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import io.wolftown.lauschig.db.dao.AudioFileDao
 import io.wolftown.lauschig.db.dao.EpisodeDao
 import io.wolftown.lauschig.db.dao.ItemDao
@@ -130,6 +131,9 @@ class PlayerControllerImpl(
         val items: List<MediaItem>,
     ) {
         val chapterEnds: List<Double> = item.chapters.map { it.endSec }
+
+        /** [reloadReplacedFiles] has asked the server for this title. */
+        var reloaded = false
     }
 
     /** The scope's dispatcher (main in the app): [stop] runs there like every other call. */
@@ -176,7 +180,10 @@ class PlayerControllerImpl(
             _state.update { it.copy(isPlaying = false, isLoading = false, error = R.string.error_playback_failed) }
             // A stream that ran dry at an old address (home LAN, now in the car): move to the new one. It plays on only
             // because ExoPlayer still wants to (playWhenReady survives the error); nothing here ever starts playback.
-            if (code in IO_ERRORS && facade.streamBase() != null) applyPendingBase()
+            if (code in IO_ERRORS && facade.streamBase() != null) {
+                applyPendingBase()
+                if (code == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS) reloadReplacedFiles()
+            }
         }
         facade.setOnDisconnected {
             // The service is gone; forget the loaded item so the next play() rebuilds the queue.
@@ -254,6 +261,8 @@ class PlayerControllerImpl(
                     fail(R.string.error_item_not_playable)
                     return@launch
                 }
+            } else if (base != null && !deviceTitle) {
+                item = withFreshDetails(item, loadDetails, loadItem)
             }
             val items = try {
                 withContext(io) { factory.build(item, base) }
@@ -386,6 +395,47 @@ class PlayerControllerImpl(
         }
         refresh()
         return true
+    }
+
+    /**
+     * The server refused a file: it may have been replaced there, and has another id now. The details are read again (once
+     * per loaded title); if the files are others, the queue is built anew at the same place. As with every new source,
+     * whether it plays on is up to the player (playWhenReady is kept): nothing here starts playback.
+     */
+    private fun reloadReplacedFiles() {
+        val c = current ?: return
+        val key = c.item.item
+        if (c.reloaded || !c.streaming || DeviceLibrary.isLocal(key.serverId, key.id)) return
+        c.reloaded = true
+        scope.launch {
+            val fresh = try {
+                loadDetails(key.serverId, key.id)
+                loadItem(key.serverId, key.id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "loading details after a refused stream failed", e)
+                null
+            } ?: return@launch
+            val base = facade.streamBase() ?: return@launch
+            if (current !== c || fresh.audioFiles.isEmpty() || fresh.audioFiles.map { it.index to it.ino } == c.item.audioFiles.map { it.index to it.ino }) return@launch
+            val items = try {
+                withContext(io) { factory.build(fresh, base) }
+            } catch (e: PlaybackUnavailableException) {
+                return@launch
+            }
+            if (current !== c || !facade.hasMedia()) return@launch
+            Log.i(TAG, "the files of the title were replaced on the server: loading the new ones")
+            val snap = facade.snapshot()
+            val mapper = TimelineMapper(fresh.audioFiles)
+            val (index, offsetMs) = mapper.toFile(c.mapper.toGlobal(snap.mediaIndex, snap.positionMs))
+            val next = Current(fresh, mapper, c.coverPath, c.streaming, base, items).apply { reloaded = true }
+            current = next
+            facade.setMediaItems(items, index, offsetMs)
+            _state.update { it.copy(error = null) }
+            refresh()
+            watchDownloads(next)
+        }
     }
 
     private fun isStream(item: MediaItem) = item.localConfiguration?.uri?.scheme.let { it == "http" || it == "https" }

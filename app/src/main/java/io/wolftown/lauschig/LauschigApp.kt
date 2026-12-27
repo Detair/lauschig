@@ -51,6 +51,8 @@ class LauschigApp : Application(), Configuration.Provider, SingletonImageLoader.
     @Inject lateinit var accountState: io.wolftown.lauschig.account.AccountStateCleaner
     @Inject lateinit var switchedDownloads: io.wolftown.lauschig.download.SwitchedDownloads
 
+    @Inject lateinit var tvDownloads: io.wolftown.lauschig.download.TvDownloads
+
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder().setWorkerFactory(workerFactory).build()
 
@@ -85,6 +87,15 @@ class LauschigApp : Application(), Configuration.Provider, SingletonImageLoader.
                 throw e
             } catch (e: Exception) {
                 io.wolftown.lauschig.diagnostics.Log.w("LauschigApp", "account data cleanup failed", e)
+            }
+        }
+        scope.launch {
+            try {
+                tvDownloads.removeAll()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                io.wolftown.lauschig.diagnostics.Log.w("LauschigApp", "downloads of the television not removed", e)
             }
         }
         // The player state is main-thread bound; the prefetcher only reads it.

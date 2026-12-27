@@ -2,7 +2,6 @@ package io.wolftown.lauschig.download
 
 import io.wolftown.lauschig.local.DeviceLibrary
 import android.content.Context
-import android.net.ConnectivityManager
 import io.wolftown.lauschig.diagnostics.Log
 import androidx.work.NetworkType
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -16,8 +15,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import io.wolftown.lauschig.sync.UnmeteredNetwork
+import io.wolftown.lauschig.tv.isTelevision
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -52,10 +54,11 @@ class PlayDownloadStarter(
         downloads: DownloadManager,
         prompts: DownloadPrompts,
     ) : this(
-        enabled = settings.downloadOnPlay,
+        // A television has no downloads: nothing there shows, stops or deletes them.
+        enabled = if (context.isTelevision()) flowOf(false) else settings.downloadOnPlay,
         metered = settings.meteredOnPlay,
         setMetered = settings::setMeteredOnPlay,
-        isMetered = { context.getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered ?: true },
+        isMetered = { !UnmeteredNetwork.isUnmetered(context) },
         row = downloadDao::get,
         describe = { serverId, itemId ->
             loadPlayable(itemDao, episodeDao, serverId, itemId)?.let { it.item.title to it.audioFiles.sumOf { f -> f.sizeBytes } }

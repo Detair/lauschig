@@ -60,5 +60,5 @@ class NextVolumePrefetcher @Inject constructor(
 suspend fun nextVolume(items: ItemDao, serverId: String, itemId: String) = items.get(serverId, itemId)?.let { cur ->
     val name = cur.seriesName?.takeIf { it.isNotBlank() } ?: return@let null
     val key = cur.seriesSortKey ?: return@let null
-    items.nextInSeries(serverId, name, key)
+    items.nextInSeries(serverId, cur.libraryId, name, key)
 }

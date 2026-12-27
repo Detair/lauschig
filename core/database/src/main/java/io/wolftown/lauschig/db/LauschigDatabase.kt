@@ -1,9 +1,12 @@
 package io.wolftown.lauschig.db
 
 import androidx.room.AutoMigration
+import androidx.room.DeleteColumn
 import androidx.room.Database
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
+import androidx.room.migration.AutoMigrationSpec
+import androidx.sqlite.db.SupportSQLiteDatabase
 import io.wolftown.lauschig.db.dao.AccountDataDao
 import io.wolftown.lauschig.db.dao.AudioFileDao
 import io.wolftown.lauschig.db.dao.CatalogDao
@@ -44,6 +47,21 @@ import io.wolftown.lauschig.db.entities.LocalTitleEntity
 import io.wolftown.lauschig.db.entities.ListeningSessionEntity
 import io.wolftown.lauschig.db.entities.AchievementSeenEntity
 import io.wolftown.lauschig.db.entities.ListenLogEntity
+import io.wolftown.lauschig.local.DeviceLibrary
+
+/**
+ * Drops columns nothing read, and has the details of every title fetched once more: those stored so far may hold files that
+ * are excluded on the server, or file ids it no longer knows. What is stored stays until then, so nothing is missing offline.
+ * Device titles have no server to ask; theirs come from the scan.
+ */
+@DeleteColumn(tableName = "episodes", columnName = "season")
+@DeleteColumn(tableName = "episodes", columnName = "episode")
+@DeleteColumn(tableName = "local_titles", columnName = "scannedAt")
+class To13 : AutoMigrationSpec {
+    override fun onPostMigrate(db: SupportSQLiteDatabase) {
+        db.execSQL("UPDATE items SET detailsLoaded = 0 WHERE serverId != '${DeviceLibrary.SERVER_ID}'")
+    }
+}
 
 @Database(
     entities = [
@@ -54,9 +72,9 @@ import io.wolftown.lauschig.db.entities.ListenLogEntity
         LocalFolderEntity::class, LocalTitleEntity::class, ListeningSessionEntity::class, AchievementSeenEntity::class,
         ListenLogEntity::class,
     ],
-    version = 12,
+    version = 13,
     exportSchema = true,
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8), AutoMigration(from = 8, to = 9), AutoMigration(from = 9, to = 10), AutoMigration(from = 10, to = 11), AutoMigration(from = 11, to = 12)],
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8), AutoMigration(from = 8, to = 9), AutoMigration(from = 9, to = 10), AutoMigration(from = 10, to = 11), AutoMigration(from = 11, to = 12), AutoMigration(from = 12, to = 13, spec = To13::class)],
 )
 @TypeConverters(Converters::class)
 abstract class LauschigDatabase : RoomDatabase() {

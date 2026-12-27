@@ -110,7 +110,7 @@ fun otherProfilesBytes(accounts: AccountStore, bytes: suspend (serverId: String)
 
 /** Maps a row to its status; the reasons are the worker's machine codes (see [DownloadWorker]). */
 fun entryStatus(row: DownloadEntryRow): EntryStatus = when (row.state) {
-    DownloadState.QUEUED -> EntryStatus.Queued(waitingForNetwork = row.error == OFFLINE, retrying = row.error != null && row.error != OFFLINE)
+    DownloadState.QUEUED -> EntryStatus.Queued(waitingForNetwork = row.error in WAITING, retrying = row.error != null && row.error !in WAITING)
     DownloadState.RUNNING -> EntryStatus.Running(if (row.bytesTotal > 0) (row.bytesDone * 100 / row.bytesTotal).toInt().coerceIn(0, 100) else 0)
     DownloadState.PAUSED -> EntryStatus.Paused(forStream = row.error == DownloadWorker.STREAM_PRIORITY)
     DownloadState.FAILED -> EntryStatus.Failed(
@@ -124,6 +124,7 @@ fun entryStatus(row: DownloadEntryRow): EntryStatus = when (row.state) {
 }
 
 private const val OFFLINE = "offline"
+private val WAITING = setOf(OFFLINE, DownloadWorker.WAITS_FOR_WIFI)
 private const val FREE_SPACE_REFRESH_MS = 30_000L
 
 /**

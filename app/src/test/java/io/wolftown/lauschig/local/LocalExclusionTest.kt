@@ -227,7 +227,7 @@ class LocalExclusionTest {
         seedLocal()
         db.localLibraryDao().putTitleRows(
             io.wolftown.lauschig.db.dao.LocalTitleRows(
-                io.wolftown.lauschig.db.entities.LocalTitleEntity(local, "content://tree/x", "dir:a", "a", "sig", 1),
+                io.wolftown.lauschig.db.entities.LocalTitleEntity(local, "content://tree/x", "dir:a", "a", "sig"),
                 ItemEntity(dev, local, DeviceLibrary.LIBRARY_ID, "Momo", detailsLoaded = true),
                 listOf(io.wolftown.lauschig.db.entities.AudioFileEntity(dev, local, 1, "doc", 10.0, 5, "mp3", "content://fake/doc", 5)),
                 emptyList(),
