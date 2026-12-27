@@ -1,5 +1,6 @@
 package io.wolftown.lauschig.connection
 
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -32,3 +33,30 @@ suspend fun awaitOnlineAnswer(connection: Flow<ConnectionState>, checking: Flow<
         // (`ApiProvider` publishes the answer first): the answer is what the state says now, not what combine last saw.
         connection.first() as? ConnectionState.Online
     }
+
+/** The pause before [reachServerNow] asks a second time: one failed probe is often just a busy link. */
+private const val SECOND_TRY_MS = 1_000L
+
+/**
+ * Whether the server answers right now, for something the user is waiting for. The shared [connection] can still say
+ * "online" for a server that has just gone (with one address it is not polled), so this asks the server ([resolve]) and
+ * lets the shared state follow through [recheck] if it says something else. Takes at most [maxMs] for the answer.
+ */
+suspend fun reachServerNow(resolve: suspend () -> ConnectionState, connection: Flow<ConnectionState>, recheck: () -> Unit, maxMs: Long): Boolean {
+    val found = withTimeoutOrNull(maxMs) {
+        resolve() as? ConnectionState.Online ?: run {
+            delay(SECOND_TRY_MS)
+            resolve() as? ConnectionState.Online
+        }
+    }
+    if (found == null) {
+        recheck()
+        return false
+    }
+    // Requests go where the shared state points: it has to be there before anything starts.
+    if (withTimeoutOrNull(SECOND_TRY_MS) { connection.first() } != found) {
+        recheck()
+        withTimeoutOrNull(maxMs) { connection.first { it == found } }
+    }
+    return true
+}

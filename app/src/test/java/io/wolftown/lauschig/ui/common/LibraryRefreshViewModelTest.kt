@@ -41,7 +41,7 @@ class LibraryRefreshViewModelTest {
         LibraryRefreshViewModel::class,
     )
 
-    @Test fun refresh_startsOneSync_showsItUntilItHasRun_andNeverRestartsIt() = runTest {
+    @Test fun refresh_startsOneSync_andShowsItUntilItHasRun() = runTest {
         val v = vm()
         v.refreshLibrary()
         assertTrue(v.refreshing.value)
@@ -49,10 +49,17 @@ class LibraryRefreshViewModelTest {
         assertEquals(1, syncs)
         running.value = false
         v.refreshing.first { !it }
-        // A sync that is already waiting or running is not started again.
-        running.value = true
+    }
+
+    /** The server goes away during the sync, which then waits to try again: the page does not just stop turning. */
+    @Test fun refresh_whoseSyncNeverEnds_saysThatTheServerIsGone() = runTest(UnconfinedTestDispatcher()) {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val answers = ArrayDeque(listOf(true, false))
+        val v = vm { answers.removeFirst() }
         v.refreshLibrary()
-        assertEquals(1, syncs)
+        testScheduler.advanceTimeBy(LibraryRefreshViewModel.REFRESH_TIMEOUT_MS + 1)
+        assertFalse(v.refreshing.value)
+        assertEquals(R.string.library_refresh_offline, messages.current.value?.text)
     }
 
     @Test fun refresh_whenTheServerDoesNotAnswer_saysSo_andStartsNoSync() = runTest {

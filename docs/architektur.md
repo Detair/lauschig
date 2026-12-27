@@ -1,6 +1,6 @@
 # Architektur
 
-Stand: 2026-12-27 · `main` nach Version 0.9.0 (mit PR #73, #74 und #75), Datenbank-Version 13
+Stand: 2026-12-27 · `main` nach Version 0.9.0 (mit PR #73, #74, #75, #77 und #79), Datenbank-Version 13
 
 Lauschig ist eine Android-App für Audiobookshelf (ABS). Diese Seite zeigt, aus welchen Teilen sie besteht und wie sie zusammenarbeiten. Sie ist für alle, die am Code arbeiten.
 

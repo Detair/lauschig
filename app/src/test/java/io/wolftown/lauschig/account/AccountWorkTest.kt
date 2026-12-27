@@ -123,6 +123,27 @@ class AccountWorkTest {
         assertEquals(WorkInfo.State.ENQUEUED, state(SyncScheduler.PERIODIC))
     }
 
+    /** A sync that waits to try again after a failure must not keep a refresh by hand waiting with it. */
+    @Test fun ensureNow_startsAWaitingSyncOver_butLeavesARunningOneAlone() = runBlocking {
+        val api = ApiProvider(flowOf(null), OkHttpClient(), FakeAccountStore(), CoroutineScope(SupervisorJob() + Dispatchers.Default))
+        val scheduler = SyncScheduler(ctx, api)
+        fun ids() = wm.getWorkInfosForUniqueWork(SyncScheduler.NOW).get().map { it.id }
+        val waiting = waiting()
+        wm.enqueueUniqueWork(SyncScheduler.NOW, ExistingWorkPolicy.REPLACE, waiting).result.get()
+        scheduler.ensureNow()
+        assertTrue("replaced", waiting.id !in ids())
+
+        BlockingWorker.started = kotlinx.coroutines.CompletableDeferred()
+        BlockingWorker.stopped = kotlinx.coroutines.CompletableDeferred()
+        val running = OneTimeWorkRequestBuilder<BlockingWorker>().build()
+        wm.enqueueUniqueWork(SyncScheduler.NOW, ExistingWorkPolicy.REPLACE, running).result.get()
+        kotlinx.coroutines.withTimeout(10_000) { BlockingWorker.started.await() }
+        scheduler.ensureNow()
+        assertEquals(listOf(running.id), ids())
+        wm.cancelUniqueWork(SyncScheduler.NOW).result.get()
+        Unit
+    }
+
     @Test fun cancel_alsoEndsTheAccountsWorkOutsideWorkManager() = runBlocking {
         val cancelled = mutableListOf<String>()
         WorkManagerAccountWork({ wm }, { emptyList() }, waitMs = 1_000, cancelOther = { cancelled += it }).cancel(a)
