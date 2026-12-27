@@ -1,5 +1,6 @@
 package io.wolftown.lauschig.tv.player
 
+import kotlinx.coroutines.flow.Flow
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -124,7 +125,7 @@ fun TvPlayerRoute(
     val screenOffMinutes by settings.screenOffMinutes.collectAsStateWithLifecycle(TvSettingsStore.DEFAULT_SCREEN_OFF_MINUTES)
     val itemId = state.itemId
     val progress by remember(itemId) { actions.progressState(itemId) }.collectAsStateWithLifecycle(null)
-    val nextRead by remember(itemId) { actions.nextVolume(itemId).map { NextVolume(it) } }.collectAsStateWithLifecycle(null)
+    val nextRead = rememberNextVolume(itemId, actions::nextVolume)
     val next = nextRead?.volume
     TvPlayerScreen(
         state = state,
@@ -147,8 +148,18 @@ fun TvPlayerRoute(
     )
 }
 
-/** The next volume as read; null within: there is none. */
-private class NextVolume(val volume: ItemEntity?)
+/** The volume after [of], as read; null within: there is none. */
+internal class NextVolume(val of: String?, val volume: ItemEntity?)
+
+/**
+ * The volume after [itemId], null until it has been read. While the page opens there is no title yet, and "nothing follows" for
+ * that one must not count for the title that comes next: a collected state keeps its last value when its flow changes.
+ */
+@Composable
+internal fun rememberNextVolume(itemId: String?, lookUp: (String?) -> Flow<ItemEntity?>): NextVolume? {
+    val read by remember(itemId) { lookUp(itemId).map { NextVolume(itemId, it) } }.collectAsStateWithLifecycle(null)
+    return read?.takeIf { it.of == itemId }
+}
 
 /**
  * The title was heard to its end and stopped there. A [finished] one may stop a little before the length the server names, as

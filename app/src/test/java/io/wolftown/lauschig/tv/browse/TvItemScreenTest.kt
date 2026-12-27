@@ -187,8 +187,13 @@ class TvItemScreenTest {
 
     @Test fun offline_aTitleThePlayerHolds_playsOn() {
         show(book.copy(playableOffline = true), online = false)
-        rule.onNodeWithTag(TAG_OFFLINE).assertDoesNotExist()
         rule.onNodeWithTag(TAG_PRIMARY).assertIsFocused().assertIsEnabled()
+        // It says so all the same, and down reaches the way to try again.
+        rule.onNodeWithText(context.getString(R.string.tv_item_offline_loaded)).assertExists()
+        press(Key.DirectionDown)
+        rule.onNodeWithTag(TAG_ITEM_RETRY).assertIsFocused()
+        press(Key.DirectionCenter)
+        assertEquals(listOf("retry"), calls)
     }
 
     @Test fun theServerComesBack_theFocusMovesFromRetryToTheMainButton() {

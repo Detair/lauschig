@@ -1304,6 +1304,7 @@
     <string name="tv_library_sort">Sortieren nach</string>
     <string name="tv_item_from_start">Von vorn</string>
     <string name="tv_item_offline">Der Server ist nicht erreichbar. Am Fernseher spielen Titel nur mit Verbindung.</string>
+    <string name="tv_item_offline_loaded">Der Server ist nicht erreichbar. Dieser Titel ist noch im Player und spielt, soweit er geladen ist.</string>
     <string name="tv_item_podcast">Podcasts gibt es am Fernseher noch nicht. Hör sie auf dem Handy.</string>
     <string name="tv_item_description">Beschreibung</string>
     <string name="tv_browse_empty">Hier ist nichts.</string>

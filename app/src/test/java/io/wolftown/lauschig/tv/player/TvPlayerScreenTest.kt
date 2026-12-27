@@ -1,5 +1,7 @@
 package io.wolftown.lauschig.tv.player
 
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.MutableSharedFlow
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
@@ -675,5 +677,20 @@ class TvPlayerScreenTest {
         rule.onNodeWithText(context.getString(R.string.tv_player_other_title_error, "The Other", why)).assertExists()
         state = state.copy(errorTitle = null)
         rule.onNodeWithText(why).assertExists()
+    }
+
+    /** The page opens without a title at first: "nothing follows" for that must not count for the title that comes. */
+    @Test fun theNextVolume_isUnknown_untilItIsReadForThisTitle() {
+        var itemId by mutableStateOf<String?>(null)
+        val answer = MutableSharedFlow<io.wolftown.lauschig.db.entities.ItemEntity?>(replay = 1)
+        var read: NextVolume? = null
+        rule.setContent { read = rememberNextVolume(itemId) { id -> if (id == null) flowOf(null) else answer } }
+        rule.waitForIdle()
+        itemId = "b1"
+        rule.waitForIdle()
+        assertNull(read)
+        answer.tryEmit(null)
+        rule.waitForIdle()
+        assertEquals("b1", read?.of)
     }
 }

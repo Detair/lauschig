@@ -1,5 +1,9 @@
 package io.wolftown.lauschig.tv.nav
 
+import io.wolftown.lauschig.tv.browse.TAG_FROM_START
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,11 +64,17 @@ class TvReturnTest {
                     TvShell(TvSection.Home, onSection = {}, onPlayer = {}) { TvHomeScreen(home, emptyList(), true, {}, {}, {}) }
                 }
                 composable("item") {
-                    TvItemScreen(book, false, onPrimary = { nav.navigate("player") }, onFromStart = {}, onChapter = {}, onOpenSeries = {})
+                    TvItemScreen(book, false, onPrimary = { nav.navigate("player") }, onFromStart = { nav.navigate("player") }, onChapter = {}, onOpenSeries = {})
                 }
                 composable("player") {
+                    // As the page does while its title is read.
+                    var opening by remember { mutableStateOf(true) }
+                    LaunchedEffect(Unit) {
+                        delay(100)
+                        opening = false
+                    }
                     TvPlayerScreen(
-                        PlayerScreenState(itemId = "b1", title = "Book", chapterDurationSec = 60.0, bookRemainingSec = 600.0), null, 0,
+                        if (opening) PlayerScreenState(opening = true) else PlayerScreenState(itemId = "b1", title = "Book", chapterDurationSec = 60.0, bookRemainingSec = 600.0), null, 0,
                         onToggle = {}, onSeekBy = {}, onChapter = {}, onSpeed = {}, onSleep = {}, onExtendSleep = {},
                     )
                 }
@@ -86,6 +96,20 @@ class TvReturnTest {
         }
         rule.waitForIdle()
         rule.onNodeWithTag(TAG_PRIMARY).assertIsFocused()
+    }
+
+    /** The same from "From the start": back on that button, wherever the focus fell in between. */
+    @Test fun backOnTheTitlePage_theFocusIsOnTheButtonThatWasPressed() {
+        show()
+        rule.runOnUiThread { nav.navigate("item") }
+        rule.waitForIdle()
+        rule.onNodeWithTag(TAG_PRIMARY).performKeyInput { pressKey(Key.DirectionRight) }
+        rule.onNodeWithTag(TAG_FROM_START).assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+        rule.waitForIdle()
+        rule.onNodeWithTag(TAG_STAGE).assertIsFocused()
+        rule.runOnUiThread { nav.popBackStack() }
+        rule.waitForIdle()
+        rule.onNodeWithTag(TAG_FROM_START).assertIsFocused()
     }
 
     /** New rows at every moment around the way back; -1: while the player is still open. */

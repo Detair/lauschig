@@ -212,13 +212,14 @@ fun TvItemScreen(
         isPodcast -> TvMessage(stringResource(R.string.tv_item_podcast))
         state.opening -> TvMessage(stringResource(R.string.tv_loading))
         !state.found -> TvMessage(stringResource(R.string.detail_not_found))
-        else -> ItemContent(state, playable = online || state.playableOffline, onPrimary, onFromStart, onChapter, onOpenSeries, onRetry, reconnect, jumpedFromSec, onJumpBack)
+        else -> ItemContent(state, online, playable = online || state.playableOffline, onPrimary, onFromStart, onChapter, onOpenSeries, onRetry, reconnect, jumpedFromSec, onJumpBack)
     }
 }
 
 @Composable
 private fun ItemContent(
     state: ItemDetailUiState,
+    online: Boolean,
     playable: Boolean,
     onPrimary: () -> Unit,
     onFromStart: () -> Unit,
@@ -233,10 +234,13 @@ private fun ItemContent(
     val chaptersButton = remember { FocusRequester() }
     val retry = remember { FocusRequester() }
     val others = remember { listOf(TAG_FROM_START, TAG_SERIES_LINE, TAG_DESCRIPTION).associateWith { FocusRequester() } }
-    // Where the focus was, by its tag, for the way back from another page.
+    // Where the person was, by its tag, for the way back from another page. Noted with the keys, not with the focus: while this
+    // page fades out and the next one is still loading, Compose hands the focus to the first element it finds, the series
+    // line, where nobody went.
     var focused by rememberSaveable { mutableStateOf<String?>(null) }
+    val current = remember { mutableStateOf<String?>(null) }
     fun Modifier.stop(tag: String, requester: FocusRequester) =
-        focusRequester(requester).onFocusChanged { if (it.isFocused) focused = tag }.testTag(tag)
+        focusRequester(requester).onFocusChanged { if (it.isFocused) current.value = tag }.testTag(tag)
     var chaptersOpen by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         val before = if (focused == TAG_CHAPTERS) chaptersButton else others[focused]
@@ -249,8 +253,8 @@ private fun ItemContent(
     val retryHasFocus = remember { Flag() }
     val jumpHasFocus = remember { Flag() }
     val toPrimary = remember { Flag() }
-    if ((playable && retryHasFocus.take()) || (jumpedFromSec == null && jumpHasFocus.take())) toPrimary.set = true
-    LaunchedEffect(playable, jumpedFromSec) { if (toPrimary.take()) primary.requestFocusWhenPlaced() }
+    if ((online && retryHasFocus.take()) || (jumpedFromSec == null && jumpHasFocus.take())) toPrimary.set = true
+    LaunchedEffect(online, jumpedFromSec) { if (toPrimary.take()) primary.requestFocusWhenPlaced() }
     BackHandler(enabled = chaptersOpen) { chaptersOpen = false }
     val closed = remember { Flag() }
     LaunchedEffect(chaptersOpen) {
@@ -258,7 +262,12 @@ private fun ItemContent(
         closed.set = chaptersOpen
     }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(
+        Modifier.fillMaxSize().onPreviewKeyEvent { event ->
+            if (event.type == KeyEventType.KeyDown) current.value?.let { focused = it }
+            false
+        },
+    ) {
         Row(
             Modifier.fillMaxSize().padding(horizontal = TvDimens.overscanHorizontal, vertical = TvDimens.overscanVertical),
             horizontalArrangement = Arrangement.spacedBy(40.dp),
@@ -302,10 +311,11 @@ private fun ItemContent(
                         ) { Text(stringResource(R.string.tv_position_jump_back, formatClock(jumpedFromSec))) }
                     }
                 }
-                if (!playable) {
+                // Also for a title the player still holds: it plays on, but only as far as it is loaded.
+                if (!online) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         Text(
-                            stringResource(R.string.tv_item_offline), style = MaterialTheme.typography.bodyLarge,
+                            stringResource(if (playable) R.string.tv_item_offline_loaded else R.string.tv_item_offline), style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f, fill = false).testTag(TAG_OFFLINE),
                         )
                         OutlinedButton(

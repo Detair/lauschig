@@ -1,5 +1,7 @@
 package io.wolftown.lauschig.tv.home
 
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -205,7 +207,11 @@ private fun HomeRows(rows: List<HomeRow>) {
     SideEffect { pending.shown = keys }
     val railHasFocus = LocalRailHasFocus.current
     LaunchedEffect(keys) {
-        if (pending.entered && pending.refocus == null) return@LaunchedEffect
+        if (pending.entered && pending.refocus == null) {
+            // New rows above push the row with the focus down, perhaps half off the screen.
+            if (inside) columnState.showWhole(keys.indexOf(focusedRow))
+            return@LaunchedEffect
+        }
         // A lazy list drops the row that went when it lays itself out, and the focus with it: ask after that.
         if (pending.refocus != null) withFrameNanos { }
         val key = pending.refocus ?: focusedRow?.takeIf { it in keys } ?: keys.first()
@@ -231,6 +237,15 @@ private fun HomeRows(rows: List<HomeRow>) {
             )
         }
     }
+}
+
+/** Rolls on until the item at [index] is on screen as a whole, if its end is cut off. */
+private suspend fun LazyListState.showWhole(index: Int) {
+    withFrameNanos { }
+    val info = layoutInfo
+    val item = info.visibleItemsInfo.find { it.index == index } ?: return
+    val cutOff = item.offset + item.size - (info.viewportEndOffset - info.afterContentPadding)
+    if (cutOff > 0) animateScrollBy(cutOff.toFloat())
 }
 
 /** One requester per row, kept for as long as the page: it reaches the card the row remembers. */
