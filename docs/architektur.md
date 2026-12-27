@@ -35,7 +35,7 @@ Alle unter `io.wolftown.lauschig`.
 | `tv` | Oberfläche für Google TV und Android TV; nutzt View-Models aus `ui` |
 | `auto` | Android Auto und Assistant: Bibliothek, Suche, Cover, wer was darf |
 | `widget` | Widget auf dem Startbildschirm |
-| `playback` | Wiedergabedienst, Player-Steuerung, Fortschritt, Schlaf-Timer, Logbuch |
+| `playback` | Wiedergabedienst, Player-Steuerung, Fortschritt, Sleep-Timer, Logbuch |
 | `queue` | Weiterschalten in der Warteschlange |
 | `sync` | Abgleich mit dem Server über WorkManager |
 | `download` | Downloads, Speicherorte, Vorrang des Streams |
@@ -70,6 +70,8 @@ Sie liegen in `ui/common`. Neue Seiten nutzen sie, statt eigene Kopien anzulegen
 | `rememberMenuItem` | der Titel, dessen Menü offen ist, auch nach dem Drehen |
 
 ### Navigation
+
+![Wege durch die App: Anmeldung, vier Reiter, Seiten darüber und Player](diagramme/navigation.svg)
 
 - Eine Seite navigiert nur, solange sie oben liegt (`ui/nav/PageNavigation.kt`: `back` und `open`). Eine Seite, die gerade ausblendet, nimmt noch Tipps an. Ohne diese Regel ginge ein Doppeltipp zwei Seiten zurück oder öffnete einen Titel zweimal. Neue Seiten rufen deshalb nie `popBackStack` oder `navigate` direkt auf.
 - `openInProgress` und `openSearch` öffnen einen Reiter mit einem Wunsch (Reiter „Am Hören“, Suchwörter). Der Wunsch liegt im Zustand der Zielseite, bis sie ihn übernommen hat.
