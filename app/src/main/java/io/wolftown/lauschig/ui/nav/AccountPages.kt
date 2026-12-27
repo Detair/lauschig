@@ -122,6 +122,9 @@ internal fun AccountNavHost(pages: AccountNavigation, startDestination: Any, mod
             exitTransition = { if (targetState.destination.hasRoute<Player>()) ExitTransition.KeepUntilTransitionsFinished else fadeOut(tween(DEFAULT_FADE_MS)) },
             popEnterTransition = { if (initialState.destination.hasRoute<Player>()) EnterTransition.None else pagePopEnter() },
             popExitTransition = { pagePopExit() },
+            // The back gesture has transitions of its own, and one page cannot override them: the player's exception is here.
+            predictivePopEnterTransition = { _ -> if (initialState.destination.hasRoute<Player>()) EnterTransition.None else pagePopEnter() },
+            predictivePopExitTransition = { _ -> if (initialState.destination.hasRoute<Player>()) ExitTransition.None else pagePopExit() },
             builder = routes,
         )
     }

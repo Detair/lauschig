@@ -223,7 +223,11 @@ fun ListDetailPane(
             listPane = { AnimatedPane(Modifier.preferredWidth(listShare).testTag("listPane")) { movableList(opener) } },
             detailPane = {
                 AnimatedPane(Modifier.testTag("detailPane")) {
-                    NavHost(inner, startDestination = PaneEmpty, popEnterTransition = { pagePopEnter() }, popExitTransition = { pagePopExit() }) {
+                    NavHost(
+                        inner, startDestination = PaneEmpty,
+                        popEnterTransition = { pagePopEnter() }, popExitTransition = { pagePopExit() },
+                        predictivePopEnterTransition = { _ -> pagePopEnter() }, predictivePopExitTransition = { _ -> pagePopExit() },
+                    ) {
                         composable<PaneEmpty> { EmptyPane() }
                         paneGraph(inner)
                     }
