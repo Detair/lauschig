@@ -6,9 +6,11 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.Operation
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import androidx.work.await
 import androidx.work.workDataOf
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.wolftown.lauschig.connection.ConnectionState
@@ -61,25 +63,31 @@ class SyncScheduler @Inject constructor(
      * periodic sync again if a sign-out cancelled it (an existing schedule keeps its rhythm).
      */
     override fun syncNow() {
+        enqueueNow()
+    }
+
+    private fun enqueueNow(): Operation {
         val wm = WorkManager.getInstance(context)
-        wm.enqueueUniqueWork(
+        val enqueued = wm.enqueueUniqueWork(
             NOW, ExistingWorkPolicy.REPLACE,
             OneTimeWorkRequestBuilder<SyncWorker>().setConstraints(constraints).build(),
         )
         schedulePeriodic(wm)
+        return enqueued
     }
 
     override suspend fun ensureNow() {
         val underWay = withContext(Dispatchers.Default) {
             WorkManager.getInstance(context).getWorkInfosForUniqueWorkFlow(NOW).first().any { it.state == WorkInfo.State.RUNNING }
         }
-        if (!underWay) syncNow()
+        // Until it is noted: whoever asks [nowSync] next hears of this run, not of the one it replaces.
+        if (!underWay) enqueueNow().await()
     }
 
     // WorkManager opens its database when first asked for: not on the main thread, where the start page collects this.
-    override fun nowRunning(): Flow<Boolean> = flow {
+    override fun nowSync(): Flow<NowSync> = flow {
         emitAll(WorkManager.getInstance(context).getWorkInfosForUniqueWorkFlow(NOW))
-    }.map { infos -> infos.any { !it.state.isFinished } }.distinctUntilChanged().flowOn(Dispatchers.Default)
+    }.map { infos -> infos.firstOrNull { !it.state.isFinished }?.let { nowSync(it.state, it.runAttemptCount) } ?: NowSync() }.distinctUntilChanged().flowOn(Dispatchers.Default)
 
     private fun schedulePeriodic(wm: WorkManager) {
         // UPDATE keeps the rhythm of an existing schedule, but an install from before [SyncWorker.KEY_BACKGROUND] gets it too.
@@ -108,6 +116,12 @@ class SyncScheduler @Inject constructor(
     }
 
     companion object {
+        /** WorkManager counts a try when it begins: the first one runs as number 1, and one that waits with a count has failed. */
+        internal fun nowSync(state: WorkInfo.State, attempts: Int): NowSync {
+            val running = state == WorkInfo.State.RUNNING
+            return NowSync(pending = !state.isFinished, running = running, failedBefore = attempts > if (running) 1 else 0)
+        }
+
         const val PROGRESS = "sync-progress"
         /** A pause right after another one (skip, resume, pause) only moves the run, so a burst syncs once. */
         const val PROGRESS_DEBOUNCE_MS = 10_000L

@@ -19,10 +19,13 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
 
 /**
  * A request carries the token of the account it was made for, from its first send (fix round 1, E1): a client of
@@ -173,5 +176,20 @@ class AccountBoundClientTest {
         val libraries = api.libraryApi(a.serverId).filterNotNull().first()
         libraries.libraries()
         assertEquals(listOf<String?>("Bearer a-access"), seenX)
+    }
+
+    /** A server slower than the usual limit (here 200 ms): the lists of the sync still arrive, other requests give up. */
+    @Test fun theListApi_waitsForASlowServer_andCarriesTheAccountsToken() = runBlocking {
+        val inner = x.dispatcher
+        x.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = inner.dispatch(request).setHeadersDelay(1, TimeUnit.SECONDS)
+        }
+        val hasty = OkHttpClient.Builder().readTimeout(200, TimeUnit.MILLISECONDS).build()
+        val slow = ApiProvider(flowOf(ConnectionState.Online(x.url("/"), ConnectionState.Via.LOCAL)), hasty, store, CoroutineScope(Dispatchers.Unconfined))
+        assertThrows(IOException::class.java) { runBlocking { slow.libraryApi(a.serverId).filterNotNull().first().libraries() } }
+        seenX.clear()
+        assertTrue(slow.listApi(a.serverId).filterNotNull().first().libraries().libraries.isEmpty())
+        assertEquals(listOf<String?>("Bearer a-access"), seenX)
+        assertNull("not for another account", slow.listApi(bOnX.serverId).first())
     }
 }

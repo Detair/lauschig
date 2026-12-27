@@ -64,7 +64,7 @@ Sie liegen in `ui/common`. Neue Seiten nutzen sie, statt eigene Kopien anzulegen
 | `AppMessages` | kurze Meldungen am unteren Rand, auf Wunsch mit „Rückgängig“ |
 | `AnnouncedLine` | Zeile, die TalkBack vorliest, sobald sie sich ändert |
 | `LoadingState`, `LoadFailedHint` | „wird geladen“ und „ging nicht, erneut versuchen“. „Nicht verfügbar“ zeigt eine Seite erst, wenn die Datenbank gelesen ist |
-| `LibraryRefreshViewModel`, `PullToRefreshPage` | Ziehen zum Aktualisieren und der Hinweis auf den allerersten Abgleich |
+| `LibraryRefreshViewModel`, `PullToRefreshPage` | Ziehen zum Aktualisieren und der Hinweis auf den allerersten Abgleich. Scheitert dieser, steht dort „Deine Bibliothek konnte nicht geladen werden“ mit „Erneut versuchen“; im Hintergrund versucht es der Abgleich weiter |
 | `FacetChips` | lange Listen von Genres und Tags, zuerst nur zwölf |
 | `dropKeyboardOnDrag` | Rollen schließt die Tastatur |
 | `rememberMenuItem` | der Titel, dessen Menü offen ist, auch nach dem Drehen |
@@ -129,6 +129,7 @@ Der große Lauf (`SyncWorker`) gleicht der Reihe nach ab: Bibliothek, Fortschrit
 ## Bibliothek abgleichen
 
 - Der regelmäßige Lauf liest den ganzen Katalog höchstens alle 6 Stunden. Bibliotheken und neueste Episoden liest er jedes Mal. Geschrieben wird nur, was sich geändert hat.
+- Auf die Listen (Bibliotheken, Titel, neueste Episoden) wartet der Abgleich bis zu 60 Sekunden, weil ein langsamer Server für 200 Titel je Seite länger braucht. Alle anderen Anfragen geben nach 10 Sekunden ohne Daten auf.
 - Hat sich ein Titel am Server geändert, holt die App seine Details neu, wenn man ihn öffnet oder streamt. Bis dahin gelten die gespeicherten.
 - Verschwindet ein Titel oder eine Bibliothek am Server, entfernt die App die Titel. Was Fortschritt oder einen Download hat, bleibt.
 - Vergibt der Server neue Datei-Kennungen, ordnet die App die Downloads nach Größe und Platz wieder zu. Nur wirklich ersetzte Dateien lädt sie neu.

@@ -47,6 +47,7 @@ import io.wolftown.lauschig.ui.common.ItemActionsSheet
 import io.wolftown.lauschig.ui.common.ItemActionsViewModel
 import io.wolftown.lauschig.ui.common.ItemSummary
 import io.wolftown.lauschig.ui.common.KindFilterChips
+import io.wolftown.lauschig.ui.common.LibraryLoadFailed
 import io.wolftown.lauschig.ui.common.LibraryRefreshViewModel
 import io.wolftown.lauschig.ui.common.LoadingState
 import io.wolftown.lauschig.ui.common.LocalOfflineDimming
@@ -92,6 +93,7 @@ fun LibraryRoute(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val refreshing by library.refreshing.collectAsStateWithLifecycle()
     val firstLoad by library.firstLoad.collectAsStateWithLifecycle()
+    val firstLoadFailed by library.firstLoadFailed.collectAsStateWithLifecycle()
     var menuFor by rememberMenuItem()
     LaunchedEffect(requestedTab) {
         if (requestedTab == null) return@LaunchedEffect
@@ -104,7 +106,7 @@ fun LibraryRoute(
         collections = { kind -> CollectionListTab(kind, onOpenCollection) },
         device = { DeviceTab(onOpenItem, onPlay = actions::play, onMenu = { menuFor = it }) },
         onOpenDownloads = onOpenDownloads,
-        onRefresh = library::refreshLibrary, refreshing = refreshing, firstLoad = firstLoad && !LocalOfflineDimming.current,
+        onRefresh = library::refreshLibrary, refreshing = refreshing, firstLoad = firstLoad && !LocalOfflineDimming.current, firstLoadFailed = firstLoadFailed,
     )
     menuFor?.let { ItemActionsSheet(it, onDismiss = { menuFor = null }, onOpenDetails = onOpenItem, viewModel = actions) }
 }
@@ -129,6 +131,8 @@ fun LibraryScreen(
     refreshing: Boolean = false,
     /** The library is being fetched for the first time: an empty tab says that it is on its way. */
     firstLoad: Boolean = false,
+    /** Fetching it for the first time has failed: the page says so instead, with "try again". */
+    firstLoadFailed: Boolean = false,
 ) {
     val tile: @Composable (ItemSummary) -> Unit = { item ->
         CoverTile(item, onClick = { onOpenItem(item.id) }, onLongClick = { onMenu(item) }, onPlay = { onPlay(item.id) })
@@ -167,6 +171,7 @@ fun LibraryScreen(
             when {
                 empty && !state.loaded -> StatePage { LoadingState(verticalPadding = it) }
                 empty && firstLoad -> StatePage { LoadingState(verticalPadding = it, text = stringResource(R.string.library_first_load)) }
+                empty && firstLoadFailed -> StatePage { LibraryLoadFailed(onRefresh, it) }
                 // Empty only because of the kind or tag filter: say so, and offer to reset it.
                 empty && state.hiddenByFilter -> StatePage { padding ->
                     FilterEmptyState(onReset = { onKinds(emptySet()); onTag(null) }, Modifier.testTag("libraryEmpty"), verticalPadding = padding)

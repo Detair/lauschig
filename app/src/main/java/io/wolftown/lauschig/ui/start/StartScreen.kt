@@ -64,6 +64,7 @@ import io.wolftown.lauschig.ui.common.CoverTile
 import io.wolftown.lauschig.ui.common.EmptyState
 import io.wolftown.lauschig.ui.common.ItemActionsSheet
 import io.wolftown.lauschig.ui.common.ItemSummary
+import io.wolftown.lauschig.ui.common.LibraryLoadFailed
 import io.wolftown.lauschig.ui.common.LibraryRefreshViewModel
 import io.wolftown.lauschig.ui.common.LoadingState
 import io.wolftown.lauschig.ui.common.LocalOfflineDimming
@@ -141,6 +142,7 @@ fun StartRoute(
     val stats by viewModel.statsCard.collectAsStateWithLifecycle()
     val review by reviewCard.card.collectAsStateWithLifecycle()
     val firstLoad by library.firstLoad.collectAsStateWithLifecycle()
+    val firstLoadFailed by library.firstLoadFailed.collectAsStateWithLifecycle()
     val refreshing by library.refreshing.collectAsStateWithLifecycle()
     // "This week" may have moved on while the screen was away (midnight, Monday, another zone).
     LifecycleResumeEffect(viewModel, reviewCard) {
@@ -162,7 +164,7 @@ fun StartRoute(
             onOpenInProgress = onOpenInProgress, onOpenDiscover = onOpenDiscover, modifier = Modifier.weight(1f), playingId = playingId, onPlayPause = viewModel::playOrPause,
             stats = stats, onOpenStats = onOpenStats,
             review = review.year, onOpenReview = onOpenReview, onHideReview = reviewCard::hide,
-            firstLoad = firstLoad && !LocalOfflineDimming.current, onRefresh = library::refreshLibrary, refreshing = refreshing,
+            firstLoad = firstLoad && !LocalOfflineDimming.current, firstLoadFailed = firstLoadFailed, onRefresh = library::refreshLibrary, refreshing = refreshing,
         )
     }
     menuFor?.let { ItemActionsSheet(it, onDismiss = { menuFor = null }, onOpenDetails = onOpen) }
@@ -196,6 +198,8 @@ fun StartScreen(
     onHideReview: (year: Int) -> Unit = {},
     /** The library is being fetched for the first time: with nothing to show yet, the page says so. */
     firstLoad: Boolean = false,
+    /** Fetching it for the first time has failed: the page says so instead, with "try again". */
+    firstLoadFailed: Boolean = false,
     /** Pulling the page down fetches the library again; null: it cannot be pulled. */
     onRefresh: (() -> Unit)? = null,
     refreshing: Boolean = false,
@@ -206,6 +210,8 @@ fun StartScreen(
                 LoadingState(verticalPadding = padding)
             } else if (firstLoad) {
                 LoadingState(verticalPadding = padding, text = stringResource(R.string.library_first_load))
+            } else if (firstLoadFailed) {
+                LibraryLoadFailed(onRefresh, padding)
             } else {
                 EmptyState(
                     Icons.Rounded.Headphones, stringResource(R.string.start_empty),

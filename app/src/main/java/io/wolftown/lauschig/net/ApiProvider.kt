@@ -28,6 +28,7 @@ import okhttp3.OkHttpClient
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import retrofit2.Retrofit
+import java.util.concurrent.TimeUnit
 
 /**
  * Exposes API interfaces only while online (`null` when [ConnectionState.Offline]).
@@ -96,14 +97,14 @@ class ApiProvider(
         .distinctUntilChanged()
 
     /** A connection's client and the account it belongs to. */
-    private data class Bound(val owner: String?, val retrofit: Retrofit)
+    private data class Bound(val owner: String?, val baseUrl: HttpUrl, val retrofit: Retrofit)
 
     /**
      * The connection together with the signed-in account: a collector that stays gets the new account's client at the
      * switch itself, also when it never sees the connection reset (the shared state may skip it).
      */
     private val retrofit: Flow<Bound?> = combine(shared, signedInId) { state, owner ->
-        (state as? ConnectionState.Online)?.let { Bound(owner, retrofitFor(owner, it.baseUrl)) }
+        (state as? ConnectionState.Online)?.let { Bound(owner, it.baseUrl, retrofitFor(owner, it.baseUrl)) }
     }.distinctUntilChanged()
 
     /**
@@ -112,6 +113,19 @@ class ApiProvider(
      * An API it already holds stops sending at the switch ([AuthInterceptor]).
      */
     fun libraryApi(serverId: String): Flow<LibraryApi?> = apiOf(serverId, LibraryApi::class.java)
+
+    /**
+     * [libraryApi] for the lists of the library sync, which waits [LIST_TIMEOUT_SECONDS] for the server: it puts a page of
+     * titles together before it sends the first byte. Nobody watches those requests; all others keep the short limit.
+     */
+    fun listApi(serverId: String): Flow<LibraryApi?> = retrofit.map { bound ->
+        bound?.takeIf { it.owner == serverId }?.let {
+            // The same client otherwise: its connections, the account's token and all guards.
+            val patient = clientFor(it.owner, it.baseUrl).newBuilder().readTimeout(LIST_TIMEOUT_SECONDS, TimeUnit.SECONDS).build()
+            it.retrofit.newBuilder().client(patient).build().create(LibraryApi::class.java)
+        }
+    }
+
     fun meApi(serverId: String): Flow<MeApi?> = apiOf(serverId, MeApi::class.java)
     fun adminApi(serverId: String): Flow<AdminApi?> = apiOf(serverId, AdminApi::class.java)
 
@@ -147,6 +161,11 @@ class ApiProvider(
     @Synchronized
     private fun retrofitFor(serverId: String?, baseUrl: HttpUrl): Retrofit = cache.getOrPut(serverId to baseUrl) {
         AbsClientFactory.retrofit(baseUrl, clientFor(serverId, baseUrl))
+    }
+
+    companion object {
+        /** As long as common reverse proxies wait for the server behind them; more would mostly wait for their error. */
+        const val LIST_TIMEOUT_SECONDS = 60L
     }
 }
 

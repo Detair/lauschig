@@ -110,6 +110,8 @@
     <string name="library_refreshing">Refreshing library…</string>
     <string name="library_refresh_offline">Your server cannot be reached right now.</string>
     <string name="library_first_load">Loading your library…</string>
+    <string name="library_load_failed">Your library could not be loaded</string>
+    <string name="library_load_failed_hint">Your server did not answer in time, or not as expected. Lauschig keeps trying in the background.</string>
     <string name="filter_empty">No titles with this filter</string>
     <string name="filter_reset">Reset filter</string>
     <string name="state_loading">Loading…</string>

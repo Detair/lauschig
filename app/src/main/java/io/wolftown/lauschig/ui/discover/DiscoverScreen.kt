@@ -56,6 +56,7 @@ import io.wolftown.lauschig.ui.common.ItemActionsSheet
 import io.wolftown.lauschig.ui.common.ItemActionsViewModel
 import io.wolftown.lauschig.ui.common.ItemSummary
 import io.wolftown.lauschig.ui.common.KindFilterChips
+import io.wolftown.lauschig.ui.common.LibraryLoadFailed
 import io.wolftown.lauschig.ui.common.LibraryRefreshViewModel
 import io.wolftown.lauschig.ui.common.LoadingState
 import io.wolftown.lauschig.ui.common.LocalOfflineDimming
@@ -82,11 +83,12 @@ fun DiscoverRoute(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val refreshing by library.refreshing.collectAsStateWithLifecycle()
     val firstLoad by library.firstLoad.collectAsStateWithLifecycle()
+    val firstLoadFailed by library.firstLoadFailed.collectAsStateWithLifecycle()
     var menuFor by rememberMenuItem()
     DiscoverScreen(
         state, viewModel::setKinds, viewModel::setSort, onOpenItem, onOpenBrowse,
         modifier = modifier, onPlay = actions::play, onMenu = { menuFor = it }, onRefresh = library::refreshLibrary,
-        refreshing = refreshing, firstLoad = firstLoad && !LocalOfflineDimming.current,
+        refreshing = refreshing, firstLoad = firstLoad && !LocalOfflineDimming.current, firstLoadFailed = firstLoadFailed,
     )
     menuFor?.let { ItemActionsSheet(it, onDismiss = { menuFor = null }, onOpenDetails = onOpenItem, viewModel = actions) }
 }
@@ -107,16 +109,19 @@ fun DiscoverScreen(
     refreshing: Boolean = false,
     /** The library is being fetched for the first time: an empty page says that it is on its way. */
     firstLoad: Boolean = false,
+    /** Fetching it for the first time has failed: the page says so instead, with "try again". */
+    firstLoadFailed: Boolean = false,
 ) = PullToRefreshPage(refreshing, onRefresh, modifier.fillMaxSize()) {
     var genresExpanded by rememberSaveable { mutableStateOf(false) }
     var tagsExpanded by rememberSaveable { mutableStateOf(false) }
     val nothing = state.recent.isEmpty() && state.series.isEmpty() && state.genres.isEmpty() && state.tags.isEmpty() && state.authors.isEmpty() && state.all.isEmpty()
     // On its way: in the middle of the page, as in the library.
-    if (state.loading || (nothing && firstLoad && !state.hiddenByFilter)) {
+    if (state.loading || (nothing && (firstLoad || firstLoadFailed) && !state.hiddenByFilter)) {
         Column(Modifier.fillMaxSize().padding(horizontal = Spacing.gutter).padding(top = Spacing.s)) {
             KindFilterChips(state.availableKinds, state.selectedKinds, onKinds, Modifier.padding(horizontal = 0.dp))
             StatePage(Modifier.weight(1f)) { padding ->
-                LoadingState(verticalPadding = padding, text = if (state.loading) null else stringResource(R.string.library_first_load))
+                if (!state.loading && firstLoadFailed) LibraryLoadFailed(onRefresh, padding)
+                else LoadingState(verticalPadding = padding, text = if (state.loading) null else stringResource(R.string.library_first_load))
             }
         }
         return@PullToRefreshPage
