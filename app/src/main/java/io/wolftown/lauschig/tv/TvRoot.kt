@@ -11,6 +11,8 @@ import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.currentBackStackEntryAsState
+import io.wolftown.lauschig.tv.setup.TvLocalNetworkQuestion
+import io.wolftown.lauschig.ui.common.LocalNetworkViewModel
 import io.wolftown.lauschig.ui.nav.Setup
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -19,6 +21,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
@@ -65,6 +68,7 @@ fun TvRoot(
     viewModel: AppViewModel = hiltViewModel(),
     pagesScope: AccountPagesScope = hiltViewModel(),
     profiles: ProfilesViewModel = hiltViewModel(),
+    localNetwork: LocalNetworkViewModel = hiltViewModel(),
 ) {
     val connection by viewModel.connection.collectAsStateWithLifecycle()
     val checking by viewModel.checking.collectAsStateWithLifecycle()
@@ -88,6 +92,7 @@ fun TvRoot(
                             viewModel.player.adoptFromService()
                             withTimeoutOrNull(PLAYER_OPEN_WAIT_MS) { viewModel.player.state.first { it.itemId != null } } != null
                         }
+                        TvLocalNetworkOnce(account.controller, localNetwork, questionOpen = questions.open)
                         TvVoiceRequest(account.controller, voice, questions, onVoiceDone, playVoice)
                     }
                     TvUnlockedNotice(outcome, profiles::shown)
@@ -160,6 +165,19 @@ internal fun TvOpenRequest(
         if (loaded()) nav.openPlayer()
         handled()
     }
+}
+
+/** Android 17+, once for an account from before the update: not over "who is listening?", the sign-in or a PIN. */
+@Composable
+private fun TvLocalNetworkOnce(nav: NavHostController, localNetwork: LocalNetworkViewModel, questionOpen: Boolean) {
+    LifecycleResumeEffect(localNetwork) {
+        localNetwork.onResumed()
+        onPauseOrDispose {}
+    }
+    val entry by nav.currentBackStackEntryAsState()
+    val ask by localNetwork.question.collectAsStateWithLifecycle()
+    val destination = entry?.destination ?: return
+    if (ask && !questionOpen && !waitsForAnAnswer(destination)) TvLocalNetworkQuestion(localNetwork::answered)
 }
 
 /** "Who is listening?" or the sign-in is on screen: nothing may jump over them (TV spec E8). */

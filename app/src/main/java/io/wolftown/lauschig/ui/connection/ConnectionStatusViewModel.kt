@@ -12,6 +12,8 @@ import io.wolftown.lauschig.connection.ConnectionLogState
 import io.wolftown.lauschig.connection.ConnectionState
 import io.wolftown.lauschig.connection.ConnectionStatusMapper
 import io.wolftown.lauschig.connection.ConnectionStatusUi
+import io.wolftown.lauschig.connection.LocalAddressRule
+import io.wolftown.lauschig.connection.LocalAddressUse
 import io.wolftown.lauschig.connection.NetworkDescription
 import io.wolftown.lauschig.connection.NetworkInfo
 import io.wolftown.lauschig.connection.ProbeRecord
@@ -39,9 +41,10 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import kotlinx.coroutines.flow.update
 
 /** Device facts read when the window opens, after a connection change and after "Neu verbinden". */
-private data class Extras(val network: NetworkDescription?, val onHomeWifi: Boolean?, val sync: SyncInfo?)
+private data class Extras(val network: NetworkDescription?, val localUse: LocalAddressUse?, val sync: SyncInfo?, val blocked: Boolean)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -51,12 +54,13 @@ class ConnectionStatusViewModel(
     checking: Flow<Boolean>,
     log: Flow<ConnectionLogState>,
     private val network: () -> NetworkDescription?,
-    private val ssid: suspend () -> String?,
+    private val localUse: suspend (ServerAddresses) -> LocalAddressUse,
     private val syncInfo: suspend (serverId: String) -> SyncInfo,
     /** Probes every address and restarts the shared probe loop ([AddressResolver.reconnect]); the probes' results. */
     private val reconnectAll: suspend (ServerAddresses) -> List<ProbeRecord>,
     /** True once the shared state is online within the given ms. */
     private val waitOnline: suspend (Long) -> Boolean,
+    private val localNetworkBlocked: suspend (ServerAddresses) -> Boolean = { false },
 ) : ViewModel() {
     @Inject constructor(
         accounts: AccountStore,
@@ -67,8 +71,9 @@ class ConnectionStatusViewModel(
         progress: ProgressDao,
         sessions: SessionDao,
         stamps: SyncStamps,
+        rule: LocalAddressRule,
     ) : this(
-        accounts.account, api.connection, api.checking, log.state, net::describe, net::currentSsid,
+        accounts.account, api.connection, api.checking, log.state, net::describe, rule::use,
         syncInfo = { sid ->
             SyncInfo(
                 lastSyncAt = stamps.get(ProgressSync.stampKey(sid)),
@@ -78,6 +83,7 @@ class ConnectionStatusViewModel(
         },
         reconnectAll = { resolver.reconnect(it) },
         waitOnline = { ms -> awaitOnline(api.connection, ms) },
+        localNetworkBlocked = rule::needsPermission,
     )
 
     private val reconnect = MutableStateFlow<ReconnectState?>(null)
@@ -85,14 +91,14 @@ class ConnectionStatusViewModel(
 
     private val extras: Flow<Extras> = combine(account, connection.map { it is ConnectionState.Online }.distinctUntilChanged(), refreshTick) { a, _, _ -> a }
         .mapLatest { a ->
-            val homes = a?.addresses?.homeSsids.orEmpty()
             Extras(
                 network = safe { network() },
-                onHomeWifi = if (homes.isEmpty()) null else safe { ssid() } in homes,
+                localUse = a?.addresses?.let { safe { localUse(it) } },
                 sync = a?.serverId?.let { sid -> safe { syncInfo(sid) } },
+                blocked = a?.addresses?.let { safe { localNetworkBlocked(it) } } == true,
             )
         }
-        .onStart { emit(Extras(null, null, null)) }
+        .onStart { emit(Extras(null, null, null, false)) }
 
     val state: StateFlow<ConnectionStatusUi> = combine(account, connection, checking, log, extras, reconnect) { values ->
         @Suppress("UNCHECKED_CAST")
@@ -102,9 +108,10 @@ class ConnectionStatusViewModel(
             checking = values[2] as Boolean,
             log = values[3] as ConnectionLogState,
             network = (values[4] as Extras).network,
-            onHomeWifi = (values[4] as Extras).onHomeWifi,
+            localUse = (values[4] as Extras).localUse,
             sync = (values[4] as Extras).sync,
             reconnect = values[5] as ReconnectState?,
+            localNetworkBlocked = (values[4] as Extras).blocked,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ConnectionStatusUi())
 
@@ -125,6 +132,15 @@ class ConnectionStatusViewModel(
             reconnect.value = ReconnectState.Done(online)
             refreshTick.value++
         }
+    }
+
+    /** What the device says about its network and the permissions now. */
+    fun refresh() = refreshTick.update { it + 1 }
+
+    /** Back from Android's question about the local network: what it says now, and a new check. */
+    fun localNetworkAnswered() {
+        refresh()
+        reconnect()
     }
 
     private inline fun <T> safe(block: () -> T): T? = try {

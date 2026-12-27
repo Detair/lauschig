@@ -1,5 +1,6 @@
 package io.wolftown.lauschig.ui.tvsetup
 
+import io.wolftown.lauschig.account.tlsKey
 import androidx.lifecycle.viewModelScope
 import io.wolftown.lauschig.TestViewModels
 import io.wolftown.lauschig.absapi.auth.AbsUser
@@ -43,7 +44,8 @@ private class FakeLogin : LoginClient {
         calls += baseUrl to request
         return behaviour(baseUrl)
     }
-    override suspend fun status(baseUrl: HttpUrl, insecureTls: Set<String>): StatusResponse = throw IOException("not asked")
+    override suspend fun status(baseUrl: HttpUrl, insecureTls: Set<String>): StatusResponse = throw statusError
+    var statusError: Exception = IOException("no answer")
     /** The phone's own exchange of the handed-over token, only to end the TV's session (spec E19). */
     val refreshes = mutableListOf<Pair<HttpUrl, String>>()
     /** Tokens a logout really deleted: the server refuses them from then on, like Audiobookshelf. */
@@ -286,12 +288,12 @@ class TvHandoverViewModelTest {
         }
     }
 
-    @Test fun aServerError_isUnreachable_andSendsNothing() {
+    @Test fun aServerError_isNotAMissingConnection_andSendsNothing() {
         login.behaviour = { throw httpError(500) }
         val v = vm()
         v.typedAndSent()
         assertEquals(1, login.calls.size)
-        assertEquals(TvHandoverError.SERVER_UNREACHABLE, (v.step.value as TvHandoverStep.Confirm).error)
+        assertEquals(TvHandoverError.SERVER_ERROR, (v.step.value as TvHandoverStep.Confirm).error)
         assertNoSession()
     }
 
@@ -528,5 +530,33 @@ class TvHandoverViewModelTest {
                 assertFalse("$secret in $text", secret in text)
             }
         }
+    }
+
+    // --- The certificate, the server's errors, the local network ---
+
+    private fun withException() {
+        store.acc.value = account.copy(allowInsecureTls = setOf(PUBLIC.tlsKey()))
+        connection = ConnectionState.Online(PUBLIC, ConnectionState.Via.PUBLIC)
+    }
+
+    @Test fun aCertificateTheTvWouldRefuse_isSaidBeforeAPasswordIsTyped() {
+        withException()
+        login.statusError = javax.net.ssl.SSLHandshakeException("x").apply { initCause(java.security.cert.CertificateException("self-signed")) }
+        val v = vm()
+        v.scanned()
+        assertEquals(TvHandoverStep.Failed(TvHandoverError.CERTIFICATE), v.step.value)
+    }
+
+    @Test fun anExceptionTheServerDoesNotNeed_doesNotStopTheSetup() {
+        withException()
+        val v = vm()
+        v.scanned()
+        assertTrue(v.step.value is TvHandoverStep.Confirm)
+    }
+
+    @Test fun withoutTheLocalNetwork_theIntroSaysSo() {
+        val v = vm()
+        v.localNetworkRefused()
+        assertEquals(TvHandoverStep.Intro(TvHandoverNote.LOCAL_NETWORK_REFUSED), v.step.value)
     }
 }

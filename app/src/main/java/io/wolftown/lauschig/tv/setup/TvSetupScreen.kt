@@ -56,9 +56,11 @@ import io.wolftown.lauschig.tv.TvDimens
 import io.wolftown.lauschig.tv.common.TvSchemeChoice
 import io.wolftown.lauschig.tv.common.TvTextField
 import io.wolftown.lauschig.ui.common.AnnouncedLine
+import io.wolftown.lauschig.ui.common.rememberLocalNetworkRequest
 import io.wolftown.lauschig.ui.setup.AddressScheme
 import io.wolftown.lauschig.ui.setup.SetupUiState
 import io.wolftown.lauschig.ui.setup.SetupViewModel
+import io.wolftown.lauschig.ui.setup.isProblem
 import io.wolftown.lauschig.ui.setup.message
 
 internal const val TAG_LOCAL = "tvSetupLocal"
@@ -74,6 +76,9 @@ internal const val TAG_CLEARTEXT_CONFIRM = "tvCleartextConfirm"
 internal const val TAG_CLEARTEXT_CANCEL = "tvCleartextCancel"
 internal const val TAG_FIXED_SERVER = "tvSetupFixedServer"
 internal const val TAG_FIXED_SERVER_PLAIN = "tvSetupFixedServerPlain"
+internal const val TAG_SERVER_CHECK = "tvSetupServerCheck"
+internal const val TAG_LOCAL_NETWORK_CONTINUE = "tvLocalNetworkContinue"
+internal const val TAG_LOCAL_NETWORK_LATER = "tvLocalNetworkLater"
 internal const val TAG_INSECURE_TLS = "tvSetupInsecureTls"
 internal const val TAG_INSECURE_TLS_WARNING = "tvSetupInsecureTlsWarning"
 
@@ -94,8 +99,10 @@ fun TvSetupRoute(onDone: () -> Unit, viewModel: SetupViewModel = hiltViewModel()
         onHide = phone::hide,
         phonePage = { onType ->
             val phoneState by phone.state.collectAsStateWithLifecycle()
+            val allow = rememberLocalNetworkRequest(orSettings = true, onAnswered = phone::newCode)
             TvPhoneSetupScreen(
                 phoneState, state.addProfile, onNewCode = phone::newCode, onType = onType, onConfirm = phone::confirm, onDecline = phone::decline,
+                onAllow = allow,
             )
         },
     ) {
@@ -112,6 +119,7 @@ fun TvSetupRoute(onDone: () -> Unit, viewModel: SetupViewModel = hiltViewModel()
             onConfirmCleartext = viewModel::confirmCleartext,
             onDismissCleartext = viewModel::dismissCleartext,
         )
+        if (state.localNetworkPrompt) TvLocalNetworkQuestion(viewModel::onLocalNetworkAnswered, state.localNetworkOrSettings)
     }
 }
 
@@ -232,6 +240,12 @@ fun TvSetupScreen(
                 Field(SetupFocus.PUBLIC, state.public, onPublic, R.string.setup_public_address, TAG_PUBLIC, R.string.setup_public_placeholder, KeyboardType.Uri)
                 if (state.insecureTlsOffered) InsecureTlsRow(state.insecureTls) { settled = true; onInsecureTls(it) }
             }
+            AnnouncedLine(
+                state.serverCheck?.let { stringResource(it.message()) },
+                tag = TAG_SERVER_CHECK,
+                style = MaterialTheme.typography.bodyLarge,
+                color = if (state.serverCheck?.isProblem == true) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Field(SetupFocus.USERNAME, state.username, onUsername, R.string.setup_username, TAG_USERNAME)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.weight(1f)) {
@@ -251,10 +265,10 @@ fun TvSetupScreen(
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.error,
             )
-            // Focusable also while it is off: the remote's way down ends here, and the person sees what is still missing.
+            // On also with a gap in the form: OK then says what is missing. Off only while a sign-in runs, and focusable then too.
             Button(
                 onClick = onLogin,
-                enabled = state.canLogin,
+                enabled = !state.loading,
                 modifier = Modifier.focusRequester(focus.getValue(SetupFocus.LOGIN)).testTag(TAG_LOGIN),
                 // The default barely marks a focused button that is off; on a TV the focus must always be seen.
                 border = ButtonDefaults.border(
@@ -306,6 +320,27 @@ private fun FixedServers(addresses: List<String>) {
             Text(address, style = body, fontFamily = FontFamily.Monospace, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag(TAG_FIXED_SERVER))
         }
     }
+}
+
+/** The phone's [io.wolftown.lauschig.ui.common.LocalNetworkQuestion] for the remote, with the focus on going on. */
+@Composable
+internal fun TvLocalNetworkQuestion(onAnswered: () -> Unit, orSettings: Boolean = false) {
+    val request = rememberLocalNetworkRequest(orSettings, onAnswered)
+    val continueFocus = remember { FocusRequester() }
+    AlertDialog(
+        onDismissRequest = onAnswered,
+        title = { androidx.compose.material3.Text(stringResource(R.string.local_network_title)) },
+        text = { androidx.compose.material3.Text(stringResource(R.string.local_network_message)) },
+        confirmButton = {
+            LaunchedEffect(Unit) { continueFocus.requestFocus() }
+            Button(onClick = request, modifier = Modifier.focusRequester(continueFocus).testTag(TAG_LOCAL_NETWORK_CONTINUE)) {
+                Text(stringResource(R.string.local_network_continue))
+            }
+        },
+        dismissButton = {
+            OutlinedButton(onClick = onAnswered, modifier = Modifier.testTag(TAG_LOCAL_NETWORK_LATER)) { Text(stringResource(R.string.local_network_later)) }
+        },
+    )
 }
 
 /** The phone's question about an unencrypted server, with the focus on the safe answer. */

@@ -1,5 +1,9 @@
 package io.wolftown.lauschig.ui.setup
 
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.assert
 import android.view.View
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
@@ -161,7 +165,7 @@ class SetupScreenTest {
         rule.onNodeWithTag("setupPublic").assertIsNotEnabled()
         listOf("setupLocalScheme_http", "setupLocalScheme_https", "setupPublicScheme_http", "setupPublicScheme_https")
             .forEach { rule.onNodeWithTag(it).assertIsNotEnabled() }
-        rule.onNodeWithTag("ssidCheckbox").assertIsNotEnabled()
+        rule.onNodeWithTag("ssidCheckbox").assertIsNotEnabled() // no local address
         rule.onNodeWithContentDescription("Back").performClick()
         assertEquals(1, backs)
     }
@@ -298,5 +302,57 @@ class SetupScreenTest {
     @Test fun withoutAScan_thereIsNoNote() {
         showForScan(SetupUiState())
         assertFalse(SemanticsProperties.ContentDescription in rule.onNodeWithTag("scanNote").fetchSemanticsNode().config)
+    }
+
+    @Test fun theServerLine_saysWhatIsWrong_andOffersACheck() {
+        var state by mutableStateOf(SetupUiState(local = "192.168.1.5:13378", serverCheck = ServerCheck.UNCONFIRMED))
+        var checks = 0
+        rule.setContent { LauschigTheme { SetupScreen(state, {}, {}, {}, {}, {}, {}, {}, {}, {}, onCheckServer = { checks++ }) } }
+        rule.onNodeWithTag("checkServer").performScrollTo().performClick()
+        assertEquals(1, checks)
+        state = state.copy(serverCheck = ServerCheck.FOUND_UNENCRYPTED)
+        rule.onNodeWithTag("checkServer").assertDoesNotExist()
+        rule.onNodeWithText("Server found. The connection is not encrypted.", useUnmergedTree = true).assertExists()
+    }
+
+    @Test fun theWifiBinding_isOneNamedCheckbox_andIsAdvisedForHttp() {
+        var state by mutableStateOf(SetupUiState(local = "192.168.1.5:13378"))
+        val picked = mutableListOf<Boolean>()
+        rule.setContent { LauschigTheme { SetupScreen(state, {}, {}, {}, {}, { picked += it }, {}, {}, {}, {}) } }
+        rule.onNodeWithTag("ssidCheckbox").assert(hasText("Only use the address at home on these Wi-Fi networks")).performScrollTo().performClick()
+        assertEquals(listOf(true), picked)
+        rule.onNodeWithTag("ssidAdvised").assertExists()
+        state = state.copy(ssidBinding = true, currentSsid = "HomeNet")
+        rule.onNodeWithTag("ssidAdvised").assertDoesNotExist()
+        rule.onNodeWithText("Wi-Fi: HomeNet").assertExists()
+    }
+
+    @Test fun aRefusedLocation_leadsToTheAppSettings() {
+        var opened = 0
+        rule.setContent {
+            LauschigTheme {
+                SetupScreen(SetupUiState(local = "nas.lan", ssidHint = SsidHint.ONLY_APPROXIMATE), {}, {}, {}, {}, {}, {}, {}, {}, {}, onAppSettings = { opened++ })
+            }
+        }
+        rule.onNodeWithTag("ssidSettings").performScrollTo().performClick()
+        assertEquals(1, opened)
+    }
+
+    @Test fun aForgottenPin_theWifiBindingCanBeChanged_andTheSettingsAreInReach() {
+        val picked = mutableListOf<Boolean>()
+        var opened = 0
+        val state = SetupUiState(unlockServerId = "aaaaaaaaaaaaaaaa", local = "nas.lan", ssidBinding = true, error = SetupError.LOCAL_WIFI_UNKNOWN)
+        rule.setContent { LauschigTheme { SetupScreen(state, {}, {}, {}, {}, { picked += it }, {}, {}, {}, {}, onAppSettings = { opened++ }) } }
+        rule.onNodeWithTag("ssidCheckbox").performScrollTo().performClick()
+        assertEquals(listOf(false), picked)
+        rule.onNodeWithTag("wifiSettings").performScrollTo().performClick()
+        assertEquals(1, opened)
+    }
+
+    @Test fun theKeyboardsDone_inThePassword_signsIn() {
+        var logins = 0
+        rule.setContent { LauschigTheme { SetupScreen(SetupUiState(password = "x"), {}, {}, {}, {}, {}, { logins++ }, {}, {}, {}) } }
+        rule.onNodeWithTag("setupPassword").performScrollTo().performImeAction()
+        assertEquals(1, logins)
     }
 }

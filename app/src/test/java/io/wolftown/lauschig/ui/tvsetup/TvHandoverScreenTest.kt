@@ -67,6 +67,7 @@ class TvHandoverScreenTest {
             TvHandoverNote.SERVER_CODE to "That is the code of a server, not of a TV.",
             TvHandoverNote.OTHER_VERSION to "This code is from another version of Lauschig. Update the app on both devices.",
             TvHandoverNote.NOT_HOME_NETWORK to "The TV's address is not in a home network. Lauschig only sends within your home network.",
+            TvHandoverNote.LOCAL_NETWORK_REFUSED to "Without access to the home network the phone cannot reach the TV. You can also set up the TV with the remote.",
         )
         assertEquals(TvHandoverNote.entries.toSet(), expected.keys)
         var step by mutableStateOf<TvHandoverStep>(TvHandoverStep.Intro())
@@ -155,6 +156,8 @@ class TvHandoverScreenTest {
             TvHandoverError.DECLINED_ON_TV to "The setup was cancelled or not confirmed on the TV.",
             TvHandoverError.NO_REPLY to "The TV did not answer. To be safe, the sign-in for the TV was ended. If the TV is signed in anyway, sign it out in its settings and set it up again.",
             TvHandoverError.FAILED to "That did not work.",
+            TvHandoverError.CERTIFICATE to "Your server uses a certificate the TV does not accept. Set up the TV with the remote and turn on “Accept certificate errors” there.",
+            TvHandoverError.SERVER_ERROR to "The server answered with an error. Try again later.",
         )
         assertEquals(TvHandoverError.entries.toSet(), expected.keys)
         var step by mutableStateOf<TvHandoverStep>(TvHandoverStep.Failed(TvHandoverError.FAILED))

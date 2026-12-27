@@ -287,4 +287,15 @@ class TvPhoneSetupViewModelTest {
         assertFalse(text.contains("192.168.1.50"))
         assertFalse(text.contains(c.number))
     }
+
+    @Test fun withoutTheLocalNetwork_noPort_andAfterTheAnswerTheCode() {
+        var missing = true
+        val v = viewModels.own(TvPhoneSetupViewModel(network, listener::listen, localNetworkMissing = { missing }))
+        v.show(signIn)
+        assertEquals(TvPhoneSetupState.NotAllowed, v.state.value)
+        assertTrue(listener.runs.isEmpty())
+        missing = false
+        v.newCode()
+        assertEquals(1, listener.runs.size)
+    }
 }

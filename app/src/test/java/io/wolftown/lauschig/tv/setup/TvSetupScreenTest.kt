@@ -13,7 +13,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
@@ -146,12 +145,12 @@ class TvSetupScreenTest {
         rule.onNodeWithTag(TAG_USERNAME).assertContentDescriptionEquals(context.getString(R.string.setup_username) + ": anna")
     }
 
-    @Test fun signIn_isOffWithoutCanLogin_andOkDoesNothing() {
+    @Test fun signIn_withAGapInTheForm_isOn_soThatOkSaysWhatIsMissing() {
         show(SetupUiState())
         press(Key.DirectionDown, times = 5)
-        rule.onNodeWithTag(TAG_LOGIN).assertIsFocused().assertIsNotEnabled()
+        rule.onNodeWithTag(TAG_LOGIN).assertIsFocused().assertIsEnabled()
         press(Key.DirectionCenter)
-        assertEquals(0, logins)
+        assertEquals(1, logins)
     }
 
     @Test fun aFilledForm_startsOnSignIn_andOkLogsIn() {
