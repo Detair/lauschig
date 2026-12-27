@@ -1,6 +1,7 @@
 package io.wolftown.lauschig.auto
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.os.Bundle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
@@ -16,12 +17,14 @@ import io.wolftown.lauschig.playback.ServiceTitleStarter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.junit.After
+import org.junit.Before
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
@@ -70,6 +73,8 @@ class LibraryCallbackTest {
     private fun controller(pkg: String, trusted: Boolean = false) =
         MediaSession.ControllerInfo.createTestOnlyControllerInfo(pkg, 1, 1, 0, 0, trusted, Bundle.EMPTY, true)
 
+    @Before fun installTheCarHost() { context.install("com.google.android.projection.gearhead", ApplicationInfo.FLAG_SYSTEM) }
+
     private val app get() = controller(own, trusted = true)
     private val car get() = controller("com.google.android.projection.gearhead")
     private val stranger get() = controller("com.example.tasker")
@@ -111,6 +116,26 @@ class LibraryCallbackTest {
         assertFalse(r.availableSessionCommands.contains(SessionCommand(CarButtons.SLEEP, Bundle.EMPTY)))
         assertFalse(r.availablePlayerCommands.contains(Player.COMMAND_SET_MEDIA_ITEM))
         assertTrue(r.availablePlayerCommands.contains(Player.COMMAND_PLAY_PAUSE))
+    }
+
+    /** The name of a car host that is not on this phone, taken by another app. */
+    @Test fun anAppWithTheNameOfACarHost_mayOnlyControlPlayback() {
+        context.install("com.android.car.media")
+        val impostor = controller("com.android.car.media")
+        assertTrue(failed(callback.onSetMediaItems(session, impostor, listOf(byId("b")), 0, 0)))
+        val r = callback.onConnectAsync(session, impostor).get(5, TimeUnit.SECONDS)
+        assertFalse(r.availableSessionCommands.contains(SessionCommand.COMMAND_CODE_LIBRARY_GET_CHILDREN))
+    }
+
+    /** Before Android 13 some callers only state their name; it counts if the caller's uid has that package. */
+    @Test fun anUnverifiedName_countsOnlyIfTheUidHasThePackage() {
+        val car = "com.google.android.projection.gearhead"
+        shadowOf(context.packageManager).setPackagesForUid(10_123, car)
+        fun unverified(uid: Int) = MediaSession.ControllerInfo.createTestOnlyControllerInfo(car, 1, uid, 0, 0, false, Bundle.EMPTY, false)
+        fun browses(c: MediaSession.ControllerInfo) = callback.onConnectAsync(session, c).get(5, TimeUnit.SECONDS)
+            .availableSessionCommands.contains(SessionCommand.COMMAND_CODE_LIBRARY_GET_CHILDREN)
+        assertTrue(browses(unverified(10_123)))
+        assertFalse(browses(unverified(10_999)))
     }
 
     @Test fun carsGetTheLibraryAndTheCarButtons() {

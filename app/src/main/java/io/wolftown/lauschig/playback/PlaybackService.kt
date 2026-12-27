@@ -32,6 +32,7 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import dagger.hilt.android.AndroidEntryPoint
 import io.wolftown.lauschig.MainActivity
+import io.wolftown.lauschig.auto.CallerCheck
 import io.wolftown.lauschig.auto.CarAccess
 import io.wolftown.lauschig.auto.CarButtons
 import io.wolftown.lauschig.auto.CarContext
@@ -335,12 +336,13 @@ class PlaybackService : MediaLibraryService() {
     /**
      * SystemUI and Bluetooth read the artwork URI of the playing title from the platform session without connecting to
      * us, so they never pass [LibraryCallback]'s grant: grant them (and the car hosts) the cover prefix up front. Packages
-     * that are not installed are skipped.
+     * that are not installed, or not what their name says ([CallerCheck]), are skipped.
      */
     private fun grantCoverReaders() {
         val prefix = CoverUris.prefix(CoverUris.authority(packageName))
+        val callers = CallerCheck(this)
         appScope.launch {
-            CarAccess.COVER_READERS.forEach { pkg ->
+            CarAccess.COVER_READERS.filter(callers::isGenuine).forEach { pkg ->
                 try {
                     grantUriPermission(pkg, prefix, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION)
                 } catch (e: Exception) {
