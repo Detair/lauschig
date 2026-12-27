@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -44,7 +45,7 @@ import javax.inject.Inject
 
 @Immutable
 data class SearchUiState(
-    /** What is in the field right now (not debounced). */
+    /** What was in the field when this state was put together; the field itself shows [SearchViewModel.query]. */
     val query: String = "",
     val availableKinds: Set<LibraryKind> = emptySet(),
     val selectedKinds: Set<LibraryKind> = emptySet(),
@@ -96,7 +97,9 @@ class SearchViewModel(
     )
 
 
-    private val query = MutableStateFlow("")
+    private val _query = MutableStateFlow("")
+    /** What the search field shows: straight from the typing, never a round through the search behind it. */
+    val query: StateFlow<String> = _query.asStateFlow()
     private val serverId: Flow<String?> = accountStore.account.map { it?.serverId }.distinctUntilChanged()
     private var focusPending = true
 
@@ -112,7 +115,7 @@ class SearchViewModel(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SearchUiState())
 
     fun setQuery(text: String) {
-        query.value = text
+        _query.value = text
     }
 
     /** IME search action or opening a result: remembers the current term. */

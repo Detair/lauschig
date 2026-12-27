@@ -15,7 +15,7 @@ import io.wolftown.lauschig.R
 import io.wolftown.lauschig.local.DeviceLibrary
 import io.wolftown.lauschig.playback.PlayerController
 import io.wolftown.lauschig.playback.PlayerUiState
-import io.wolftown.lauschig.ui.common.formatHms
+import io.wolftown.lauschig.ui.detail.formatClock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -112,7 +112,7 @@ class LogbookJumpsHolder @Inject constructor(val jumps: LogbookJumps) : ViewMode
 fun LogbookJumpSnackbar(jumps: LogbookJumps, hostState: SnackbarHostState) {
     val jump by jumps.pending.collectAsStateWithLifecycle()
     val current = jump ?: return
-    val message = stringResource(R.string.logbook_jumped, formatHms(current.toSec))
+    val message = stringResource(R.string.logbook_jumped, formatClock(current.toSec))
     val undoLabel = stringResource(R.string.logbook_undo)
     LaunchedEffect(current) {
         val result = hostState.showSnackbar(

@@ -1,5 +1,6 @@
 package io.wolftown.lauschig.download
 
+import kotlinx.coroutines.flow.first
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -100,5 +101,35 @@ class DownloadManagerTest {
         assertEquals("the same wish keeps it", first.id, waiting().id)
         m.enqueue(s, "it", NetworkType.CONNECTED)
         assertTrue("now, over any network", first.id != waiting().id)
+    }
+
+    private fun manager(wifi: kotlinx.coroutines.flow.Flow<Boolean>, vpn: Boolean = false) = DefaultDownloadManager(
+        ctx, db.downloadDao(), db.audioFileDao(), DownloadFiles(File(ctx.cacheDir, "dm-wifi"), db.audioFileDao()), DownloadSettings(ctx),
+        kotlinx.coroutines.Dispatchers.IO, unmetered = wifi,
+    ) { vpn }
+
+    private suspend fun DefaultDownloadManager.awaitWaits(expected: Boolean) =
+        kotlinx.coroutines.withTimeout(10_000) { observe(s, "it").first { it?.waitsForWifi == expected } }
+
+    @Test fun waitsForWifi_onlyWhileWifiIsMissing() = runBlocking {
+        val wifi = kotlinx.coroutines.flow.MutableStateFlow(false)
+        val m = manager(wifi)
+        m.enqueue(s, "it", NetworkType.UNMETERED)
+        m.awaitWaits(true)
+        wifi.value = true
+        m.awaitWaits(false)
+        wifi.value = false
+        m.awaitWaits(true)
+        // "Now over mobile data": it waits for nothing any more.
+        m.enqueue(s, "it", NetworkType.CONNECTED)
+        m.awaitWaits(false)
+        Unit
+    }
+
+    @Test fun waitsForWifi_alsoBehindAVpn() = runBlocking {
+        val m = manager(kotlinx.coroutines.flow.flowOf(false), vpn = true)
+        m.enqueue(s, "it", NetworkType.UNMETERED)
+        m.awaitWaits(true)
+        Unit
     }
 }

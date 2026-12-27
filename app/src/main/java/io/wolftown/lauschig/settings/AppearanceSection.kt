@@ -1,5 +1,6 @@
 package io.wolftown.lauschig.settings
 
+import io.wolftown.lauschig.ui.common.SettingsSection
 import android.os.Build
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -91,7 +92,7 @@ fun AppearanceSection(
     /** Entry to the tab order / start screen page; rendered by the caller (needs navigation). */
     extra: @Composable () -> Unit = {},
 ) {
-    Section(R.string.settings_section_look)
+    SettingsSection(R.string.settings_section_look)
     ChoiceRow(R.string.settings_theme, R.string.settings_theme_hint, "themeMode", ThemeMode.entries, appearance.theme, actions.onTheme) { themeLabel(it) }
     DarkToneRow(appearance, actions, dynamicColorActive = dynamicColorAvailable && appearance.dynamicColor)
     SwitchRow(

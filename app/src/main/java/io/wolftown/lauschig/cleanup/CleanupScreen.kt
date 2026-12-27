@@ -9,13 +9,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,6 +38,8 @@ import io.wolftown.lauschig.db.dao.AudioFileDao
 import io.wolftown.lauschig.db.dao.DownloadDao
 import io.wolftown.lauschig.download.DownloadManager
 import io.wolftown.lauschig.settings.AppSettings
+import io.wolftown.lauschig.ui.common.PageHeader
+import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -50,7 +48,6 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 @Immutable
 data class CleanupRow(val itemId: String, val title: String, val bytes: Long, val ignored: Boolean)
@@ -117,10 +114,7 @@ fun CleanupScreen(
     val selected = state.rows.filter { !it.ignored && it.itemId !in deselected }
     val context = LocalContext.current
     Column(modifier.fillMaxSize().testTag("cleanupScreen")) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.detail_back)) }
-            Text(stringResource(R.string.cleanup_title), style = MaterialTheme.typography.titleLarge)
-        }
+        PageHeader(stringResource(R.string.cleanup_title), onBack)
         if (state.loaded && state.rows.isEmpty()) {
             Text(stringResource(R.string.cleanup_empty), Modifier.padding(16.dp), style = MaterialTheme.typography.bodyLarge)
             return@Column

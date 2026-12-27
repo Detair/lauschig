@@ -226,6 +226,15 @@ class TvSettingsScreenTest {
         assertEquals(listOf("confirmSignOut"), calls)
     }
 
+    @Test fun signOut_failed_saysSo_andCanBeTriedAgain() {
+        signOut = SignOutStep.Failed(SignOutStep.Confirm(unsynced = 0, downloadBytes = 0))
+        show()
+        rule.onNodeWithTag(TAG_SIGN_OUT_FAILED).assertExists()
+        pressInDialog(Key.DirectionRight)
+        pressInDialog(Key.DirectionCenter)
+        assertEquals(listOf("confirmSignOut"), calls)
+    }
+
     @Test fun signOut_namesTheProgressNotOnTheServerYet() {
         signOut = SignOutStep.Confirm(unsynced = 3, downloadBytes = 0)
         show()

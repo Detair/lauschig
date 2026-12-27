@@ -114,12 +114,12 @@ class TvHandoverScreenTest {
         show(confirm.copy(working = true))
         rule.onNodeWithTag("tvSetupSend").assertIsNotEnabled()
         rule.onNodeWithText("Setting up the TV …").assertExists()
-        rule.onNodeWithText("Now confirm the setup on the TV.").assertExists()
+        assertEquals("Now confirm the setup on the TV.", announced("tvSetupConfirmOnTv"))
     }
 
     @Test fun beforeSending_thereIsNoWordAboutTheTvsQuestion() {
         show(confirm)
-        rule.onNodeWithTag("tvSetupConfirmOnTv").assertDoesNotExist()
+        assertEquals(null, announced("tvSetupConfirmOnTv"))
     }
 
     @Test fun failed_withASessionThatMayBeOpen_saysSoCalmly() {
@@ -169,5 +169,14 @@ class TvHandoverScreenTest {
         }
         rule.onNodeWithText("Scan again").performClick()
         assertEquals(listOf("again"), calls)
+    }
+
+    @Test fun confirmOnTheTv_isAnnounced_onALineThatWasThere() {
+        var step by mutableStateOf<TvHandoverStep>(confirm)
+        rule.setContent { LauschigTheme { TvHandoverScreen(step, {}, {}, {}, {}, {}, {}) } }
+        assertEquals(null, announced("tvSetupConfirmOnTv"))
+        step = confirm.copy(working = true)
+        rule.waitForIdle()
+        assertEquals(true, announced("tvSetupConfirmOnTv")?.isNotBlank())
     }
 }

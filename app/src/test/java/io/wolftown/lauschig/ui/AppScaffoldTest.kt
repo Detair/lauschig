@@ -1,5 +1,12 @@
 package io.wolftown.lauschig.ui
 
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -16,6 +23,7 @@ import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -138,7 +146,7 @@ class AppScaffoldTest {
         rule.onAllNodesWithTag("offlineBanner").assertCountEquals(0)
         rule.mainClock.advanceTimeBy(OFFLINE_BANNER_DELAY_MS + 100)
         rule.onNodeWithTag("offlineBanner").assertIsDisplayed()
-        rule.onNodeWithText("Offline – downloaded titles only").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Offline – downloaded titles only").assertIsDisplayed()
 
         rule.runOnUiThread { state = ONLINE }
         rule.mainClock.autoAdvance = true
@@ -229,5 +237,21 @@ class AppScaffoldTest {
     fun reauthBanner_hiddenByDefault() {
         rule.setContent { LauschigTheme { AppScaffold(ONLINE, miniPlayer = {}) { Text("content") } } }
         rule.onAllNodesWithTag("reauthBanner").assertCountEquals(0)
+    }
+
+    /** Read out as it appears: the node was in the tree before, and it is a button to the connection page. */
+    @Test
+    fun offlineBanner_isAButton_andALiveRegionThatWasThere() {
+        var banner by mutableStateOf<ConnectionBanner?>(null)
+        var opened = 0
+        rule.setContent { LauschigTheme { Column { FrameBanners(banner, false, {}, { opened++ }); Text("content") } } }
+        val live = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+        val id = rule.onNode(live).fetchSemanticsNode().id
+        assertTrue("without a banner it takes no room", rule.onNodeWithText("content").getUnclippedBoundsInRoot().top.value == 0f)
+        rule.runOnIdle { banner = ConnectionBanner.OFFLINE }
+        val shown = rule.onNodeWithTag("offlineBanner").assert(live).assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+        assertEquals(id, shown.fetchSemanticsNode().id)
+        shown.performClick()
+        assertEquals(1, opened)
     }
 }

@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
@@ -13,11 +12,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -38,6 +35,7 @@ import io.wolftown.lauschig.db.entities.ListenLogEntity
 import io.wolftown.lauschig.history.LogbookItem
 import io.wolftown.lauschig.ui.common.CoverArt
 import io.wolftown.lauschig.ui.common.LocalServerBaseUrl
+import io.wolftown.lauschig.ui.common.ScrollingSheet
 import io.wolftown.lauschig.ui.common.coverModel
 import io.wolftown.lauschig.ui.detail.formatClock
 import io.wolftown.lauschig.ui.extras.listenedText
@@ -154,38 +152,34 @@ fun LazyListScope.logbookItems(items: List<LogbookItem>, onOpen: (LogbookItem) -
  * What a tap on an entry offers: "listen from the start of this entry" (the main action) and "from its end". Both are
  * off for a title the device does not know (any more), with a word why.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LogbookEntrySheet(item: LogbookItem, onJump: (fromStart: Boolean) -> Unit, onDismiss: () -> Unit) {
     val e = item.entry
-    ModalBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.testTag("logbookSheet")) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.l).padding(bottom = Spacing.l).navigationBarsPadding()) {
-            Text(titleText(item), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    ScrollingSheet(titleText(item), onDismiss, Modifier.testTag("logbookSheet"), contentPadding = Spacing.l) {
+        Text(
+            "${timeRange(e.startedAt, e.endedAt)} · ${placeRange(item)}",
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = Spacing.xs),
+        )
+        Text(detailLine(item), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (!item.known) {
             Text(
-                "${timeRange(e.startedAt, e.endedAt)} · ${placeRange(item)}",
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = Spacing.xs),
+                stringResource(R.string.logbook_unknown_title), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(top = Spacing.s),
             )
-            Text(detailLine(item), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (!item.known) {
-                Text(
-                    stringResource(R.string.logbook_unknown_title), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(top = Spacing.s),
-                )
-            }
-            Spacer(Modifier.height(Spacing.l))
-            Button(
-                onClick = { onJump(true); onDismiss() }, enabled = item.known,
-                modifier = Modifier.fillMaxWidth().testTag("logbookFromStart"),
-            ) {
-                Text(stringResource(R.string.logbook_from_start) + " (" + formatClock(e.startSec) + ")")
-            }
-            OutlinedButton(
-                onClick = { onJump(false); onDismiss() }, enabled = item.known,
-                modifier = Modifier.fillMaxWidth().padding(top = Spacing.s).testTag("logbookFromEnd"),
-            ) {
-                Text(stringResource(R.string.logbook_from_end) + " (" + formatClock(e.endSec) + ")")
-            }
+        }
+        Spacer(Modifier.height(Spacing.l))
+        Button(
+            onClick = { onJump(true); onDismiss() }, enabled = item.known,
+            modifier = Modifier.fillMaxWidth().testTag("logbookFromStart"),
+        ) {
+            Text(stringResource(R.string.logbook_from_start) + " (" + formatClock(e.startSec) + ")")
+        }
+        OutlinedButton(
+            onClick = { onJump(false); onDismiss() }, enabled = item.known,
+            modifier = Modifier.fillMaxWidth().padding(top = Spacing.s).testTag("logbookFromEnd"),
+        ) {
+            Text(stringResource(R.string.logbook_from_end) + " (" + formatClock(e.endSec) + ")")
         }
     }
 }

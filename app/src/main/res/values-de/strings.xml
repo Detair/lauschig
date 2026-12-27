@@ -148,6 +148,10 @@
     <string name="detail_queued_cancel_message">Der Titel wartet noch und wird dann nicht heruntergeladen.</string>
     <string name="detail_queued_cancel_confirm">Abbrechen</string>
     <string name="detail_queued_cancel_dismiss">Weiter warten</string>
+    <string name="download_waits_for_wifi">Wartet auf WLAN</string>
+    <string name="download_waits_for_wifi_message">Der Titel wird heruntergeladen, sobald dieses Gerät im WLAN ist.</string>
+    <string name="download_over_mobile_now">Jetzt über Mobilfunk laden</string>
+    <string name="download_waiting_options">Über Mobilfunk laden oder abbrechen</string>
     <string name="detail_download_offline">Online verfügbar</string>
     <string name="detail_delete_title">Download löschen?</string>
     <string name="detail_delete_message">Die heruntergeladenen Dateien werden von diesem Gerät entfernt. Dein Fortschritt bleibt erhalten.</string>
@@ -189,6 +193,7 @@
     <string name="source_local">Heruntergeladen</string>
     <string name="source_device">Auf dem Gerät</string>
     <string name="cover_actions">Menü öffnen</string>
+    <string name="cover_of">Cover: %1$s</string>
     <string name="player_loading">Wird geladen…</string>
     <string name="progress_menu">Weitere Aktionen</string>
     <string name="progress_mark_finished">Als gehört markieren</string>
@@ -289,6 +294,7 @@
     <string name="settings_missing_volumes_hint">Schlägt Bände im öffentlichen Audible-Katalog nach. Dabei gehen die ASINs deiner Bücher und deine IP-Adresse an Audible, keine Kontodaten. Aus, bis du zustimmst.</string>
     <string name="settings_audible_region">Audible-Region</string>
     <string name="settings_audible_region_hint">Katalog für die Suche.</string>
+    <string name="settings_audible_region_off">Nur mit eingeschaltetem „Fehlende Bände von Audible ergänzen“.</string>
     <string name="settings_section_rmab">ReadMeABook</string>
     <string name="rmab_connect">Verbinden</string>
     <string name="rmab_hint">Verbinde dein ReadMeABook-Konto, um fehlende Bände anzufragen.</string>
@@ -390,6 +396,7 @@
     <string name="settings_download_on_play_hint">Gestreamte Titel werden im Hintergrund geladen.</string>
     <string name="settings_metered_on_play">Über Mobilfunk</string>
     <string name="settings_metered_on_play_hint">Wenn beim Abspielen über Mobilfunk geladen würde.</string>
+    <string name="settings_metered_on_play_off">Nur mit eingeschaltetem „Beim Abspielen herunterladen“.</string>
     <string name="settings_metered_ask">Fragen</string>
     <string name="settings_metered_always">Immer</string>
     <string name="settings_metered_wifi">Nur im WLAN</string>
@@ -441,10 +448,12 @@
     <string name="queue_added">Zur Warteschlange hinzugefügt</string>
     <string name="queue_empty">Nichts in der Warteschlange. Titel fügst du mit „Danach spielen“ hinzu.</string>
     <string name="queue_hint">Startet automatisch, wenn der aktuelle Titel endet.</string>
-    <string name="queue_move_up">Nach oben</string>
-    <string name="queue_move_down">Nach unten</string>
-    <string name="queue_remove">Aus der Warteschlange entfernen</string>
+    <string name="queue_move_up">„%1$s“ nach oben</string>
+    <string name="queue_move_down">„%1$s“ nach unten</string>
+    <string name="queue_remove">„%1$s“ aus der Warteschlange entfernen</string>
     <string name="queue_clear">Warteschlange leeren</string>
+    <string name="queue_cleared">Warteschlange geleert</string>
+    <string name="queue_replaced">Warteschlange ersetzt</string>
     <string name="bookmarks_title">Lesezeichen</string>
     <string name="bookmark_add_here">Lesezeichen bei %s</string>
     <string name="bookmark_new">Neues Lesezeichen bei %s</string>
@@ -454,6 +463,7 @@
     <string name="bookmark_cancel">Abbrechen</string>
     <string name="bookmark_edit">Notiz bearbeiten</string>
     <string name="bookmark_delete">Lesezeichen löschen</string>
+    <string name="bookmark_deleted">Lesezeichen gelöscht</string>
     <string name="bookmarks_empty">Noch keine Lesezeichen.</string>
     <string name="bookmarks_local_only">Lesezeichen von Folgen bleiben auf diesem Gerät.</string>
     <string name="history_total">Insgesamt %s gehört</string>
@@ -813,6 +823,7 @@
     <string name="sign_out_confirm">Abmelden</string>
     <string name="sign_out_cancel">Abbrechen</string>
     <string name="sign_out_running">Abmelden …</string>
+    <string name="sign_out_failed">Das Abmelden hat nicht geklappt. Bitte versuch es noch einmal.</string>
     <plurals name="sign_out_unsynced_lost">
         <item quantity="one">%1$d Änderung ist noch nicht auf dem Server und geht beim Abmelden verloren.</item>
         <item quantity="other">%1$d Änderungen sind noch nicht auf dem Server und gehen beim Abmelden verloren.</item>

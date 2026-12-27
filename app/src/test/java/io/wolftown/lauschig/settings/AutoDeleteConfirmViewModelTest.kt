@@ -147,4 +147,14 @@ class AutoDeleteConfirmViewModelTest {
         accounts.acc.value = null
         await { !it.signedIn }
     }
+
+    @Test fun theCompressor_isTheSameSettingAsInThePlayer(): Unit = runBlocking {
+        val player = PlaybackSettings(ApplicationProvider.getApplicationContext<android.content.Context>())
+        player.setSpeechCompressor(false)
+        await { !it.playback.speechCompressor }
+        vm.playbackActions.onSpeechCompressor(true)
+        await { it.playback.speechCompressor }
+        assertEquals(true, player.speechCompressor.first())
+        player.setSpeechCompressor(false)
+    }
 }

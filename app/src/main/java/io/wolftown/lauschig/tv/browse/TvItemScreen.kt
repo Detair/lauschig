@@ -83,7 +83,7 @@ import io.wolftown.lauschig.ui.common.CoverArt
 import io.wolftown.lauschig.ui.common.LocalOfflineDimming
 import io.wolftown.lauschig.ui.common.LocalServerBaseUrl
 import io.wolftown.lauschig.ui.common.coverModel
-import io.wolftown.lauschig.ui.common.formatHms
+import io.wolftown.lauschig.ui.detail.formatClock
 import io.wolftown.lauschig.ui.connection.ConnectionStatusViewModel
 import io.wolftown.lauschig.ui.detail.ChapterRow
 import io.wolftown.lauschig.ui.detail.ItemDetailUiState
@@ -403,7 +403,7 @@ internal fun ChapterPanel(chapters: List<ChapterRow>, onChapter: (Int) -> Unit, 
                         selected = chapter.isCurrent,
                         onClick = { onChapter(chapter.index) },
                         headlineContent = { Text(chapter.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                        trailingContent = { Text(formatHms(chapter.durationSec), style = MaterialTheme.typography.bodySmall) },
+                        trailingContent = { Text(formatClock(chapter.durationSec), style = MaterialTheme.typography.bodySmall) },
                         modifier = Modifier
                             .then(if (i == current) Modifier.focusRequester(target) else Modifier)
                             .testTag(TAG_CHAPTER + chapter.index),

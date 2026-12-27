@@ -1,5 +1,6 @@
 package io.wolftown.lauschig.settings
 
+import io.wolftown.lauschig.ui.common.SettingsSection
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -61,7 +62,7 @@ fun LibraryKindsSection(viewModel: LibraryKindsViewModel = hiltViewModel()) {
 @Composable
 fun LibraryKindsSectionContent(libraries: List<LibraryEntity>, onChoose: (LibraryEntity, LibraryKind) -> Unit) {
     if (libraries.isEmpty()) return
-    Section(R.string.settings_section_libraries)
+    SettingsSection(R.string.settings_section_libraries)
     libraries.forEach { library -> LibraryKindRow(library) { onChoose(library, it) } }
 }
 

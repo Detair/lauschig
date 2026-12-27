@@ -17,6 +17,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -65,6 +67,7 @@ internal fun Initials(title: String, style: TextStyle = MaterialTheme.typography
     val initials = remember(title) { initialsOf(title) }
     val brush = remember(tone) { Brush.linearGradient(listOf(tone.start, tone.end), start = Offset.Zero, end = Offset.Infinite) }
     Box(Modifier.fillMaxSize().background(brush), contentAlignment = Alignment.Center) {
-        Text(initials, style = style, color = tone.content)
+        // Decoration: beside every cover the title is there as text, and "DD" in front of it only gets in the way.
+        Text(initials, style = style, color = tone.content, modifier = Modifier.semantics { hideFromAccessibility() })
     }
 }

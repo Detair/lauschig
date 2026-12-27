@@ -1,7 +1,6 @@
 package io.wolftown.lauschig.settings
 
 import android.text.format.Formatter
-import io.wolftown.lauschig.diagnostics.Log
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -45,8 +44,11 @@ import io.wolftown.lauschig.account.AccountSignOut
 import io.wolftown.lauschig.account.AccountStore
 import io.wolftown.lauschig.account.SignOutResult
 import io.wolftown.lauschig.account.displayHost
+import io.wolftown.lauschig.diagnostics.Log
+import io.wolftown.lauschig.ui.common.SettingsSection
 import io.wolftown.lauschig.ui.profiles.ProfileOperations
 import io.wolftown.lauschig.ui.profiles.ProfileWork
+import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -57,7 +59,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 /** The signed-in account as the "Konto" section shows it. */
 @Immutable
@@ -86,6 +87,9 @@ sealed interface SignOutStep {
 
     /** Signing out; cannot be cancelled. When it is done the account is gone and the app shows the sign-in. */
     data object SigningOut : SignOutStep
+
+    /** It did not work and the account is still signed in; [question] is asked again as it was with "try again". */
+    data class Failed(val question: Confirm) : SignOutStep
 }
 
 @HiltViewModel
@@ -148,7 +152,11 @@ class AccountSectionViewModel(
     }
 
     fun confirm() {
-        val question = _step.value as? SignOutStep.Confirm ?: return
+        val question = when (val s = _step.value) {
+            is SignOutStep.Confirm -> s
+            is SignOutStep.Failed -> s.question
+            else -> return
+        }
         _step.value = SignOutStep.SigningOut
         viewModelScope.launch {
             val result = try {
@@ -157,7 +165,8 @@ class AccountSectionViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, "sign-out failed", e)
-                null
+                _step.value = SignOutStep.Failed(question)
+                return@launch
             }
             // More changes than shown (playback was resumed meanwhile): ask again with the new count and the same choice.
             _step.value = (result as? SignOutResult.Changed)?.check?.let { question.copy(unsynced = it.unsynced, downloadBytes = it.downloadBytes) }
@@ -188,7 +197,7 @@ fun AccountSectionContent(
     onOpenProfiles: () -> Unit = {},
 ) {
     val a = account ?: return
-    Section(R.string.settings_section_account)
+    SettingsSection(R.string.settings_section_account)
     ListItem(
         headlineContent = { Text(stringResource(R.string.profile_row, a.username, a.host)) },
         supportingContent = { Text(stringResource(if (a.isAdmin) R.string.profile_row_hint_admin else R.string.profile_row_hint)) },
@@ -215,6 +224,7 @@ fun SignOutDialog(step: SignOutStep, host: String, onKeepDownloads: (Boolean) ->
             when (step) {
                 SignOutStep.Checking -> Busy(stringResource(R.string.sign_out_syncing))
                 SignOutStep.SigningOut -> Busy(null)
+                is SignOutStep.Failed -> Text(stringResource(R.string.sign_out_failed), color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("signOutFailed"))
                 // A short window, large text: its last line can be the warning, and the buttons stay reachable anyway.
                 is SignOutStep.Confirm -> Column(Modifier.verticalScroll(rememberScrollState()).testTag("signOutText"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(stringResource(R.string.sign_out_message, host))
@@ -256,8 +266,8 @@ fun SignOutDialog(step: SignOutStep, host: String, onKeepDownloads: (Boolean) ->
             }
         },
         confirmButton = {
-            TextButton(onClick = onConfirm, enabled = step is SignOutStep.Confirm, modifier = Modifier.testTag("confirmSignOut")) {
-                Text(stringResource(R.string.sign_out_confirm))
+            TextButton(onClick = onConfirm, enabled = step is SignOutStep.Confirm || step is SignOutStep.Failed, modifier = Modifier.testTag("confirmSignOut")) {
+                Text(stringResource(if (step is SignOutStep.Failed) R.string.detail_download_retry else R.string.sign_out_confirm))
             }
         },
         dismissButton = {

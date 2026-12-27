@@ -68,7 +68,7 @@ fun CoverTile(
                 if (onPlay != null && !unavailable) customActions = listOf(CustomAccessibilityAction(playLabel) { onPlay(); true })
             },
     ) {
-        Box(Modifier.fillMaxWidth().aspectRatio(1f).alpha(if (unavailable) 0.38f else 1f).clip(CoverShapes.Tile)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(1f).alpha(if (unavailable) UNAVAILABLE_ALPHA else 1f).clip(CoverShapes.Tile)) {
             CoverArt(model, item.title, Modifier.matchParentSize())
             item.seriesSequence?.takeIf { it.isNotBlank() }?.let { seq ->
                 val description = stringResource(R.string.cover_badge_description, seq)
@@ -115,6 +115,24 @@ fun CoverTile(
             )
         }
     }
+}
+
+/** How far a title that cannot play offline is dimmed. */
+const val UNAVAILABLE_ALPHA = 0.38f
+
+/**
+ * The clicks of an episode's row: a tap plays, a long press opens the menu. [unavailable] (offline and not on the device):
+ * a tap does nothing, which TalkBack says ("not available offline"), but the menu still opens.
+ */
+@Composable
+fun Modifier.episodeClicks(unavailable: Boolean, onPlay: () -> Unit, onLongClick: (() -> Unit)?): Modifier {
+    val unavailableText = stringResource(R.string.cover_not_available_offline)
+    return combinedClickable(
+        onClickLabel = if (unavailable) null else stringResource(R.string.player_play),
+        onLongClickLabel = if (onLongClick != null) stringResource(R.string.cover_actions) else null,
+        onLongClick = onLongClick,
+        onClick = { if (!unavailable) onPlay() },
+    ).semantics { if (unavailable) stateDescription = unavailableText }
 }
 
 /** A small circle in a cover's corner (downloaded, downloading), in the surface colour so it reads on any cover. */

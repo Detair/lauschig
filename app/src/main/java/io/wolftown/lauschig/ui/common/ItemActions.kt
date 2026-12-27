@@ -1,74 +1,55 @@
 package io.wolftown.lauschig.ui.common
 
-import io.wolftown.lauschig.local.DeviceLibrary
-import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.CloudDownload
-import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Downloading
-import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RemoveDone
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import androidx.work.NetworkType
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.wolftown.lauschig.R
 import io.wolftown.lauschig.account.AccountStore
-import io.wolftown.lauschig.db.entities.DownloadState
-import io.wolftown.lauschig.download.DownloadManager
-import io.wolftown.lauschig.download.DownloadProgress
-import io.wolftown.lauschig.db.dao.ItemDao
-import io.wolftown.lauschig.playback.PlayableKey
-import io.wolftown.lauschig.db.dao.EpisodeDao
-import io.wolftown.lauschig.db.dao.QueueDao
-import io.wolftown.lauschig.db.entities.ItemEntity
-import io.wolftown.lauschig.db.entities.ProgressEntity
 import io.wolftown.lauschig.cleanup.FinishedQuestion
 import io.wolftown.lauschig.cleanup.FinishedQuestions
+import io.wolftown.lauschig.db.dao.EpisodeDao
+import io.wolftown.lauschig.db.dao.ItemDao
+import io.wolftown.lauschig.db.dao.QueueDao
+import io.wolftown.lauschig.db.entities.DownloadState
+import io.wolftown.lauschig.db.entities.ItemEntity
+import io.wolftown.lauschig.db.entities.ProgressEntity
+import io.wolftown.lauschig.download.DownloadManager
+import io.wolftown.lauschig.local.DeviceLibrary
+import io.wolftown.lauschig.playback.PlayableKey
 import io.wolftown.lauschig.playback.PlayerController
 import io.wolftown.lauschig.playback.ProgressActions
 import io.wolftown.lauschig.playback.nextVolume
-import kotlinx.coroutines.flow.flow
-import io.wolftown.lauschig.ui.detail.rememberNotificationPermissionOnce
+import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
@@ -78,32 +59,12 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import javax.inject.Inject
-
-/** Download state as shown on quick actions (sheet, player); the detail screen keeps its richer [io.wolftown.lauschig.ui.detail.DownloadUi]. */
-@Immutable
-sealed interface QuickDownload {
-    data object None : QuickDownload
-    /** [percent] is null while queued. */
-    data class Active(val percent: Int?) : QuickDownload
-    data object Paused : QuickDownload
-    data object Complete : QuickDownload
-    data object Failed : QuickDownload
-}
-
-fun DownloadProgress?.toQuick(): QuickDownload = when (this?.state) {
-    null -> QuickDownload.None
-    DownloadState.QUEUED -> QuickDownload.Active(null)
-    DownloadState.RUNNING -> QuickDownload.Active(if (bytesTotal > 0) (bytesDone * 100 / bytesTotal).toInt().coerceIn(0, 100) else 0)
-    DownloadState.PAUSED -> QuickDownload.Paused
-    DownloadState.COMPLETE -> QuickDownload.Complete
-    DownloadState.FAILED -> QuickDownload.Failed
-}
 
 /** Play/download actions for a title outside the detail screen (cover long-press menu, player). */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -117,6 +78,7 @@ class ItemActionsViewModel @Inject constructor(
     private val episodes: EpisodeDao,
     private val queue: QueueDao,
     private val questions: FinishedQuestions,
+    private val messages: AppMessages,
 ) : ViewModel() {
     private val serverId: StateFlow<String?> = accountStore.account.map { it?.serverId }.distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -139,8 +101,15 @@ class ItemActionsViewModel @Inject constructor(
 
     fun play(itemId: String) = withServer(itemId) { player.play(it, itemId) }
     /** "Play next": appends the playable key to the device's queue (no duplicates); the queue is the account's, for every key. */
-    fun enqueue(itemId: String) = withServer { queue.add(it, itemId, System.currentTimeMillis()) }
+    fun enqueue(itemId: String) = withServer {
+        queue.add(it, itemId, System.currentTimeMillis())
+        messages.show(R.string.queue_added)
+    }
     fun download(itemId: String) = withServer(itemId) { downloads.enqueue(it, itemId) }
+    /** Loads a download that waits for Wi-Fi over whatever network there is, now. */
+    fun downloadOverMobile(itemId: String) = withServer(itemId) { downloads.enqueue(it, itemId, NetworkType.CONNECTED) }
+    /** Keeps what is loaded; resuming goes on from there. */
+    fun pauseDownload(itemId: String) = withServer(itemId) { downloads.cancel(it, itemId, deleteFiles = false) }
     /** Cancels a running download or deletes a finished one, including files; progress is kept. */
     fun deleteDownload(itemId: String) = withServer(itemId) { downloads.cancel(it, itemId, deleteFiles = true) }
 
@@ -179,8 +148,24 @@ class ItemActionsViewModel @Inject constructor(
     fun markNotFinishedKeepPosition(itemId: String) = withServer(itemId) { progressActions.markNotFinishedKeepPosition(it, itemId) }
     fun hideFromContinue(itemId: String) = withServer(itemId) { progressActions.hideFromContinue(it, itemId) }
 
-    /** Result (true = taken from the server) goes to [onResult] on the main thread. */
-    fun pullFromServer(itemId: String, onResult: (Boolean) -> Unit) = withServer(itemId) { onResult(progressActions.pullFromServer(it, itemId)) }
+    /** Says how it went ([AppMessages]). */
+    fun pullFromServer(itemId: String) = withServer(itemId) {
+        messages.show(if (progressActions.pullFromServer(it, itemId)) R.string.progress_pull_done else R.string.progress_pull_failed)
+    }
+
+    /**
+     * Runs a progress action from a menu. After "mark finished" on a downloaded title the question about the download is
+     * shown at the top of the app ([io.wolftown.lauschig.cleanup.FinishedQuestions]).
+     */
+    fun run(entry: ProgressEntry, itemId: String) {
+        when (entry) {
+            ProgressEntry.MarkFinished -> markFinished(itemId)
+            ProgressEntry.MarkNotFinishedKeep -> markNotFinishedKeepPosition(itemId)
+            ProgressEntry.StartOver -> startOver(itemId)
+            ProgressEntry.HideFromContinue -> hideFromContinue(itemId)
+            ProgressEntry.PullFromServer -> pullFromServer(itemId)
+        }
+    }
 
     /** The account's server (queue namespace). */
     private fun withServer(block: suspend (String) -> Unit) {
@@ -193,8 +178,7 @@ class ItemActionsViewModel @Inject constructor(
     }
 }
 
-/** Long-press menu of a cover: details, play, download / remove download. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** Long-press menu of a cover: details, play, download / remove download, progress. */
 @Composable
 fun ItemActionsSheet(
     item: ItemSummary,
@@ -202,50 +186,36 @@ fun ItemActionsSheet(
     onOpenDetails: (itemId: String) -> Unit,
     viewModel: ItemActionsViewModel = hiltViewModel(),
 ) {
-    val download by remember(item.id) { viewModel.downloadState(item.id) }.collectAsStateWithLifecycle(QuickDownload.None)
     val progress by remember(item.id) { viewModel.progressState(item.id) }.collectAsStateWithLifecycle(null)
-    val host = rememberProgressActionHost(item.id, viewModel)
-    val runProgress = host::run
-    val askNotifications = rememberNotificationPermissionOnce()
-    var confirmDelete by rememberSaveable { mutableStateOf(false) }
     val offline = LocalOfflineDimming.current
-    ModalBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.testTag("itemActions")) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 8.dp)) {
-            Text(
-                item.title,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-            )
-            ActionRow(Icons.Rounded.Info, stringResource(R.string.actions_details)) { onDismiss(); onOpenDetails(item.id) }
-            val local = DeviceLibrary.isLocalKey(item.id)
-            if (item.isDownloaded || !offline) {
-                ActionRow(Icons.Rounded.PlayArrow, stringResource(R.string.player_play)) { onDismiss(); viewModel.play(item.id) }
-            }
-            val context = LocalContext.current
-            ActionRow(Icons.AutoMirrored.Rounded.PlaylistAdd, stringResource(R.string.queue_add)) {
-                viewModel.enqueue(item.id)
-                Toast.makeText(context, R.string.queue_added, Toast.LENGTH_SHORT).show()
-                onDismiss()
-            }
-            if (!local) when (val d = download) {
-                QuickDownload.None, QuickDownload.Paused, QuickDownload.Failed -> if (!offline) {
-                    val label = if (d == QuickDownload.None) R.string.detail_download else R.string.actions_download_resume
-                    ActionRow(Icons.Rounded.Download, stringResource(label)) { viewModel.download(item.id); askNotifications(); onDismiss() }
-                }
-                is QuickDownload.Active -> ActionRow(Icons.Rounded.Delete, stringResource(R.string.detail_download_cancel)) {
-                    viewModel.deleteDownload(item.id); onDismiss()
-                }
-                QuickDownload.Complete -> ActionRow(Icons.Rounded.Delete, stringResource(R.string.detail_download_delete)) { confirmDelete = true }
-            }
-            progressEntries(progress, offline, local).forEach { entry ->
-                ActionRow(entry.icon, stringResource(entry.label(progress))) { runProgress(entry); onDismiss() }
-            }
+    val local = DeviceLibrary.isLocalKey(item.id)
+    ScrollingSheet(item.title, onDismiss, Modifier.testTag("itemActions")) {
+        ActionRow(Icons.Rounded.Info, stringResource(R.string.actions_details)) { onDismiss(); onOpenDetails(item.id) }
+        if (item.isDownloaded || !offline) {
+            ActionRow(Icons.Rounded.PlayArrow, stringResource(R.string.player_play)) { onDismiss(); viewModel.play(item.id) }
+        }
+        ActionRow(Icons.AutoMirrored.Rounded.PlaylistAdd, stringResource(R.string.queue_add)) { viewModel.enqueue(item.id); onDismiss() }
+        if (!local) DownloadActionRows(item.id, viewModel, onDone = onDismiss)
+        progressEntries(progress, offline, local).forEach { entry ->
+            ActionRow(entry.icon, stringResource(entry.label(progress))) { viewModel.run(entry, item.id); onDismiss() }
         }
     }
-    if (confirmDelete) {
-        DeleteDownloadDialog(onConfirm = { confirmDelete = false; viewModel.deleteDownload(item.id); onDismiss() }, onDismiss = { confirmDelete = false })
+}
+
+/**
+ * Long-press menu of a podcast episode ([key]: its playable key), on the podcast's page and in a collection. It opens
+ * offline too: only what needs the server is missing then.
+ */
+@Composable
+fun EpisodeActionsSheet(key: String, title: String, viewModel: ItemActionsViewModel, onDismiss: () -> Unit) {
+    val progress by remember(key) { viewModel.progressState(key) }.collectAsStateWithLifecycle(null)
+    val offline = LocalOfflineDimming.current
+    ScrollingSheet(title, onDismiss, Modifier.testTag("episodeActions")) {
+        ActionRow(Icons.AutoMirrored.Rounded.PlaylistAdd, stringResource(R.string.queue_add)) { viewModel.enqueue(key); onDismiss() }
+        DownloadActionRows(key, viewModel, onDone = onDismiss)
+        progressEntries(progress, offline).forEach { entry ->
+            ActionRow(entry.icon, stringResource(entry.label(progress))) { viewModel.run(entry, key); onDismiss() }
+        }
     }
 }
 
@@ -289,37 +259,6 @@ fun progressEntries(p: ProgressEntity?, offline: Boolean, local: Boolean = false
 }
 
 /**
- * Runs progress actions for one title: after "mark finished" on a downloaded title the question about the download is
- * shown at the top of the app ([io.wolftown.lauschig.cleanup.FinishedQuestions]); "fetch from server" reports its result
- * as a toast.
- */
-class ProgressActionHost internal constructor(
-    private val itemId: String,
-    private val viewModel: ItemActionsViewModel,
-    private val toast: (Int) -> Unit,
-) {
-    fun run(entry: ProgressEntry) {
-        when (entry) {
-            ProgressEntry.MarkFinished -> viewModel.markFinished(itemId)
-            ProgressEntry.MarkNotFinishedKeep -> viewModel.markNotFinishedKeepPosition(itemId)
-            ProgressEntry.StartOver -> viewModel.startOver(itemId)
-            ProgressEntry.HideFromContinue -> viewModel.hideFromContinue(itemId)
-            ProgressEntry.PullFromServer -> viewModel.pullFromServer(itemId) { ok ->
-                toast(if (ok) R.string.progress_pull_done else R.string.progress_pull_failed)
-            }
-        }
-    }
-}
-
-@Composable
-fun rememberProgressActionHost(itemId: String, viewModel: ItemActionsViewModel): ProgressActionHost {
-    val context = LocalContext.current
-    return remember(itemId, viewModel) {
-        ProgressActionHost(itemId, viewModel) { res -> Toast.makeText(context, res, Toast.LENGTH_SHORT).show() }
-    }
-}
-
-/**
  * "Download löschen?" after "Als gehört markieren" (hosted at the top of the app). With the automatic clean-up on,
  * "Behalten" – and dismissing – keeps the title from it.
  */
@@ -354,46 +293,4 @@ fun ActionRow(icon: ImageVector, label: String, onClick: () -> Unit) {
         leadingContent = { Icon(icon, contentDescription = null) },
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
     )
-}
-
-@Composable
-fun DeleteDownloadDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.detail_delete_title)) },
-        text = { Text(stringResource(R.string.detail_delete_message)) },
-        confirmButton = { TextButton(onClick = onConfirm) { Text(stringResource(R.string.detail_delete_confirm)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.detail_delete_dismiss)) } },
-    )
-}
-
-/**
- * Download button showing the state: start (online only), progress (tap cancels), done (tap asks to delete),
- * paused/failed (tap resumes).
- */
-@Composable
-fun DownloadIconButton(state: QuickDownload, onDownload: () -> Unit, onDelete: () -> Unit, modifier: Modifier = Modifier) {
-    var confirmDelete by rememberSaveable { mutableStateOf(false) }
-    val offline = LocalOfflineDimming.current
-    when (state) {
-        QuickDownload.None, QuickDownload.Paused -> IconButton(onClick = onDownload, enabled = !offline, modifier = modifier.testTag("downloadButton")) {
-            Icon(Icons.Rounded.Download, stringResource(if (state == QuickDownload.None) R.string.detail_download else R.string.detail_download_resume))
-        }
-        QuickDownload.Failed -> IconButton(onClick = onDownload, enabled = !offline, modifier = modifier.testTag("downloadButton")) {
-            Icon(Icons.Rounded.ErrorOutline, stringResource(R.string.detail_download_retry), tint = MaterialTheme.colorScheme.error)
-        }
-        is QuickDownload.Active -> IconButton(onClick = onDelete, modifier = modifier.testTag("downloadButton")) {
-            val description = state.percent?.let { stringResource(R.string.detail_downloading, it) } ?: stringResource(R.string.detail_download_queued)
-            if (state.percent == null) {
-                Icon(Icons.Rounded.Downloading, description)
-            } else {
-                CircularProgressIndicator(progress = { state.percent / 100f }, modifier = Modifier.size(24.dp))
-                Icon(Icons.Rounded.Downloading, description, Modifier.size(14.dp))
-            }
-        }
-        QuickDownload.Complete -> IconButton(onClick = { confirmDelete = true }, modifier = modifier.testTag("downloadButton")) {
-            Icon(OfflineIcon, stringResource(R.string.cover_offline_available), tint = MaterialTheme.colorScheme.primary)
-        }
-    }
-    if (confirmDelete) DeleteDownloadDialog(onConfirm = { confirmDelete = false; onDelete() }, onDismiss = { confirmDelete = false })
 }

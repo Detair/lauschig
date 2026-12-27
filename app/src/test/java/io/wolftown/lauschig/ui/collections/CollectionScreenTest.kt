@@ -1,5 +1,7 @@
 package io.wolftown.lauschig.ui.collections
 
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.performTouchInput
 import android.app.Application
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -66,5 +68,16 @@ class CollectionScreenTest {
     @Test fun list_empty() {
         rule.setContent { LauschigTheme { CollectionList(CollectionKind.COLLECTION, emptyList(), {}) } }
         rule.onNodeWithText("No collections. Collections are created in the Audiobookshelf web app.").assertExists()
+    }
+
+    @Test fun episodes_haveAMenu_alsoOffline() {
+        val calls = mutableListOf<String>()
+        val state = CollectionUiState(true, true, CollectionKind.PLAYLIST, "Auto", null, listOf(episode))
+        rule.setContent {
+            LauschigTheme { CollectionScreen(state, {}, onPlay = { calls += "play $it" }, canPlay = { false }, onEpisodeMenu = { calls += "menu ${it.key}" }) }
+        }
+        rule.onNodeWithTag("entry:pod~e1").performClick()
+        rule.onNodeWithTag("entry:pod~e1").performTouchInput { longClick() }
+        assertEquals(listOf("menu pod~e1"), calls)
     }
 }

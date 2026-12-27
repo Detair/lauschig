@@ -15,8 +15,10 @@ import io.wolftown.lauschig.db.entities.ItemEntity
 import io.wolftown.lauschig.db.entities.LibraryKind
 import io.wolftown.lauschig.ui.common.CoverPathCache
 import io.wolftown.lauschig.ui.common.ItemSummary
+import io.wolftown.lauschig.ui.common.kindFilterState
 import io.wolftown.lauschig.ui.common.throttleUnchangedKey
 import io.wolftown.lauschig.ui.common.toSummary
+import javax.inject.Inject
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -32,7 +34,6 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 /**
  * [Collections] and [Playlists] show the cached ABS lists instead of titles (see `CollectionListTab`); [Device] shows the
@@ -108,19 +109,7 @@ class LibraryViewModel(
     }
 
     private fun stateFor(sid: String): Flow<LibraryUiState> {
-        val filter = combine(libraryDao.observeAll(sid), prefs.kinds(SCREEN)) { libs, stored ->
-            val available = libs.map { it.effectiveKind }.toSet()
-            val selected = stored.intersect(available)
-            val effective = selected.ifEmpty { available }
-            Filter(
-                available = available,
-                selected = selected,
-                effective = effective,
-                libraryIds = libs.filter { it.effectiveKind in effective }.map { it.id }.toSet(),
-            )
-        }.distinctUntilChanged()
-
-        return combine(filter, tab, ::Pair).flatMapLatest { (f, t) ->
+        return combine(kindFilterState(libraryDao, prefs, sid, SCREEN), tab, ::Pair).flatMapLatest { (f, t) ->
             val source: Flow<List<ItemEntity>> = when (t) {
                 LibraryTab.InProgress -> itemDao.observeInProgress(sid)
                 LibraryTab.Finished -> itemDao.observeFinished(sid)
@@ -174,12 +163,6 @@ class LibraryViewModel(
         }
     }
 
-    private data class Filter(
-        val available: Set<LibraryKind>,
-        val selected: Set<LibraryKind>,
-        val effective: Set<LibraryKind>,
-        val libraryIds: Set<String>,
-    )
 
     companion object {
         const val SCREEN = "library"

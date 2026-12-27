@@ -5,9 +5,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -15,7 +14,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -36,7 +34,9 @@ import io.wolftown.lauschig.playback.SleepMode
 import io.wolftown.lauschig.playback.SleepTimerMachine
 import io.wolftown.lauschig.playback.SleepTimerUi
 import io.wolftown.lauschig.settings.PlaybackSettings
+import io.wolftown.lauschig.ui.common.ScrollingSheet
 import io.wolftown.lauschig.ui.detail.formatClock
+import io.wolftown.lauschig.ui.theme.Spacing
 
 /** Countdown, rounded up so it never shows 00:00 while still playing. */
 fun formatCountdown(ms: Long): String = formatClock(((ms.coerceAtLeast(0) + 999) / 1000).toDouble())
@@ -110,7 +110,7 @@ fun RowScope.ComfortButtons(
         modifier = Modifier.testTag("audioButton").semantics { contentDescription = soundLabel },
     )
     if (showSleep) {
-        ModalBottomSheet(onDismissRequest = { showSleep = false }) {
+        ScrollingSheet(stringResource(R.string.player_sleep_timer), onDismiss = { showSleep = false }, contentPadding = Spacing.l) {
             SleepSheet(
                 state.sleep, state.sleepChime, onStart = { onStartSleep(it); showSleep = false }, onCancel = { onCancelSleep(); showSleep = false },
                 onChime = onSleepChime,
@@ -118,7 +118,7 @@ fun RowScope.ComfortButtons(
         }
     }
     if (showAudio) {
-        ModalBottomSheet(onDismissRequest = { showAudio = false }) { AudioSheet(state, onSkipSilence, onBoost, onCompressor) }
+        ScrollingSheet(stringResource(R.string.player_tile_sound), onDismiss = { showAudio = false }) { AudioSheet(state, onSkipSilence, onBoost, onCompressor) }
     }
 }
 
@@ -138,8 +138,7 @@ fun ShakeHint(state: ComfortUiState, modifier: Modifier = Modifier) {
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun SleepSheet(sleep: SleepTimerUi?, chime: Boolean, onStart: (SleepMode) -> Unit, onCancel: () -> Unit, onChime: (Boolean) -> Unit) {
-    Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp).padding(bottom = 16.dp).testTag("sleepSheet")) {
-        Text(stringResource(R.string.player_sleep_timer), style = MaterialTheme.typography.titleMedium)
+    Column(Modifier.fillMaxWidth().testTag("sleepSheet")) {
         if (sleep != null) {
             Text(sleepDescription(sleep), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 8.dp))
         }
@@ -169,7 +168,7 @@ private fun SleepSheet(sleep: SleepTimerUi?, chime: Boolean, onStart: (SleepMode
             headlineContent = { Text(stringResource(R.string.settings_sleep_chime)) },
             supportingContent = { Text(stringResource(R.string.settings_sleep_chime_hint)) },
             trailingContent = { Switch(checked = chime, onCheckedChange = null) },
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp).selectable(selected = chime, role = Role.Switch) { onChime(!chime) }
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp).toggleable(value = chime, role = Role.Switch, onValueChange = onChime)
                 .testTag("sleepChimeSwitch"),
         )
         if (sleep != null) {
@@ -181,20 +180,19 @@ private fun SleepSheet(sleep: SleepTimerUi?, chime: Boolean, onStart: (SleepMode
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun AudioSheet(state: ComfortUiState, onSkipSilence: (Boolean) -> Unit, onBoost: (Int?) -> Unit, onCompressor: (Boolean) -> Unit) {
-    Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 16.dp).testTag("audioSheet")) {
-        Text(stringResource(R.string.player_tile_sound), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp))
+    Column(Modifier.fillMaxWidth().testTag("audioSheet")) {
         ListItem(
             headlineContent = { Text(stringResource(R.string.audio_compressor)) },
             supportingContent = { Text(stringResource(R.string.audio_compressor_hint)) },
             trailingContent = { Switch(checked = state.compressor, onCheckedChange = null) },
-            modifier = Modifier.fillMaxWidth().selectable(selected = state.compressor, role = Role.Switch) { onCompressor(!state.compressor) }
+            modifier = Modifier.fillMaxWidth().toggleable(value = state.compressor, role = Role.Switch, onValueChange = onCompressor)
                 .testTag("compressor"),
         )
         ListItem(
             headlineContent = { Text(stringResource(R.string.audio_skip_silence)) },
             supportingContent = { Text(stringResource(R.string.audio_skip_silence_hint)) },
             trailingContent = { Switch(checked = state.skipSilence, onCheckedChange = null) },
-            modifier = Modifier.fillMaxWidth().selectable(selected = state.skipSilence, role = Role.Switch) { onSkipSilence(!state.skipSilence) }
+            modifier = Modifier.fillMaxWidth().toggleable(value = state.skipSilence, role = Role.Switch, onValueChange = onSkipSilence)
                 .testTag("skipSilence"),
         )
         ListItem(

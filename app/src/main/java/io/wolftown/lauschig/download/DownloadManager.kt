@@ -22,16 +22,27 @@ import io.wolftown.lauschig.db.entities.DownloadState
 import io.wolftown.lauschig.sync.UnmeteredNetwork
 import io.wolftown.lauschig.tv.isTelevision
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
-data class DownloadProgress(val state: DownloadState, val bytesDone: Long, val bytesTotal: Long)
+/** [waitsForWifi]: queued, and nothing but Wi-Fi is missing ([DownloadManager.waitsForWifi]). */
+data class DownloadProgress(val state: DownloadState, val bytesDone: Long, val bytesTotal: Long, val waitsForWifi: Boolean = false)
 
 interface DownloadManager {
     /**
@@ -45,6 +56,12 @@ interface DownloadManager {
 
     /** `null` = no download row (never queued, or removed). */
     fun observe(serverId: String, itemId: String): Flow<DownloadProgress?>
+
+    /**
+     * True while a queued download may only load over Wi-Fi and the device is on another network (or none). Starts with
+     * false: nobody waits for the answer.
+     */
+    fun waitsForWifi(serverId: String, itemId: String): Flow<Boolean> = flowOf(false)
 }
 
 @Singleton
@@ -56,9 +73,14 @@ class DefaultDownloadManager(
     private val settings: DownloadSettings,
     /** File deletion runs here: callers (view models) are on the main thread. */
     private val io: CoroutineDispatcher,
+    unmetered: Flow<Boolean> = UnmeteredNetwork.observe(context),
     /** See [UnmeteredNetwork.hiddenByVpn]. */
     private val hiddenByVpn: () -> Boolean = { UnmeteredNetwork.hiddenByVpn(context) },
 ) : DownloadManager {
+    /** One network callback for every download that is shown (the system allows an app only so many). */
+    private val unmetered: Flow<Boolean> =
+        unmetered.shareIn(CoroutineScope(SupervisorJob() + Dispatchers.Default), SharingStarted.WhileSubscribed(5_000), replay = 1)
+
     @Inject constructor(
         @ApplicationContext context: Context,
         downloads: DownloadDao,
@@ -114,9 +136,19 @@ class DefaultDownloadManager(
     }
 
     override fun observe(serverId: String, itemId: String): Flow<DownloadProgress?> =
-        combine(downloads.observe(serverId, itemId), audioFiles.observeBytes(serverId, itemId)) { d, b ->
-            d?.let { DownloadProgress(it.state, b.done, b.total) }
+        combine(downloads.observe(serverId, itemId), audioFiles.observeBytes(serverId, itemId), waitsForWifi(serverId, itemId)) { d, b, wifi ->
+            d?.let { DownloadProgress(it.state, b.done, b.total, waitsForWifi = wifi && it.state == DownloadState.QUEUED) }
         }
+
+    /** Asks the queued work itself, not the setting: it may have been queued for another network ([enqueue]). */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override fun waitsForWifi(serverId: String, itemId: String): Flow<Boolean> =
+        downloads.observe(serverId, itemId).map { it?.state == DownloadState.QUEUED }.distinctUntilChanged().flatMapLatest { queued ->
+            if (!queued) flowOf(false)
+            else combine(WorkManager.getInstance(context).getWorkInfosForUniqueWorkFlow(workName(serverId, itemId)), unmetered) { works, wifi ->
+                !wifi && works.any { it.state == WorkInfo.State.ENQUEUED && networkOf(it) == NetworkType.UNMETERED }
+            }
+        }.onStart { emit(false) }.distinctUntilChanged()
 
     companion object {
         /** On work that waits for any network but loads only over Wi-Fi ([UnmeteredNetwork.hiddenByVpn]). */

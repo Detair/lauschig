@@ -30,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -46,42 +47,41 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Button
 import androidx.tv.material3.Icon
 import androidx.tv.material3.ListItem
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Text
-import io.wolftown.lauschig.R
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.wolftown.lauschig.BuildConfig
+import io.wolftown.lauschig.R
+import io.wolftown.lauschig.account.ProfileLockKind
 import io.wolftown.lauschig.connection.ConnectionState
 import io.wolftown.lauschig.connection.ReconnectState
 import io.wolftown.lauschig.settings.AccountSectionViewModel
-import io.wolftown.lauschig.tv.TvSettingsStore
-import io.wolftown.lauschig.tv.rememberTvSettings
-import io.wolftown.lauschig.ui.AppViewModel
-import io.wolftown.lauschig.ui.common.rememberLocalNetworkRequest
-import io.wolftown.lauschig.ui.connection.ConnectionStatusViewModel
-import io.wolftown.lauschig.ui.profiles.ProfilesViewModel
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
-import io.wolftown.lauschig.account.ProfileLockKind
 import io.wolftown.lauschig.settings.SignOutStep
 import io.wolftown.lauschig.tv.HoldsAQuestion
 import io.wolftown.lauschig.tv.TvDimens
-import io.wolftown.lauschig.tv.nav.KeepRailClosed
+import io.wolftown.lauschig.tv.TvSettingsStore
 import io.wolftown.lauschig.tv.common.requestFocusWhenPlaced
+import io.wolftown.lauschig.tv.nav.KeepRailClosed
 import io.wolftown.lauschig.tv.nav.LocalRailHasFocus
 import io.wolftown.lauschig.tv.profiles.PinPage
 import io.wolftown.lauschig.tv.profiles.TvPinPad
 import io.wolftown.lauschig.tv.profiles.TvSignInDialogs
+import io.wolftown.lauschig.tv.rememberTvSettings
+import io.wolftown.lauschig.ui.AppViewModel
 import io.wolftown.lauschig.ui.common.AnnouncedLine
+import io.wolftown.lauschig.ui.common.rememberLocalNetworkRequest
+import io.wolftown.lauschig.ui.connection.ConnectionStatusViewModel
 import io.wolftown.lauschig.ui.profiles.GatePrompt
+import io.wolftown.lauschig.ui.profiles.ProfilesViewModel
 import io.wolftown.lauschig.ui.profiles.ProtectionStep
 import io.wolftown.lauschig.ui.profiles.label
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 
 /** A row is tagged with this plus its key ([ROW_PROFILE] …). */
 internal const val TAG_SETTINGS_ROW = "tvSettings:"
@@ -107,6 +107,7 @@ internal const val TAG_SIGN_OUT_DIALOG = "tvSignOutDialog"
 internal const val TAG_SIGN_OUT_CONFIRM = "tvSignOutConfirm"
 internal const val TAG_SIGN_OUT_CANCEL = "tvSignOutCancel"
 internal const val TAG_SIGN_OUT_UNSYNCED = "tvSignOutUnsynced"
+internal const val TAG_SIGN_OUT_FAILED = "tvSignOutFailed"
 internal const val TAG_RECONNECT_RESULT = "tvReconnectResult"
 internal const val TAG_NEW_PIN_SAVING = "tvNewPinSaving"
 
@@ -535,6 +536,10 @@ private fun SignOutDialog(step: SignOutStep, host: String?, onConfirm: () -> Uni
             when (step) {
                 SignOutStep.Checking -> Busy(stringResource(R.string.sign_out_syncing))
                 SignOutStep.SigningOut -> Busy(null)
+                is SignOutStep.Failed -> Text(
+                    stringResource(R.string.sign_out_failed), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.testTag(TAG_SIGN_OUT_FAILED),
+                )
                 is SignOutStep.Confirm -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
                         if (host.isNullOrBlank()) stringResource(R.string.tv_sign_out_message_no_host) else stringResource(R.string.sign_out_message, host),
@@ -554,8 +559,8 @@ private fun SignOutDialog(step: SignOutStep, host: String?, onConfirm: () -> Uni
             }
         },
         confirmButton = {
-            Button(onClick = onConfirm, enabled = step is SignOutStep.Confirm, modifier = Modifier.testTag(TAG_SIGN_OUT_CONFIRM)) {
-                Text(stringResource(R.string.sign_out_confirm))
+            Button(onClick = onConfirm, enabled = step is SignOutStep.Confirm || step is SignOutStep.Failed, modifier = Modifier.testTag(TAG_SIGN_OUT_CONFIRM)) {
+                Text(stringResource(if (step is SignOutStep.Failed) R.string.detail_download_retry else R.string.sign_out_confirm))
             }
         },
         dismissButton = {
