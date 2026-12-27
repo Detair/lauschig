@@ -76,6 +76,8 @@ Kotlin, Jetpack Compose, Hilt, Room, Media3, WorkManager. Android 9+ (minSdk 28)
 Modules: `:app` (UI, playback, sync, downloads), `:core:database` (Room entities, DAOs and the exported schemas),
 `:core:model` (plain Kotlin keys every layer shares) and `:abs-api` (the Audiobookshelf API).
 
+How the parts work together: [architecture](docs/architektur.md) (German, with diagrams). All documentation: [index](docs/README.md).
+
 ## Build
 
 ```sh
