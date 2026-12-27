@@ -1777,6 +1777,25 @@ class SetupViewModelTest {
         assertTrue(v.state.value.done)
     }
 
+    @Test fun insecureTls_bothAddressesOnOneServer_itsAnswerDecides() {
+        net.ssid = "Cafe"
+        login.statusResult = { validStatus }
+        for (local in listOf("https://abs.example.org/home/", "https://abs.example.org/")) {
+            store.acc.value = existingAccount().let {
+                it.copy(
+                    addresses = it.addresses.copy(local = local.toHttpUrl(), public = "https://abs.example.org/".toHttpUrl()),
+                    allowInsecureTls = setOf("abs.example.org:443"),
+                )
+            }
+            val v = vm()
+            v.onPasswordChanged("secret")
+            v.login()
+            assertTrue(local, v.state.value.done)
+            assertEquals(local, emptySet<String>(), store.acc.value!!.allowInsecureTls)
+            assertEquals(local, emptySet<String>(), login.insecureSets.last())
+        }
+    }
+
     // --- What the server said ---
 
     private fun errorFor(address: String = "https://abs.example.org", behaviour: (HttpUrl) -> LoginResponse): SetupError? {

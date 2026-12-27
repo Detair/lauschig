@@ -565,12 +565,15 @@ class SetupViewModel(
      * With the switch on: the https addresses of [urls] that need the exception. Each is asked strictly first (`GET /status`
      * without it). One that passes stays checked, also in the sign-in itself. One whose certificate is refused needs it. One
      * that does not answer at all cannot be decided now; the person switched the exception on on purpose, so it gets it.
-     * Nor can one that is not used here ([leftOut]): it is not asked at all. With the switch off: none.
+     * Nor can one that is not used here ([leftOut]): it is not asked at all, unless another address is the same server, whose
+     * answer then counts. With the switch off: none.
      */
     private suspend fun neededInsecureTls(s: SetupUiState, urls: List<HttpUrl>, leftOut: HttpUrl?): Set<String> {
         if (!s.insecureTls) return emptySet()
-        return urls.filter { it.isHttps }.filter { url ->
-            if (url == leftOut) return@filter true
+        // Removes it once: the other address may be the same one.
+        val used = (if (leftOut == null) urls else urls - leftOut).filter { it.isHttps }
+        val undecided = leftOut?.takeIf { it.isHttps }?.tlsKey()?.takeIf { key -> used.none { it.tlsKey() == key } }
+        return used.filter { url ->
             try {
                 loginClient.status(url)
                 false
@@ -581,7 +584,7 @@ class SetupViewModel(
             } catch (_: Exception) {
                 true // the certificate was refused, or no answer
             }
-        }.map { it.tlsKey() }.toSet()
+        }.map { it.tlsKey() }.toSet() + setOfNotNull(undecided)
     }
 
     /** SSO button: asks the server for the identity provider's page (public address first), the screen then opens it. */
