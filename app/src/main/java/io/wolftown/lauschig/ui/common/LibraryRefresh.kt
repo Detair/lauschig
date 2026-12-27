@@ -2,11 +2,17 @@ package io.wolftown.lauschig.ui.common
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -16,6 +22,7 @@ import io.wolftown.lauschig.connection.AddressResolver
 import io.wolftown.lauschig.connection.reachServerNow
 import io.wolftown.lauschig.db.dao.CatalogDao
 import io.wolftown.lauschig.net.ApiProvider
+import io.wolftown.lauschig.sync.NowSync
 import io.wolftown.lauschig.sync.SyncTrigger
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -25,7 +32,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -40,8 +46,8 @@ import javax.inject.Inject
 class LibraryRefreshViewModel(
     /** Starts a library sync now, unless one is under way already. */
     private val requestSync: suspend () -> Unit,
-    /** Whether such a sync is waiting or running. */
-    private val syncRunning: Flow<Boolean>,
+    /** How such a sync is doing. */
+    private val sync: Flow<NowSync>,
     /** Whether the account's library holds no title yet. */
     libraryEmpty: Flow<Boolean>,
     /** Whether the server answers right now. */
@@ -53,7 +59,7 @@ class LibraryRefreshViewModel(
     @Inject constructor(
         sync: SyncTrigger, accounts: AccountStore, catalogDao: CatalogDao, api: ApiProvider, resolver: AddressResolver, messages: AppMessages,
     ) : this(
-        sync::ensureNow, sync.nowRunning(),
+        sync::ensureNow, sync.nowSync(),
         libraryEmpty = accounts.account.map { it?.serverId }.distinctUntilChanged()
             .flatMapLatest { sid -> if (sid == null) flowOf(false) else catalogDao.observeVersion(sid).map { it.count == 0 } },
         connect = {
@@ -67,13 +73,23 @@ class LibraryRefreshViewModel(
      * A library sync is waiting or running, whoever started it: also the first one after a sign-in, when the library is still
      * empty only because nothing has arrived yet.
      */
-    val syncing: StateFlow<Boolean> = syncRunning.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
-
-    /** [syncing] while the library holds nothing at all: it is on its way, not empty. (Offline such a sync only waits; the page knows.) */
-    val firstLoad: StateFlow<Boolean> = combine(syncRunning, libraryEmpty) { running, empty -> running && empty }
-        .distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+    val syncing: StateFlow<Boolean> = sync.map { it.pending }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     private val _refreshing = MutableStateFlow(false)
+
+    /**
+     * [syncing] while the library holds nothing at all: it is on its way, not empty. Once a try has failed it is
+     * [firstLoadFailed] instead, unless somebody asked for another one. (Offline such a sync only waits; the page knows.)
+     */
+    val firstLoad: StateFlow<Boolean> = combine(sync, libraryEmpty, _refreshing) { s, empty, asked -> empty && s.pending && (asked || !s.failedBefore) }
+        .distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    /**
+     * The library holds nothing, and fetching it has failed. The sync does try again by itself, but ever later, and with a
+     * server that is too slow it fails each time: the page says so and offers [refreshLibrary].
+     */
+    val firstLoadFailed: StateFlow<Boolean> = combine(sync, libraryEmpty, _refreshing) { s, empty, asked -> empty && s.pending && s.failedBefore && !asked }
+        .distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     /** A refresh started here is under way: until the sync has run (or [REFRESH_TIMEOUT_MS]), or the server did not answer. */
     val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
@@ -92,9 +108,9 @@ class LibraryRefreshViewModel(
                     return@launch
                 }
                 requestSync()
-                val ended = withTimeoutOrNull(REFRESH_TIMEOUT_MS) { syncRunning.dropWhile { !it }.first { !it } } != null
-                // Either a long sync, or the server went away during it and the sync waits to try again.
-                if (!ended && !connect()) messages.show(R.string.library_refresh_offline)
+                val result = withTimeoutOrNull(REFRESH_TIMEOUT_MS) { sync.first { it.tried } }
+                // A long sync, or a failed one: did the server go away during it?
+                if (result?.pending != false && !connect()) messages.show(R.string.library_refresh_offline)
             } finally {
                 _refreshing.value = false
             }
@@ -106,6 +122,15 @@ class LibraryRefreshViewModel(
         private const val REACH_WAIT_MS = 8_000L
     }
 }
+
+/** Instead of the first library: it could not be fetched, "try again". For a [StatePage]. */
+@Composable
+fun LibraryLoadFailed(onRetry: (() -> Unit)?, verticalPadding: Dp) = EmptyState(
+    Icons.Rounded.CloudOff, stringResource(R.string.library_load_failed), Modifier.testTag("libraryLoadFailed"),
+    supporting = stringResource(R.string.library_load_failed_hint),
+    action = onRetry?.let { retry -> { Button(onClick = retry, modifier = Modifier.testTag("retryLoad")) { Text(stringResource(R.string.state_retry)) } } },
+    verticalPadding = verticalPadding,
+)
 
 /** A page of the library: pulling its list down fetches the library again. Without [onRefresh] just the page. */
 @OptIn(ExperimentalMaterial3Api::class)

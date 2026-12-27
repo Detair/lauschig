@@ -141,6 +141,15 @@ class LibraryScreenTest {
         rule.onNodeWithText("Nothing here yet").assertDoesNotExist()
     }
 
+    @Test fun firstLibraryThatCouldNotBeLoaded_saysSo_andOffersARetry() {
+        var retried = 0
+        rule.setContent { LauschigTheme { LibraryScreen(LibraryUiState(loaded = true), {}, {}, {}, onRefresh = { retried++ }, firstLoadFailed = true) } }
+        rule.onNodeWithText("Your library could not be loaded").assertIsDisplayed()
+        rule.onNodeWithText("Nothing here yet").assertDoesNotExist()
+        rule.onNodeWithTag("retryLoad").performClick()
+        assertEquals(1, retried)
+    }
+
     @Test fun pullingTheTitlesDown_refreshes() {
         var refreshed = 0
         rule.setContent { LauschigTheme { LibraryScreen(LibraryUiState(items = listOf(book("1")), loaded = true), {}, {}, {}, onRefresh = { refreshed++ }) } }

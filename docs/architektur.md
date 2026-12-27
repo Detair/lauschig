@@ -64,7 +64,7 @@ Sie liegen in `ui/common`. Neue Seiten nutzen sie, statt eigene Kopien anzulegen
 | `AppMessages` | kurze Meldungen am unteren Rand, auf Wunsch mit „Rückgängig“ |
 | `AnnouncedLine` | Zeile, die TalkBack vorliest, sobald sie sich ändert |
 | `LoadingState`, `LoadFailedHint` | „wird geladen“ und „ging nicht, erneut versuchen“. „Nicht verfügbar“ zeigt eine Seite erst, wenn die Datenbank gelesen ist |
-| `LibraryRefreshViewModel`, `PullToRefreshPage` | Ziehen zum Aktualisieren und der Hinweis auf den allerersten Abgleich |
+| `LibraryRefreshViewModel`, `PullToRefreshPage` | Ziehen zum Aktualisieren und der Hinweis auf den allerersten Abgleich. Scheitert dieser, steht dort „Deine Bibliothek konnte nicht geladen werden“ mit „Erneut versuchen“; im Hintergrund versucht es der Abgleich weiter |
 | `FacetChips` | lange Listen von Genres und Tags, zuerst nur zwölf |
 | `dropKeyboardOnDrag` | Rollen schließt die Tastatur |
 | `rememberMenuItem` | der Titel, dessen Menü offen ist, auch nach dem Drehen |

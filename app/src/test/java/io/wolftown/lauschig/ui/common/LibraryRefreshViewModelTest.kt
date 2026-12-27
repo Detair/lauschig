@@ -4,6 +4,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import io.wolftown.lauschig.R
 import io.wolftown.lauschig.TestViewModels
+import io.wolftown.lauschig.sync.NowSync
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -24,7 +25,7 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class LibraryRefreshViewModelTest {
     private val viewModels = TestViewModels()
-    private val running = MutableStateFlow(false)
+    private val running = MutableStateFlow(NowSync())
     private val empty = MutableStateFlow(false)
     private val messages = AppMessages()
     private var syncs = 0
@@ -37,7 +38,7 @@ class LibraryRefreshViewModelTest {
     }
 
     private fun vm(connect: suspend () -> Boolean = { true }) = viewModels.get(
-        viewModelFactory { initializer { LibraryRefreshViewModel({ syncs++; running.value = true }, running, empty, connect, messages) } },
+        viewModelFactory { initializer { LibraryRefreshViewModel({ syncs++; running.value = WORKING }, running, empty, connect, messages) } },
         LibraryRefreshViewModel::class,
     )
 
@@ -47,7 +48,7 @@ class LibraryRefreshViewModelTest {
         assertTrue(v.refreshing.value)
         v.refreshLibrary() // a second pull while it runs
         assertEquals(1, syncs)
-        running.value = false
+        running.value = NowSync()
         v.refreshing.first { !it }
     }
 
@@ -77,9 +78,9 @@ class LibraryRefreshViewModelTest {
     @Test fun syncing_followsAnySync_notOnlyOneStartedHere() = runTest {
         val v = vm()
         assertFalse(v.syncing.first())
-        running.value = true // e.g. the first sync after a sign-in
+        running.value = WORKING // e.g. the first sync after a sign-in
         v.syncing.first { it }
-        running.value = false
+        running.value = NowSync()
         v.syncing.first { !it }
     }
 
@@ -87,9 +88,54 @@ class LibraryRefreshViewModelTest {
         empty.value = true
         val v = vm()
         assertFalse(v.firstLoad.first())
-        running.value = true
+        running.value = WORKING
         v.firstLoad.first { it }
         empty.value = false // the first titles are there
         v.firstLoad.first { !it }
+    }
+
+    /** A server too slow for the lists: the sync fails and waits for its next try, again and again. */
+    @Test fun firstLoad_thatFailed_isNoLongerLoading_butFailed_alsoDuringTheNextTry() = runTest {
+        empty.value = true
+        running.value = WORKING
+        val v = vm()
+        v.firstLoad.first { it }
+        assertFalse(v.firstLoadFailed.first())
+        for (state in listOf(FAILED, WORKING_AGAIN)) {
+            running.value = state
+            v.firstLoadFailed.first { it }
+            v.firstLoad.first { !it }
+        }
+        empty.value = false // a later try got through
+        v.firstLoadFailed.first { !it }
+    }
+
+    @Test fun retryAfterAFailedFirstLoad_showsItLoading_untilThatTryIsOver() = runTest {
+        empty.value = true
+        running.value = FAILED
+        val v = vm()
+        v.firstLoadFailed.first { it }
+        v.refreshLibrary()
+        v.firstLoad.first { it }
+        v.firstLoadFailed.first { !it }
+        running.value = FAILED
+        v.refreshing.first { !it }
+        v.firstLoadFailed.first { it }
+        assertNull("the server is there; the page says the rest", messages.current.value)
+    }
+
+    @Test fun refresh_whoseSyncFails_saysAtOnceThatTheServerIsGone() = runTest {
+        val answers = ArrayDeque(listOf(true, false))
+        val v = vm { answers.removeFirst() }
+        v.refreshLibrary()
+        running.value = FAILED
+        v.refreshing.first { !it }
+        assertEquals(R.string.library_refresh_offline, messages.current.value?.text)
+    }
+
+    private companion object {
+        val WORKING = NowSync(pending = true, running = true)
+        val FAILED = NowSync(pending = true, failedBefore = true)
+        val WORKING_AGAIN = NowSync(pending = true, running = true, failedBefore = true)
     }
 }
