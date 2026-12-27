@@ -47,6 +47,8 @@ class LibrarySync(
     private val downloadAgain: suspend (serverId: String, key: String) -> Unit = { _, _ -> },
     private val stamps: SyncStamps = InMemorySyncStamps(),
     private val clock: () -> Long = System::currentTimeMillis,
+    /** [api] for the lists of [syncAll], with more patience ([ApiProvider.listApi]). */
+    private val lists: (serverId: String) -> Flow<LibraryApi?> = api,
 ) {
     @Inject constructor(
         apiProvider: ApiProvider,
@@ -62,7 +64,7 @@ class LibrarySync(
         stamps: SyncStamps,
     ) : this(
         apiProvider::libraryApi, libraries, items, chapters, audioFiles, progress, downloads, episodes, { block -> db.withTransaction { block() } },
-        downloadAgain = { serverId, key -> manager.enqueue(serverId, key) }, stamps = stamps,
+        downloadAgain = { serverId, key -> manager.enqueue(serverId, key) }, stamps = stamps, lists = apiProvider::listApi,
     )
 
     /**
@@ -75,7 +77,7 @@ class LibrarySync(
      */
     suspend fun syncAll(serverId: String, background: Boolean = false) {
         if (DeviceLibrary.isLocal(serverId)) return
-        val api = api(serverId).first() ?: return
+        val api = lists(serverId).first() ?: return
         val remote = api.libraries().libraries
         libraries.upsertFromServer(
             remote.map { LibraryEntity(serverId, it.id, it.name, it.mediaType, it.displayOrder) },
