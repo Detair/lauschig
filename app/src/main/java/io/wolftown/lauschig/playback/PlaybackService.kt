@@ -61,6 +61,8 @@ import io.wolftown.lauschig.db.dao.EpisodeDao
 import io.wolftown.lauschig.db.dao.QueueDao
 import io.wolftown.lauschig.download.PlayDownloadStarter
 import io.wolftown.lauschig.local.DeviceLibrary
+import io.wolftown.lauschig.tv.TvSession
+import io.wolftown.lauschig.tv.isTelevision
 import io.wolftown.lauschig.tv.playerScreenIntent
 import io.wolftown.lauschig.queue.QueueAdvancer
 import io.wolftown.lauschig.queue.queueEntryState
@@ -138,6 +140,8 @@ class PlaybackService : MediaLibraryService() {
     @Inject lateinit var coverStore: CoverStore
     @Inject lateinit var widgetStore: WidgetStore
     @Inject lateinit var widgetSource: WidgetSource
+    /** Only asked on a television. */
+    @Inject lateinit var tvSession: dagger.Lazy<TvSession>
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -436,6 +440,8 @@ class PlaybackService : MediaLibraryService() {
     private suspend fun lastTitle(): CarNode.Title? = lastTitleStarter.last()?.let { CarNode.Title(it.serverId, it.itemId) }
 
     private fun libraryCallback(buttons: CarButtons): LibraryCallback {
+        // On a phone the protection of a profile stands before a switch only, not before playing.
+        val television = isTelevision()
         val starter = ServiceTitleStarter(
             loadItem = { serverId, key -> loadPlayable(itemDao, episodeDao, serverId, key) },
             factory = mediaItemFactory,
@@ -456,6 +462,7 @@ class PlaybackService : MediaLibraryService() {
             lastTitle = ::lastTitle,
             accountServer = { accountStore.account.first()?.serverId },
             current = { withContext(Dispatchers.Main.immediate) { loadedTitle() } },
+            locked = { television && withContext(Dispatchers.Main.immediate) { tvSession.get() }.locked() },
         )
         return LibraryCallback(
             context = this,
@@ -471,6 +478,9 @@ class PlaybackService : MediaLibraryService() {
             onStart = { out -> if (out.streaming) playDownloadStarter.start(out.title.serverId, out.title.key) },
             onPlayLoaded = { scope.launch { player?.play() } },
             onSubscribed = { id -> subscribed.remove(id); subscribed += id; while (subscribed.size > MAX_SUBSCRIBED) subscribed.remove(subscribed.first()) },
+            playLocked = {
+                (television && tvSession.get().lockedNow()).also { if (it) Toast.makeText(this, R.string.tv_play_locked, Toast.LENGTH_LONG).show() }
+            },
             onResumptionAsked = { startGuard?.resumptionAsked() },
             onResumption = { ok, message ->
                 scope.launch {

@@ -43,6 +43,9 @@ import io.wolftown.lauschig.playback.PlayableKey
 import io.wolftown.lauschig.tv.common.TvCardRow
 import io.wolftown.lauschig.tv.common.TvCoverCard
 import io.wolftown.lauschig.tv.common.TvMessage
+import io.wolftown.lauschig.tv.common.TvOfflineHint
+import io.wolftown.lauschig.tv.common.offlineNotice
+import io.wolftown.lauschig.connection.ReconnectState
 import io.wolftown.lauschig.tv.common.TvSeriesCard
 import io.wolftown.lauschig.tv.common.bringIntoReach
 import io.wolftown.lauschig.tv.common.requestFocusWhenPlaced
@@ -79,6 +82,7 @@ fun TvHomeRoute(
     val syncing by library.syncing.collectAsStateWithLifecycle()
     val needsReauth by app.needsReauth.collectAsStateWithLifecycle()
     val serverId by app.serverId.collectAsStateWithLifecycle()
+    val status by connection.state.collectAsStateWithLifecycle()
     // "Continue" may have moved on while the page was away, as on the phone.
     LifecycleResumeEffect(start) {
         start.onResume()
@@ -96,6 +100,7 @@ fun TvHomeRoute(
         syncing = syncing,
         needsReauth = needsReauth && serverId != null,
         onSignInAgain = { serverId?.let(onSignIn) },
+        reconnect = status.reconnect,
     )
 }
 
@@ -128,7 +133,8 @@ private class HomeRow(val key: String, val content: @Composable (Modifier, Focus
 /**
  * The start page (TV spec E9): rows "Continue", "Next in your series", "New on the server" and "Series"; a row without
  * titles is left out. The focus starts on the first card of the first row, and coming back from another page it is on the
- * card it was on. While the library loads, when it is empty, and offline without anything to show, a message says so.
+ * card it was on. While the library loads, when it is empty, and offline without anything to show, a message says so; offline
+ * with rows to show, a line above them does.
  */
 @Composable
 fun TvHomeScreen(
@@ -143,6 +149,8 @@ fun TvHomeScreen(
     /** The server turned the session down: a hint on top, with the way to [onSignInAgain]. The page stays usable below it. */
     needsReauth: Boolean = false,
     onSignInAgain: () -> Unit = {},
+    /** What became of [onRetry]. */
+    reconnect: ReconnectState? = null,
 ) {
     val itemRow = { key: String, title: Int, items: List<ItemSummary> ->
         HomeRow(key) { modifier, focus ->
@@ -167,9 +175,9 @@ fun TvHomeScreen(
         Box(Modifier.weight(1f)) {
             when {
                 state.loading -> TvMessage(stringResource(R.string.tv_home_loading))
-                rows.isNotEmpty() -> HomeRows(rows)
+                rows.isNotEmpty() -> TvOfflineHint(online, reconnect, onRetry) { HomeRows(rows) }
                 // Offline first: a sync waits for the network then and would never end the loading.
-                !online -> TvMessage(stringResource(R.string.tv_home_offline), stringResource(R.string.tv_retry), onRetry)
+                !online -> TvMessage(stringResource(R.string.tv_home_offline), stringResource(R.string.tv_retry), offlineNotice(reconnect), onRetry)
                 syncing -> TvMessage(stringResource(R.string.tv_home_loading))
                 else -> TvMessage(stringResource(R.string.tv_home_empty))
             }

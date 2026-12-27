@@ -8,6 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -71,7 +72,7 @@ class TvCoverCardTest {
         TvTheme {
             Column {
                 Button(onClick = {}, modifier = Modifier.testTag("above")) { Text("Above") }
-                TvItemRow("Continue listening", items(), onOpen = { opened += it.id })
+                TvCardRow("Continue listening", items(), key = { it.key }) { item, modifier -> TvCoverCard(item, { opened += item.id }, modifier) }
             }
         }
     }
@@ -151,5 +152,61 @@ class TvCoverCardTest {
             node.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription) { emptyList() }
         val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
         assertEquals(listOf(context.getString(io.wolftown.lauschig.R.string.tv_card_progress, 37), "Der Schimmelreiter", "Author").sorted(), said.sorted())
+    }
+
+    private val ten = (1..10).map { tvItem("$it") }
+
+    /** The row is rolled to its end, and the focused title moves to the front (heard just now): the row goes along. */
+    @Test fun inARolledRow_theFocusedCardMovesToTheFront_theRowFollows() {
+        var items by mutableStateOf(ten)
+        showRow({ items })
+        rule.onNodeWithTag(cardTag("1")).requestFocus()
+        press(Key.DirectionRight, times = 8)
+        rule.onNodeWithTag(cardTag("9")).assertIsFocused()
+        items = listOf(ten[8]) + ten.filter { it.id != "9" }
+        rule.waitForIdle()
+        rule.onNodeWithTag(cardTag("9")).assertIsFocused().assertIsDisplayed()
+        press(Key.DirectionRight)
+        rule.onNodeWithTag(cardTag("1")).assertIsFocused()
+    }
+
+    /** The same while the focus is elsewhere: down still leads into the row. */
+    @Test fun inARolledRow_theRememberedCardMoves_theWayIntoTheRowStaysOpen() {
+        var items by mutableStateOf(ten)
+        showRow({ items })
+        rule.onNodeWithTag(cardTag("1")).requestFocus()
+        press(Key.DirectionRight, times = 8)
+        press(Key.DirectionUp)
+        items = listOf(ten[8]) + ten.filter { it.id != "9" }
+        rule.waitForIdle()
+        press(Key.DirectionDown)
+        rule.onNodeWithTag(cardTag("9")).assertIsFocused().assertIsDisplayed()
+    }
+
+    /** The page comes back while the list has changed: the remembered card is on screen again, wherever it is now. */
+    @Test fun aRowThatAppearsAgain_canBeEntered_whereverItsCardIsNow() {
+        var items by mutableStateOf(ten)
+        var shown by mutableStateOf(true)
+        rule.setContent {
+            val pages = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+            TvTheme {
+                Column {
+                    Button(onClick = {}, modifier = Modifier.testTag("above")) { Text("Above") }
+                    if (shown) pages.SaveableStateProvider("row") {
+                        TvCardRow("Continue listening", items, key = { it.key }) { item, modifier -> TvCoverCard(item, {}, modifier) }
+                    }
+                }
+            }
+        }
+        rule.onNodeWithTag(cardTag("1")).requestFocus()
+        press(Key.DirectionRight, times = 8)
+        shown = false
+        rule.waitForIdle()
+        items = listOf(ten[8]) + ten.filter { it.id != "9" }
+        shown = true
+        rule.waitForIdle()
+        rule.onNodeWithTag("above").requestFocus()
+        press(Key.DirectionDown)
+        rule.onNodeWithTag(cardTag("9")).assertIsFocused().assertIsDisplayed()
     }
 }

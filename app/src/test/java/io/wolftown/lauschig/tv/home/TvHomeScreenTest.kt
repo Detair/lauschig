@@ -12,7 +12,11 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import io.wolftown.lauschig.connection.ReconnectState
+import io.wolftown.lauschig.tv.common.TAG_OFFLINE_HINT
+import io.wolftown.lauschig.tv.common.TAG_OFFLINE_RETRY
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
@@ -280,5 +284,44 @@ class TvHomeScreenTest {
         press(Key.DirectionCenter)
         assertEquals(1, signIns)
         assertEquals(emptyList<String>(), openedItems)
+    }
+
+    /** Offline with cards: a line above the rows says so, up reaches its button, and it says what became of the try. */
+    @Test fun offlineWithData_saysSoAboveTheRows_andRetries() {
+        var reconnect by mutableStateOf<ReconnectState?>(null)
+        rule.setContent { TvTheme { TvHomeScreen(full, series, false, { retries++ }, {}, {}, reconnect = reconnect) } }
+        rule.onNodeWithText(context.getString(R.string.tv_offline_hint)).assertExists()
+        rule.onNodeWithTag(cardTag("c1")).assertIsFocused()
+        press(Key.DirectionUp)
+        rule.onNodeWithTag(TAG_OFFLINE_RETRY).assertIsFocused()
+        press(Key.DirectionCenter)
+        assertEquals(1, retries)
+        reconnect = ReconnectState.Running
+        rule.onNodeWithContentDescription(context.getString(R.string.connection_reconnecting)).assertExists()
+        reconnect = ReconnectState.Done(online = false)
+        rule.onNodeWithContentDescription(context.getString(R.string.tv_settings_reconnect_offline)).assertExists()
+    }
+
+    @Test fun online_thereIsNoOfflineLine() {
+        show(full)
+        rule.onNodeWithTag(TAG_OFFLINE_HINT).assertDoesNotExist()
+    }
+
+    /** The server answers while "Try again" has the focus: the line goes, the focus is back on the rows. */
+    @Test fun theServerComesBack_theFocusGoesFromTheLineToTheRows() {
+        var online by mutableStateOf(false)
+        rule.setContent { TvTheme { TvHomeScreen(full, series, online, {}, {}, {}) } }
+        press(Key.DirectionRight)
+        press(Key.DirectionUp)
+        rule.onNodeWithTag(TAG_OFFLINE_RETRY).assertIsFocused()
+        online = true
+        rule.waitForIdle()
+        rule.onNodeWithTag(TAG_OFFLINE_HINT).assertDoesNotExist()
+        rule.onNodeWithTag(cardTag("c2")).assertIsFocused()
+    }
+
+    @Test fun offlineWithoutData_saysWhatBecameOfTheTry() {
+        rule.setContent { TvTheme { TvHomeScreen(StartUiState(), emptyList(), false, {}, {}, {}, reconnect = ReconnectState.Done(online = false)) } }
+        rule.onNodeWithContentDescription(context.getString(R.string.tv_settings_reconnect_offline)).assertExists()
     }
 }

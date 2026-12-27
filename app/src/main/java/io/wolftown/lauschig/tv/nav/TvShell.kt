@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryBooks
 import androidx.compose.material.icons.rounded.Search
@@ -47,6 +48,7 @@ import io.wolftown.lauschig.tv.TvDimens
 
 /** The rail's items are tagged with this plus the section's name. */
 internal const val TAG_RAIL = "tvRail:"
+internal const val TAG_RAIL_PLAYER = "tvRailPlayer"
 
 /** The TV's top-level pages, reached from the rail. */
 enum class TvSection(@StringRes val label: Int, val icon: ImageVector) {
@@ -87,10 +89,11 @@ internal fun KeepRailClosed(active: Boolean) {
 /**
  * A top-level page with the rail on its left. The rail shows only its symbols until the focus comes in: left from the content
  * opens it on the [current] section, with the names. Right, OK on the current section, or Back goes back to where the focus
- * was in the content; OK on another section calls [onSection].
+ * was in the content; OK on another section calls [onSection]. While a title is loaded, "Now playing" stands on top and leads
+ * back to the player ([onPlayer], null without a title): the TV has no mini player.
  */
 @Composable
-fun TvShell(current: TvSection, onSection: (TvSection) -> Unit, content: @Composable () -> Unit) {
+fun TvShell(current: TvSection, onSection: (TvSection) -> Unit, onPlayer: (() -> Unit)? = null, content: @Composable () -> Unit) {
     val focusManager = LocalFocusManager.current
     val currentItem = remember { FocusRequester() }
     var railHasFocus by remember { mutableStateOf(false) }
@@ -118,6 +121,16 @@ fun TvShell(current: TvSection, onSection: (TvSection) -> Unit, content: @Compos
                     .focusGroup(),
                 verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
             ) {
+                if (onPlayer != null) {
+                    NavigationDrawerItem(
+                        selected = false,
+                        onClick = onPlayer,
+                        leadingContent = { Icon(Icons.Rounded.GraphicEq, contentDescription = null) },
+                        modifier = Modifier.testTag(TAG_RAIL_PLAYER),
+                    ) {
+                        Text(stringResource(R.string.tv_now_playing))
+                    }
+                }
                 TvSection.entries.forEach { section ->
                     val isCurrent = section == current
                     NavigationDrawerItem(

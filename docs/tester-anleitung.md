@@ -1,6 +1,6 @@
 # Lauschig testen – Anleitung für Tester
 
-Stand: 2026-11-29. Teil A geht mit jeder Version ab 0.6.0. Teil B braucht Version 0.7.0 oder neuer. Der Abschnitt „Einrichten mit dem Handy“ braucht Version 0.8.0 oder neuer, am Handy und am Fernseher. Teil C braucht Version 0.9.0 oder neuer.
+Stand: 2026-12-27. Teil A geht mit jeder Version ab 0.6.0. Teil B braucht Version 0.7.0 oder neuer. Der Abschnitt „Einrichten mit dem Handy“ braucht Version 0.8.0 oder neuer, am Handy und am Fernseher. Teil C braucht Version 0.9.0 oder neuer. Teil D und E gelten für die nächste Version.
 
 Fehler und Auffälligkeiten bitte als [Issue auf GitHub](https://github.com/Detair/lauschig/issues) melden oder direkt an Fabian. Hilfreich: Gerät, Android-Version, was du getan hast, was du erwartet hast, was passiert ist. Am Handy dazu das Diagnose-Log (Einstellungen → Über → Diagnose-Log teilen).
 
@@ -142,4 +142,25 @@ Bitte jede Zeile kurz beantworten. Stand 2026-12-27: Diese Punkte laufen in auto
 | D8 | Per Google Assistant einen Titel verlangen, den es nicht gibt. Erwartet: Die Suche öffnet sich mit deinen Worten. Am Fernseher: eine Meldung. | |
 | D9 | Auf dem zweiten Gerät einen Titel weiterhören, der hier nicht geladen ist, dann hier die App öffnen. Erwartet: Der Hinweis nennt den Titel. „Zurück“ setzt nur die Stelle zurück, es spielt nichts los. | |
 | D10 | Ein Menü oder einen Filter öffnen und das Gerät drehen. Erwartet: Menü und Filter bleiben. | |
+| | Gerät und Android-Version | |
+
+## Teil E: Fernseher (Google TV oder Android TV, nächste Version)
+
+Du brauchst: einen Fernseher mit Lauschig und ein Konto auf einem Audiobookshelf-Server. Für E1 bis E5 zwei Profile, eines davon mit PIN. Für E8 ein zweites Gerät mit demselben Konto.
+
+Bitte jede Zeile kurz beantworten. Stand 2026-12-27: Diese Punkte laufen in automatischen Tests, auf einem echten Fernseher sind sie ungeprüft.
+
+| Nr. | Was du tust und was passieren soll | Ergebnis |
+|---|---|---|
+| E1 | Das Profil mit PIN öffnen, pausieren, HOME drücken, gut 15 Minuten warten, Lauschig öffnen. Erwartet: „Wer hört zu?“, und die Seite von vorher blitzt nicht auf. | |
+| E2 | Wie E1, aber nach ein, zwei Minuten zurückkommen. Erwartet: die Seite von vorher, keine Frage. | |
+| E3 | Wie E1, aber der Titel läuft weiter, während der Startbildschirm des Fernsehers zu sehen ist. Erwartet: keine Frage, solange etwas läuft. | |
+| E4 | Mit dem PIN-Profil hören, die App in den Android-Einstellungen beenden, die Play-Taste drücken. Erwartet: Es spielt nichts. Kommt der Hinweis „Wähle erst in Lauschig, wer zuhört.“? | |
+| E5 | Pausieren, HOME, gut 15 Minuten warten, Play-Taste drücken. Erwartet: Es spielt nichts. Nach der Antwort auf „Wer hört zu?“ geht die Taste wieder. | |
+| E6 | Ein Buch einer Serie bis zum Ende hören. Erwartet: „Fertig gehört“ mit „Weiter mit Band …“ und „Nochmal hören“. Beide Knöpfe ausprobieren. | |
+| E7 | Während ein Titel geladen ist, den Player mit Zurück verlassen und in der Startseite nach links gehen. Erwartet: „Läuft gerade“ oben in der Leiste führt zurück in den Player. | |
+| E8 | Auf dem zweiten Gerät weiter hinten weiterhören, dann am Fernseher die Titelseite öffnen. Erwartet: „Auf einem anderen Gerät weitergehört.“ mit „Zurück zu …“, und der Knopf setzt die Stelle zurück. | |
+| E9 | Den Server vom Fernseher trennen. Erwartet: Startseite, Bibliothek und Serie sagen oben, dass der Server fehlt. „Erneut versuchen“ zeigt „Prüfe alle Adressen …“ und dann das Ergebnis. | |
+| E10 | Auf einer Titelseite die Serienzeile öffnen, dann Zurück. Erwartet: Der Fokus steht wieder auf der Serienzeile. | |
+| E11 | In „Weiterhören“ weit nach rechts gehen, einen Titel starten, zurück zur Startseite. Erwartet: Der Fokus ist zu sehen und nicht verloren. | |
 | | Gerät und Android-Version | |

@@ -14,7 +14,10 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import io.wolftown.lauschig.connection.ReconnectState
+import io.wolftown.lauschig.ui.detail.formatClock
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
@@ -244,5 +247,63 @@ class TvItemScreenTest {
         press(Key.DirectionCenter)
         assertEquals(1, starts)
         assertEquals(1, players)
+    }
+
+    /** "Try again" had the focus once; later the connection goes and comes back while the person is elsewhere. */
+    @Test fun aLaterReconnect_leavesTheFocusWhereItIs() {
+        var online by mutableStateOf(false)
+        rule.setContent { TvTheme { Screen(book, online = online) } }
+        rule.onNodeWithTag(TAG_ITEM_RETRY).assertIsFocused()
+        online = true
+        rule.waitForIdle()
+        press(Key.DirectionUp)
+        rule.onNodeWithTag(TAG_SERIES_LINE).assertIsFocused()
+        online = false
+        rule.waitForIdle()
+        online = true
+        rule.waitForIdle()
+        rule.onNodeWithTag(TAG_SERIES_LINE).assertIsFocused()
+    }
+
+    /** As after Back from the series: the page comes again, and the focus is on the line it was on. */
+    @Test fun comingBackFromTheSeries_landsOnItsLine() {
+        var shown by mutableStateOf(true)
+        rule.setContent {
+            val pages = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+            TvTheme { if (shown) pages.SaveableStateProvider("item") { Screen(book) } }
+        }
+        press(Key.DirectionUp)
+        press(Key.DirectionCenter)
+        assertEquals(listOf("series:Die drei"), calls)
+        shown = false
+        rule.waitForIdle()
+        shown = true
+        rule.waitForIdle()
+        rule.onNodeWithTag(TAG_SERIES_LINE).assertIsFocused()
+    }
+
+    @Test fun tryAgain_saysWhatBecameOfIt() {
+        var reconnect by mutableStateOf<ReconnectState?>(null)
+        rule.setContent { TvTheme { TvItemScreen(book, false, {}, {}, {}, {}, online = false, reconnect = reconnect) } }
+        reconnect = ReconnectState.Running
+        rule.onNodeWithContentDescription(context.getString(R.string.connection_reconnecting)).assertExists()
+        reconnect = ReconnectState.Done(online = false)
+        rule.onNodeWithContentDescription(context.getString(R.string.tv_settings_reconnect_offline)).assertExists()
+    }
+
+    /** Another device moved the position: the way back, and once it is taken the focus goes on to the main button. */
+    @Test fun aPositionMovedElsewhere_offersTheWayBack() {
+        var from by mutableStateOf<Double?>(3_723.0)
+        rule.setContent {
+            TvTheme { TvItemScreen(book, false, {}, {}, {}, {}, online = true, jumpedFromSec = from, onJumpBack = { calls += "back"; from = null }) }
+        }
+        rule.onNodeWithTag(TAG_PRIMARY).assertIsFocused()
+        rule.onNodeWithText(context.getString(R.string.tv_position_jump_back, formatClock(3_723.0))).assertExists()
+        press(Key.DirectionDown)
+        rule.onNodeWithTag(TAG_JUMP_BACK).assertIsFocused()
+        press(Key.DirectionCenter)
+        assertEquals(listOf("back"), calls)
+        rule.onNodeWithTag(TAG_JUMP_BACK).assertDoesNotExist()
+        rule.onNodeWithTag(TAG_PRIMARY).assertIsFocused()
     }
 }

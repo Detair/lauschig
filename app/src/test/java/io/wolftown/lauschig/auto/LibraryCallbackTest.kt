@@ -204,4 +204,28 @@ class LibraryCallbackTest {
         assertTrue(resolved.isEmpty())
         assertTrue(started.isEmpty())
     }
+
+    /** A play key for a title that is still loaded: refused while locked. Pausing works always, an empty player asks to resume. */
+    @Test fun locked_aLoadedTitleDoesNotPlayOn_butPauses() {
+        var locked = true
+        var asked = 0
+        val c = LibraryCallback(
+            context = context, scope = CoroutineScope(Dispatchers.Unconfined), library = library, search = CarSearch(library), starts = starts,
+            mediaItems = CarMediaItems("$own.covers"), carContext = { CarContext(s, online = true) }, lastTitle = { null },
+            buttons = { emptyList() }, onCommand = { true }, onStart = {}, onPlayLoaded = {}, onSubscribed = {},
+            playLocked = { asked++; locked },
+        )
+        fun request(command: Int) = c.onPlayerCommandRequest(session, app, command)
+        val ok = androidx.media3.session.SessionResult.RESULT_SUCCESS
+        assertEquals("empty: the resumption decides", ok, request(Player.COMMAND_PLAY_PAUSE))
+        player.setMediaItems(fileItems)
+        assertTrue(request(Player.COMMAND_PLAY_PAUSE) != ok)
+        assertEquals(ok, request(Player.COMMAND_SEEK_BACK))
+        assertEquals(1, asked)
+        locked = false
+        assertEquals(ok, request(Player.COMMAND_PLAY_PAUSE))
+        locked = true
+        player.playWhenReady = true
+        assertEquals("plays: this pauses", ok, request(Player.COMMAND_PLAY_PAUSE))
+    }
 }

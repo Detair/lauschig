@@ -77,7 +77,16 @@ import androidx.tv.material3.SurfaceDefaults
 import androidx.tv.material3.Text
 import io.wolftown.lauschig.R
 import io.wolftown.lauschig.tv.TvDimens
+import io.wolftown.lauschig.tv.common.Flag
 import io.wolftown.lauschig.tv.common.TvMessage
+import io.wolftown.lauschig.tv.common.offlineNotice
+import io.wolftown.lauschig.connection.ReconnectState
+import io.wolftown.lauschig.ui.AppViewModel
+import io.wolftown.lauschig.ui.common.AnnouncedLine
+import io.wolftown.lauschig.ui.common.PositionJumpViewModel
+import io.wolftown.lauschig.ui.common.undoPositionJump
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import io.wolftown.lauschig.tv.common.requestFocusWhenPlaced
 import io.wolftown.lauschig.ui.common.CoverArt
 import io.wolftown.lauschig.ui.common.LocalOfflineDimming
@@ -100,6 +109,8 @@ internal const val TAG_SERIES_LINE = "tvItemSeries"
 internal const val TAG_DESCRIPTION = "tvItemDescription"
 internal const val TAG_OFFLINE = "tvItemOffline"
 internal const val TAG_ITEM_RETRY = "tvItemRetry"
+internal const val TAG_RETRY_NOTICE = "tvItemRetryNotice"
+internal const val TAG_JUMP_BACK = "tvItemJumpBack"
 internal const val TAG_CHAPTER_LIST = "tvItemChapterList"
 /** A chapter of the list is tagged with this plus its index. */
 internal const val TAG_CHAPTER = "tvItemChapter:"
@@ -115,12 +126,22 @@ fun TvItemRoute(
     viewModel: ItemDetailViewModel = hiltViewModel(),
     kind: ItemKindViewModel = hiltViewModel(),
     connection: ConnectionStatusViewModel = hiltViewModel(),
+    app: AppViewModel = hiltViewModel(),
+    jumps: PositionJumpViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val isPodcast by kind.isPodcast.collectAsStateWithLifecycle()
     // Not known yet: neither the book's page nor the podcast's hint, which could not take it back.
     val podcast = isPodcast ?: return TvMessage(stringResource(R.string.tv_loading))
-    val once = rememberPlayOnce(onPlay)
+    val status by connection.state.collectAsStateWithLifecycle()
+    val pendingJumps by app.jumpBus.pending.collectAsStateWithLifecycle()
+    val serverId by app.serverId.collectAsStateWithLifecycle()
+    val jump = pendingJumps.firstOrNull { it.itemId == state.itemId }
+    // Playing on, from wherever, answers the question about the other device as well.
+    val once = rememberPlayOnce {
+        app.jumpBus.consume(state.itemId)
+        onPlay()
+    }
     TvItemScreen(
         state = state,
         isPodcast = podcast,
@@ -129,6 +150,14 @@ fun TvItemRoute(
         onChapter = { once { viewModel.onChapter(it) } },
         onOpenSeries = onOpenSeries,
         onRetry = connection::reconnect,
+        reconnect = status.reconnect,
+        jumpedFromSec = jump?.fromSec,
+        onJumpBack = {
+            if (jump != null) {
+                undoPositionJump(jump, app.player, app.player.state.value, serverId, jumps::goBack)
+                app.jumpBus.consume(jump.itemId)
+            }
+        },
     )
 }
 
@@ -138,17 +167,17 @@ fun TvItemRoute(
  */
 @Composable
 internal fun rememberPlayOnce(onPlay: () -> Unit): (start: () -> Unit) -> Unit {
-    val started = remember { Holder() }
+    val started = remember { Flag() }
     val currentOnPlay by rememberUpdatedState(onPlay)
     // Back from the player, the page can start again.
     LifecycleResumeEffect(Unit) {
-        started.value = false
+        started.set = false
         onPauseOrDispose {}
     }
     return remember {
         { start ->
-            if (!started.value) {
-                started.value = true
+            if (!started.set) {
+                started.set = true
                 start()
                 currentOnPlay()
             }
@@ -158,9 +187,11 @@ internal fun rememberPlayOnce(onPlay: () -> Unit): (start: () -> Unit) -> Unit {
 
 /**
  * A title (TV spec: "Titel"): the cover on the left; on the right title, author and narrator, the series (OK opens it),
- * the length, the buttons and the description. The focus starts on the main button. The TV keeps nothing for offline, so
+ * the length, the buttons and the description. The focus starts on the main button, and coming back from another page it is
+ * where it was. The TV keeps nothing for offline, so
  * without the server ([online] false) the buttons are off and a hint says why, with a way to try again; a title the player
- * already holds plays on. A podcast shows only a hint: podcasts are not on the TV yet (TV spec E6).
+ * already holds plays on. A position another device moved ([jumpedFromSec]: where this one was) is said, with the way back,
+ * as the phone does. A podcast shows only a hint: podcasts are not on the TV yet (TV spec E6).
  */
 @Composable
 fun TvItemScreen(
@@ -172,12 +203,16 @@ fun TvItemScreen(
     onOpenSeries: (String) -> Unit,
     online: Boolean = !LocalOfflineDimming.current,
     onRetry: () -> Unit = {},
+    /** What became of [onRetry]. */
+    reconnect: ReconnectState? = null,
+    jumpedFromSec: Double? = null,
+    onJumpBack: () -> Unit = {},
 ) {
     when {
         isPodcast -> TvMessage(stringResource(R.string.tv_item_podcast))
         state.opening -> TvMessage(stringResource(R.string.tv_loading))
         !state.found -> TvMessage(stringResource(R.string.detail_not_found))
-        else -> ItemContent(state, playable = online || state.playableOffline, onPrimary, onFromStart, onChapter, onOpenSeries, onRetry)
+        else -> ItemContent(state, playable = online || state.playableOffline, onPrimary, onFromStart, onChapter, onOpenSeries, onRetry, reconnect, jumpedFromSec, onJumpBack)
     }
 }
 
@@ -190,21 +225,37 @@ private fun ItemContent(
     onChapter: (Int) -> Unit,
     onOpenSeries: (String) -> Unit,
     onRetry: () -> Unit,
+    reconnect: ReconnectState?,
+    jumpedFromSec: Double?,
+    onJumpBack: () -> Unit,
 ) {
     val primary = remember { FocusRequester() }
     val chaptersButton = remember { FocusRequester() }
     val retry = remember { FocusRequester() }
+    val others = remember { listOf(TAG_FROM_START, TAG_SERIES_LINE, TAG_DESCRIPTION).associateWith { FocusRequester() } }
+    // Where the focus was, by its tag, for the way back from another page.
+    var focused by rememberSaveable { mutableStateOf<String?>(null) }
+    fun Modifier.stop(tag: String, requester: FocusRequester) =
+        focusRequester(requester).onFocusChanged { if (it.isFocused) focused = tag }.testTag(tag)
     var chaptersOpen by rememberSaveable { mutableStateOf(false) }
-    val retryHadFocus = remember { Holder() }
-    // Offline the only thing to do is to try again, so that is where the focus starts then.
-    LaunchedEffect(Unit) { (if (playable) primary else retry).requestFocus() }
-    // The server came back while the focus was on "Try again", which now goes: on to the main button, not into nothing.
-    LaunchedEffect(playable) { if (playable && retryHadFocus.value) primary.requestFocusWhenPlaced() }
+    LaunchedEffect(Unit) {
+        val before = if (focused == TAG_CHAPTERS) chaptersButton else others[focused]
+        if (before != null && before.requestFocusWhenPlaced()) return@LaunchedEffect
+        // Offline the only thing to do is to try again, so that is where the focus starts then.
+        (if (playable) primary else retry).requestFocus()
+    }
+    // "Try again" (the server came back) or the way back to the old position goes while it has the focus: on to the main
+    // button, not into nothing. Decided while composing, before the button leaves: afterwards the focus is already gone.
+    val retryHasFocus = remember { Flag() }
+    val jumpHasFocus = remember { Flag() }
+    val toPrimary = remember { Flag() }
+    if ((playable && retryHasFocus.take()) || (jumpedFromSec == null && jumpHasFocus.take())) toPrimary.set = true
+    LaunchedEffect(playable, jumpedFromSec) { if (toPrimary.take()) primary.requestFocusWhenPlaced() }
     BackHandler(enabled = chaptersOpen) { chaptersOpen = false }
-    val closed = remember { Holder() }
+    val closed = remember { Flag() }
     LaunchedEffect(chaptersOpen) {
-        if (!chaptersOpen && closed.value) chaptersButton.requestFocusWhenPlaced()
-        closed.value = chaptersOpen
+        if (!chaptersOpen && closed.set) chaptersButton.requestFocusWhenPlaced()
+        closed.set = chaptersOpen
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -222,19 +273,33 @@ private fun ItemContent(
                 state.author?.let { Text(it, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 state.narrator?.let { Secondary(stringResource(R.string.detail_quick_narrator, it)) }
                 state.durationSec.takeIf { it > 0 }?.let { Secondary(stringResource(R.string.detail_quick_length, listenedText(it))) }
-                SeriesLine(state, onOpenSeries)
+                SeriesLine(state, onOpenSeries, Modifier.stop(TAG_SERIES_LINE, others.getValue(TAG_SERIES_LINE)))
                 // Room between the buttons for the focused one to grow.
                 Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                    ActionButton(primaryLabel(state.primary), Icons.Rounded.PlayArrow, playable, onPrimary, Modifier.focusRequester(primary).testTag(TAG_PRIMARY), filled = true)
+                    ActionButton(primaryLabel(state.primary), Icons.Rounded.PlayArrow, playable, onPrimary, Modifier.stop(TAG_PRIMARY, primary), filled = true)
                     // Only with progress: without any, the main button already starts at the beginning.
                     if (state.primary != PrimaryAction.Play) {
-                        ActionButton(stringResource(R.string.tv_item_from_start), Icons.Rounded.Replay, playable, onFromStart, Modifier.testTag(TAG_FROM_START))
+                        ActionButton(stringResource(R.string.tv_item_from_start), Icons.Rounded.Replay, playable, onFromStart, Modifier.stop(TAG_FROM_START, others.getValue(TAG_FROM_START)))
                     }
                     if (state.chapters.isNotEmpty()) {
                         ActionButton(
                             stringResource(R.string.detail_chapters), Icons.AutoMirrored.Rounded.List, playable, { chaptersOpen = true },
-                            Modifier.focusRequester(chaptersButton).testTag(TAG_CHAPTERS),
+                            Modifier.stop(TAG_CHAPTERS, chaptersButton),
                         )
+                    }
+                }
+                if (jumpedFromSec != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        // Read out when it appears, as the phone's message is.
+                        Text(
+                            stringResource(R.string.tv_position_jump), style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f, fill = false).semantics { liveRegion = LiveRegionMode.Polite },
+                        )
+                        OutlinedButton(
+                            onClick = onJumpBack,
+                            modifier = Modifier.onFocusChanged { jumpHasFocus.set = it.isFocused }.testTag(TAG_JUMP_BACK),
+                        ) { Text(stringResource(R.string.tv_position_jump_back, formatClock(jumpedFromSec))) }
                     }
                 }
                 if (!playable) {
@@ -245,11 +310,15 @@ private fun ItemContent(
                         )
                         OutlinedButton(
                             onClick = onRetry,
-                            modifier = Modifier.focusRequester(retry).onFocusChanged { if (it.isFocused) retryHadFocus.value = true }.testTag(TAG_ITEM_RETRY),
+                            modifier = Modifier.focusRequester(retry).onFocusChanged { retryHasFocus.set = it.isFocused }.testTag(TAG_ITEM_RETRY),
                         ) { Text(stringResource(R.string.tv_retry)) }
                     }
+                    AnnouncedLine(
+                        offlineNotice(reconnect), tag = TAG_RETRY_NOTICE,
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
-                state.description?.let { Description(it, up = primary, Modifier.weight(1f).padding(top = 12.dp)) }
+                state.description?.let { Description(it, up = primary, Modifier.weight(1f).padding(top = 12.dp).stop(TAG_DESCRIPTION, others.getValue(TAG_DESCRIPTION))) }
             }
         }
         if (chaptersOpen) {
@@ -302,7 +371,7 @@ private fun ActionButton(text: String, icon: ImageVector, enabled: Boolean, onCl
 
 /** "Series: name · Book 3"; OK opens the series. A device title's series leads nowhere, as on the phone. */
 @Composable
-private fun SeriesLine(state: ItemDetailUiState, onOpenSeries: (String) -> Unit) {
+private fun SeriesLine(state: ItemDetailUiState, onOpenSeries: (String) -> Unit, modifier: Modifier) {
     val name = state.seriesName ?: return
     val label = state.seriesSequence?.let { stringResource(R.string.detail_series_band, name, it) } ?: name
     val text = stringResource(R.string.detail_series_line, label)
@@ -320,7 +389,7 @@ private fun SeriesLine(state: ItemDetailUiState, onOpenSeries: (String) -> Unit)
     }
     Surface(
         onClick = { onOpenSeries(name) },
-        modifier = Modifier.semantics { contentDescription = text }.testTag(TAG_SERIES_LINE),
+        modifier = modifier.semantics { contentDescription = text },
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = Color.Transparent, contentColor = scheme.primary,
@@ -360,8 +429,7 @@ private fun Description(text: String, up: FocusRequester, modifier: Modifier) {
                 this.up = up
             }
             .semantics { contentDescription = label }
-            .focusable(interactionSource = interaction)
-            .testTag(TAG_DESCRIPTION),
+            .focusable(interactionSource = interaction),
     ) {
         Text(
             text, style = MaterialTheme.typography.bodyLarge,
@@ -416,8 +484,3 @@ internal fun ChapterPanel(chapters: List<ChapterRow>, onChapter: (Int) -> Unit, 
 }
 
 internal val PANEL_WIDTH = 440.dp
-
-/** A plain flag, read and written outside of snapshots. */
-private class Holder {
-    var value = false
-}

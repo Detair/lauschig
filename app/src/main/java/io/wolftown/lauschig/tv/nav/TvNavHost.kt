@@ -2,6 +2,8 @@ package io.wolftown.lauschig.tv.nav
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.navigation.NavHostController
@@ -10,6 +12,7 @@ import io.wolftown.lauschig.tv.browse.TvBrowseRoute
 import io.wolftown.lauschig.tv.browse.TvItemRoute
 import io.wolftown.lauschig.tv.browse.TvLibraryRoute
 import io.wolftown.lauschig.tv.browse.TvSearchRoute
+import io.wolftown.lauschig.tv.common.Flag
 import io.wolftown.lauschig.tv.home.TvHomeRoute
 import io.wolftown.lauschig.tv.player.TvPlayerRoute
 import io.wolftown.lauschig.tv.profiles.TvProfilesRoute
@@ -27,15 +30,17 @@ import io.wolftown.lauschig.ui.nav.finishSetup
 
 /**
  * The TV's pages of one account. Like the phone's, they live in [AccountNavHost], so a switch of the account ends them all.
- * Back pops a page; on the first page it leaves the app.
+ * Back pops a page; on the first page it leaves the app. [titleLoaded]: the player holds a title, so the rail leads to it (a
+ * state, not its value: another value must not build the pages' graph anew).
  */
 @Composable
-fun TvNavHost(pages: AccountNavigation, startDestination: Any, modifier: Modifier = Modifier) {
+fun TvNavHost(pages: AccountNavigation, startDestination: Any, modifier: Modifier = Modifier, titleLoaded: State<Boolean> = remember { mutableStateOf(false) }) {
     val navController = pages.controller
+    val openPlayer = { navController.openPlayer() }
     val openSection = { section: TvSection -> navController.openSection(section) }
     AccountNavHost(pages, startDestination, modifier) {
         composable<TvHome> {
-            TvShell(TvSection.Home, openSection) {
+            TvShell(TvSection.Home, openSection, openPlayer.takeIf { titleLoaded.value }) {
                 TvHomeRoute(
                     onOpenItem = { navController.navigate(ItemDetail(it)) },
                     onOpenSeries = { navController.navigate(Browse(BrowseKind.SERIES, it)) },
@@ -44,7 +49,7 @@ fun TvNavHost(pages: AccountNavigation, startDestination: Any, modifier: Modifie
             }
         }
         composable<TvLibrary> {
-            TvShell(TvSection.Library, openSection) {
+            TvShell(TvSection.Library, openSection, openPlayer.takeIf { titleLoaded.value }) {
                 TvLibraryRoute(
                     onOpenItem = { navController.navigate(ItemDetail(it)) },
                     onOpenSeries = { navController.navigate(Browse(BrowseKind.SERIES, it)) },
@@ -52,7 +57,7 @@ fun TvNavHost(pages: AccountNavigation, startDestination: Any, modifier: Modifie
             }
         }
         composable<TvSearch> {
-            TvShell(TvSection.Search, openSection) {
+            TvShell(TvSection.Search, openSection, openPlayer.takeIf { titleLoaded.value }) {
                 TvSearchRoute(
                     onOpenItem = { navController.navigate(ItemDetail(it)) },
                     onOpenBrowse = { kind, name -> navController.navigate(Browse(kind, name)) },
@@ -60,7 +65,7 @@ fun TvNavHost(pages: AccountNavigation, startDestination: Any, modifier: Modifie
             }
         }
         composable<TvSettings> {
-            TvShell(TvSection.Settings, openSection) {
+            TvShell(TvSection.Settings, openSection, openPlayer.takeIf { titleLoaded.value }) {
                 TvSettingsRoute(
                     onSwitchProfile = { navController.navigate(TvProfiles) { launchSingleTop = true } },
                     onSignIn = { navController.navigate(Setup.unlock(it)) { launchSingleTop = true } },
@@ -82,22 +87,22 @@ fun TvNavHost(pages: AccountNavigation, startDestination: Any, modifier: Modifie
             // Left without an answer (Back), the question takes a waiting voice request with it (see TvQuestions). Every
             // other way out answers it or leads on to a sign-in, which is a question of its own.
             val questions = LocalTvQuestions.current
-            val answered = remember { Answered() }
-            DisposableEffect(Unit) { onDispose { if (!answered.value) questions.cancelled() } }
+            val answered = remember { Flag() }
+            DisposableEffect(Unit) { onDispose { if (!answered.set) questions.cancelled() } }
             TvProfilesRoute(
                 onChosen = {
-                    answered.value = true
+                    answered.set = true
                     navController.leaveProfiles()
                 },
                 onAdd = {
-                    answered.value = true
+                    answered.set = true
                     navController.navigate(Setup(SetupMode.ADD_PROFILE)) { launchSingleTop = true }
                 },
                 onSignIn = {
-                    answered.value = true
+                    answered.set = true
                     navController.navigate(Setup.unlock(it)) { launchSingleTop = true }
                 },
-                onSwitching = { answered.value = true },
+                onSwitching = { answered.set = true },
             )
         }
     }
@@ -134,8 +139,3 @@ internal fun NavHostController.openSection(section: TvSection) {
 
 /** To the player; a second call while it is on top adds no second one. */
 internal fun NavHostController.openPlayer() = navigate(TvPlayer) { launchSingleTop = true }
-
-/** Whether "who is listening?" was answered before it left; a plain field, read once when it goes. */
-private class Answered {
-    var value = false
-}

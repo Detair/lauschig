@@ -282,4 +282,15 @@ class TvLibraryScreenTest {
         rule.onNodeWithTag(TAG_LIBRARY_NO_SERIES).assertExists()
         rule.onNodeWithTag(TAG_SHOW_SERIES).assertIsFocused()
     }
+
+    /** Offline with titles: a line above the switch says so; up from the switch reaches its button. */
+    @Test fun offlineWithTitles_saysSoAbove_andRetries() {
+        show(full, online = false)
+        rule.onNodeWithText(context.getString(R.string.tv_offline_hint)).assertExists()
+        rule.onNodeWithTag(cardTag("t1")).assertIsFocused()
+        press(Key.DirectionUp, times = 2)
+        rule.onNodeWithTag(io.wolftown.lauschig.tv.common.TAG_OFFLINE_RETRY).assertIsFocused()
+        press(Key.DirectionCenter)
+        assertEquals(1, retries)
+    }
 }

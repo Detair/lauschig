@@ -16,8 +16,11 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import io.wolftown.lauschig.tv.setup.TvLocalNetworkQuestion
 import io.wolftown.lauschig.ui.common.LocalNetworkViewModel
 import io.wolftown.lauschig.ui.nav.Setup
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withTimeoutOrNull
+import io.wolftown.lauschig.account.ProfileLockKind
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.key
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -70,6 +73,7 @@ fun TvRoot(
     @StringRes voiceNotice: Int? = null,
     onVoiceNoticeDone: () -> Unit = {},
     questions: TvQuestions = remember { TvQuestions() },
+    session: TvSession = remember { TvSession() },
     viewModel: AppViewModel = hiltViewModel(),
     pagesScope: AccountPagesScope = hiltViewModel(),
     profiles: ProfilesViewModel = hiltViewModel(),
@@ -90,13 +94,12 @@ fun TvRoot(
             // Opaque, and the content colour for both kinds of components: text without its own colour would be black.
             Surface(Modifier.fillMaxSize(), colors = SurfaceDefaults.colors(containerColor = MaterialTheme.colorScheme.background)) {
                 CompositionLocalProvider(Material3ContentColor provides MaterialTheme.colorScheme.onBackground, LocalTvQuestions provides questions) {
-                    TvAccountPages(pages, rows?.size, pagesScope) { account, start ->
-                        TvNavHost(account, start)
-                        TvOpenRequest(account.controller, openRequest, onOpenHandled, questionOpen = questions.open) {
-                            // As on the phone: the service may hold a title this process has not seen yet.
-                            viewModel.player.adoptFromService()
-                            withTimeoutOrNull(PLAYER_OPEN_WAIT_MS) { viewModel.player.state.first { it.itemId != null } } != null
-                        }
+                    val anyProtected = rows.orEmpty().any { it.protection != ProfileLockKind.NONE }
+                    val titleLoaded = remember(viewModel) { viewModel.player.state.map { it.itemId != null }.distinctUntilChanged() }
+                        .collectAsStateWithLifecycle(false)
+                    TvAccountPages(pages, rows?.size, pagesScope, session, anyProtected) { account, start ->
+                        TvNavHost(account, start, titleLoaded = titleLoaded)
+                        TvOpenRequest(account.controller, openRequest, onOpenHandled, questionOpen = questions.open, playerLoaded = viewModel::awaitLoadedTitle)
                         TvLocalNetworkOnce(account.controller, localNetwork, questionOpen = questions.open)
                         TvVoiceRequest(account.controller, voice, questions, onVoiceDone, playVoice)
                     }
@@ -122,24 +125,52 @@ internal fun TvUnlockedNotice(outcome: ProfileOutcome?, onShown: (ProfileOutcome
 /**
  * The pages of the account on screen, and where they start. With more than one profile on the device, the TV asks "who is
  * listening?" first (TV spec E8), once per start of the app: a recreation of the activity does not ask again, a new start
- * does. A switch of the profile there brings the next profile's pages, which start on their start page. Until the profiles
- * have been read ([profileCount] null) nothing shows, as the first page cannot change once it is there.
+ * does. If one of them is protected ([anyProtected]), it asks again once the answer has ended ([TvSession]: a long time away,
+ * another process); the pages from before are gone then, so that nothing of them shows behind the question. A switch of the
+ * profile there brings the next profile's pages, which start on their start page. Until the profiles have been read
+ * ([profileCount] null) nothing shows, as the first page cannot change once it is there.
  */
 @Composable
 internal fun TvAccountPages(
     pages: AppPages,
     profileCount: Int?,
     scope: AccountPagesScope,
+    session: TvSession = remember { TvSession() },
+    anyProtected: Boolean = false,
     host: @Composable (account: AccountNavigation, start: Any) -> Unit,
 ) {
-    // Still to be decided for this start of the app; saved, so that a recreation does not ask again.
-    var whoIsListeningDue by rememberSaveable { mutableStateOf(true) }
-    if (whoIsListeningDue && profileCount == null) return
-    AccountPages(pages.owner, scope) { account ->
-        // Per account and saved with its pages: their back stack after a recreation was built on this start.
-        val askFirst = rememberSaveable { whoIsListeningDue && (profileCount ?: 0) > 1 }
-        LaunchedEffect(Unit) { whoIsListeningDue = false }
-        host(account, if (askFirst) TvProfiles else tvStart(pages.start))
+    // The session's round the question was last decided for; saved, so that a recreation does not ask again. Null: a new start.
+    var decidedFor by rememberSaveable { mutableStateOf<String?>(null) }
+    val ended = decidedFor != session.round && !session.answered
+    if ((decidedFor == null || ended) && profileCount == null) return
+    val several = (profileCount ?: 0) > 1
+    val due = decidedFor == null || (ended && several && anyProtected)
+    // Another round, other pages: nothing of the old ones is kept or restored.
+    val round = if (due) session.round else decidedFor
+    key(round) {
+        remember { pages.owner.also { if (due) scope.renew(it) } }
+        AccountPages(pages.owner, scope) { account ->
+            // Per account and saved with its pages: their back stack after a recreation was built on this start.
+            val askFirst = rememberSaveable { due && several }
+            host(account, if (askFirst) TvProfiles else tvStart(pages.start))
+            TvAnswered(account.controller, session)
+        }
+    }
+    SideEffect {
+        if (due) {
+            decidedFor = round
+            if (several) session.ask()
+        }
+    }
+}
+
+/** A page past "who is listening?" and the sign-in is on screen, so the question has its answer, or there was none to ask. */
+@Composable
+private fun TvAnswered(nav: NavHostController, session: TvSession) {
+    val entry by nav.currentBackStackEntryAsState()
+    val destination = entry?.destination
+    LaunchedEffect(destination, session.answered) {
+        if (destination != null && !waitsForAnAnswer(destination)) session.answer()
     }
 }
 
@@ -221,5 +252,3 @@ internal fun TvVoiceRequest(nav: NavHostController, voice: TvVoice?, questions: 
         }
     }
 }
-
-private const val PLAYER_OPEN_WAIT_MS = 2_000L

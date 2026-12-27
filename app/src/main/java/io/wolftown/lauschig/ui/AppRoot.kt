@@ -65,9 +65,7 @@ import io.wolftown.lauschig.ui.profiles.profileOutcomeText
 import io.wolftown.lauschig.ui.setup.SsoReturnViewModel
 import io.wolftown.lauschig.whatsnew.WhatsNewSheet
 import io.wolftown.lauschig.whatsnew.WhatsNewViewModel
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
 /** What to do with a request from outside (a notification, a widget tap, a link) right now. */
 enum class IncomingGate { WAIT, DROP, OPEN }
@@ -81,9 +79,6 @@ fun incomingGate(signedIn: Boolean?): IncomingGate = when (signedIn) {
     false -> IncomingGate.DROP
     true -> IncomingGate.OPEN
 }
-
-/** How long a widget tap waits for the service's title before it stays on the start screen. */
-private const val PLAYER_OPEN_WAIT_MS = 2_000L
 
 /** Wires ViewModel state, navigation and the shell together; hosts the mini player above the bottom bar. */
 @Composable
@@ -153,9 +148,7 @@ fun AppRoot(
                             onOpenHandled()
                         }
                         MainActivity.OPEN_PLAYER -> {
-                            // From the widget: the service may hold a title the app has not seen yet (it was started from the widget).
-                            viewModel.player.adoptFromService()
-                            val loaded = withTimeoutOrNull(PLAYER_OPEN_WAIT_MS) { viewModel.player.state.first { it.itemId != null } } != null
+                            val loaded = viewModel.awaitLoadedTitle()
                             if (loaded && navController.currentDestination?.hasRoute<Setup>() != true) navController.navigate(Player) { launchSingleTop = true }
                             onOpenHandled()
                         }

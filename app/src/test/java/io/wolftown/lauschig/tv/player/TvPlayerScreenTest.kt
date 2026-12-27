@@ -70,6 +70,8 @@ class TvPlayerScreenTest {
     private var sleep by mutableStateOf<SleepTimerUi?>(null)
     private var screenOffMinutes by mutableIntStateOf(5)
     private val calls = mutableListOf<String>()
+    private var finished by mutableStateOf(false)
+    private var nextVolume by mutableStateOf<String?>("Weiter mit Band 2")
 
     /** Keys that no element of the page took: they go on to the activity, and from there to the media session. */
     private val passedOn = mutableListOf<Key>()
@@ -96,6 +98,10 @@ class TvPlayerScreenTest {
                 onSleep = { calls += "sleep:${sleepOptionKey(it)}" },
                 onExtendSleep = { calls += "extend" },
                 onBack = { calls += "back" },
+                atEnd = isAtEnd(state, finished),
+                nextVolume = nextVolume,
+                onNextVolume = { calls += "next" },
+                onAgain = { calls += "again" },
             )
     }
 
@@ -579,5 +585,70 @@ class TvPlayerScreenTest {
                 listOf(context.getString(io.wolftown.lauschig.R.string.tv_player_chapter_progress)),
             ),
         )
+    }
+
+    private val ended = playing.copy(isPlaying = false, chapterRemainingSec = 0.0, bookRemainingSec = 0.0)
+
+    /** The book ends: the page says so and offers the next volume first, then this one again. */
+    @Test fun atTheEnd_theNextVolumeHasTheFocus_andOkStartsIt() {
+        show()
+        state = ended
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(PAUSE_WAKES_MS + 1_000)
+        rule.waitForIdle()
+        rule.onNodeWithText(context.getString(R.string.finished_title)).assertExists()
+        rule.onNodeWithText(context.getString(R.string.tv_player_paused)).assertDoesNotExist()
+        rule.onNodeWithTag(TAG_NEXT_VOLUME).assertIsFocused()
+        press(Key.DirectionCenter)
+        press(Key.DirectionRight)
+        rule.onNodeWithTag(TAG_AGAIN).assertIsFocused()
+        press(Key.DirectionCenter)
+        assertEquals(listOf("next", "again"), calls)
+        // The next title plays: the stage again, with nothing of the end.
+        state = playing.copy(itemId = "b2")
+        rule.waitForIdle()
+        rule.onNodeWithTag(TAG_NEXT_VOLUME).assertDoesNotExist()
+        rule.onNodeWithTag(TAG_STAGE).assertIsFocused()
+    }
+
+    @Test fun atTheEnd_withoutANextVolume_onlyAgain() {
+        nextVolume = null
+        state = ended
+        show()
+        rule.onNodeWithTag(TAG_NEXT_VOLUME).assertDoesNotExist()
+        rule.onNodeWithTag(TAG_AGAIN).assertIsFocused()
+    }
+
+    /** Up leads to the stage: left goes back a little, OK starts again, down comes back to the buttons. */
+    @Test fun atTheEnd_theStageStaysInReach() {
+        state = ended
+        show()
+        press(Key.DirectionUp)
+        rule.onNodeWithTag(TAG_STAGE).assertIsFocused()
+        press(Key.DirectionLeft)
+        press(Key.DirectionCenter)
+        assertEquals(listOf("seek:-10", "again"), calls)
+        press(Key.DirectionDown)
+        rule.onNodeWithTag(TAG_NEXT_VOLUME).assertIsFocused()
+        rule.onNodeWithTag(TAG_CONTROLS).assertDoesNotExist()
+    }
+
+    /** A paused title is not at its end, and a queued one taking over shows no buttons in between. */
+    @Test fun onlyTheEndCounts() {
+        assertFalse(isAtEnd(playing.copy(isPlaying = false), finished = false))
+        assertFalse(isAtEnd(playing.copy(isPlaying = false, bookRemainingSec = 20.0), finished = false))
+        assertTrue(isAtEnd(playing.copy(isPlaying = false, bookRemainingSec = 20.0), finished = true))
+        assertFalse(isAtEnd(playing.copy(isPlaying = false), finished = true))
+        assertFalse("nothing read yet", isAtEnd(PlayerScreenState(itemId = "b1"), finished = false))
+        assertFalse(isAtEnd(ended.copy(isLoading = true), finished = true))
+        rule.mainClock.autoAdvance = false
+        show()
+        settle()
+        state = ended
+        settle()
+        rule.onNodeWithTag(TAG_NEXT_VOLUME).assertDoesNotExist()
+        state = playing.copy(itemId = "b2")
+        settle()
+        rule.onNodeWithTag(TAG_STAGE).assertIsFocused()
     }
 }

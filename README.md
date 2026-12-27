@@ -71,6 +71,10 @@ Version 0.9.0, in daily use on our own devices; not on Google Play yet (a closed
   survive turning the device; a voice request without a match opens the search with your words; and the hint about
   another device names the title and never starts playback by itself. Covered by automated tests, not yet tried on real
   devices.
+- Next version, on the TV: "Who is listening?" comes again after 15 minutes away without playback when a profile has a
+  PIN, and the play key waits for the answer; "Now playing" in the side rail leads back to the player; the end of a book
+  offers the next volume; and pages say when the server is missing and what became of "Try again". Covered by automated
+  tests, not yet tried on a real TV.
 
 The design spec and the phase plans (mostly German) live in [`docs/superpowers/specs/`](docs/superpowers/specs/) and [`docs/superpowers/plans/`](docs/superpowers/plans/).
 

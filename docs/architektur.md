@@ -75,6 +75,13 @@ Sie liegen in `ui/common`. Neue Seiten nutzen sie, statt eigene Kopien anzulegen
 - `openInProgress` und `openSearch` öffnen einen Reiter mit einem Wunsch (Reiter „Am Hören“, Suchwörter). Der Wunsch liegt im Zustand der Zielseite, bis sie ihn übernommen hat.
 - Findet eine Sprachanfrage nichts, öffnet das Handy die Suche mit den gesprochenen Wörtern. Der Fernseher zeigt eine Meldung.
 
+### Fernseher
+
+- **Wer hört?** Ab zwei Profilen fragt der Fernseher bei jedem Start. `TvSession` merkt sich nur im Speicher, dass die Frage beantwortet ist. Die Antwort endet mit dem Prozess und nach 15 Minuten im Hintergrund ohne Wiedergabe. Ist ein Profil geschützt, fragt `TvAccountPages` dann erneut und verwirft die alten Seiten.
+- **Play-Taste:** Solange die Frage offen und das aktive Profil geschützt ist, startet und setzt am Fernseher nichts fort. `CarStarts` lehnt den Start ab, `LibraryCallback` das Weiterspielen eines noch geladenen Titels. Pausieren geht immer. Am Handy gilt das nicht, dort schützt die PIN nur den Wechsel.
+- **Fokus:** `rememberCardFocus` ist das gemeinsame Gedächtnis für Reihen und Raster. Geht ein Element, während es den Fokus hat, wird das beim Komponieren entschieden (`Flag`), denn danach ist der Fokus schon weg.
+- **Ohne Server:** `TvOfflineHint` zeigt über den Karten eine Zeile mit „Erneut versuchen“ und sagt, was daraus wurde. Seiten ohne Karten zeigen `TvMessage`.
+
 ## Einstiege
 
 | Einstieg | Wofür |

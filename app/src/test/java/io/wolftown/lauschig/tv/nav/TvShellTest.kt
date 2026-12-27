@@ -44,9 +44,11 @@ class TvShellTest {
     private val context: Context get() = ApplicationProvider.getApplicationContext()
     private val chosen = mutableListOf<TvSection>()
 
-    private fun show(current: TvSection = TvSection.Home) = rule.setContent {
+    private var playerOpened = 0
+
+    private fun show(current: TvSection = TvSection.Home, onPlayer: (() -> Unit)? = null) = rule.setContent {
         TvTheme {
-            TvShell(current, onSection = { chosen += it }) {
+            TvShell(current, onSection = { chosen += it }, onPlayer = onPlayer) {
                 Column {
                     Button(onClick = {}, modifier = Modifier.testTag("first")) { Text("First") }
                     Button(onClick = {}, modifier = Modifier.testTag("second")) { Text("Second") }
@@ -123,5 +125,24 @@ class TvShellTest {
         rule.waitForIdle()
         rule.onNodeWithTag(TAG_MESSAGE).assertExists()
         rule.onNodeWithTag(TAG_RAIL + TvSection.Home.name).assertIsFocused()
+    }
+
+    @Test fun nowPlaying_standsAboveTheSections_andOpensThePlayer() {
+        show(onPlayer = { playerOpened++ })
+        rule.onNodeWithTag("first").requestFocus()
+        press(Key.DirectionLeft)
+        // The rail still opens on the page one is on.
+        rule.onNodeWithTag(TAG_RAIL + TvSection.Home.name).assertIsFocused()
+        rule.onNodeWithText(context.getString(R.string.tv_now_playing)).assertIsDisplayed()
+        press(Key.DirectionUp)
+        rule.onNodeWithTag(TAG_RAIL_PLAYER).assertIsFocused()
+        press(Key.DirectionCenter)
+        assertEquals(1, playerOpened)
+        assertEquals(emptyList<TvSection>(), chosen)
+    }
+
+    @Test fun withNothingLoaded_thereIsNoNowPlaying() {
+        show()
+        rule.onNodeWithTag(TAG_RAIL_PLAYER).assertDoesNotExist()
     }
 }
