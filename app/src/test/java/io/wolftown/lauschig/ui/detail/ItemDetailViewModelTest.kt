@@ -259,4 +259,19 @@ class ItemDetailViewModelTest {
         assertEquals(DownloadUi.Failed(R.string.download_error_storage_full), v.await { it.found }.download)
         assertNotNull(v)
     }
+
+    @Test fun aWaitingDownload_knowsWhetherSomethingIsLoaded() = runTest {
+        seed(download = DownloadEntity(sid, "b1", DownloadState.QUEUED, 1))
+        val progress = MutableStateFlow<DownloadProgress?>(DownloadProgress(DownloadState.QUEUED, 0, 10))
+        val d = object : DownloadManager by downloads {
+            override fun observe(serverId: String, itemId: String) = progress
+        }
+        val store = FakeAccountStore().also { it.acc.value = Account(sid, "u", "user", false, ServerAddresses(null, "https://abs.example.org".toHttpUrl()), emptySet()) }
+        val v = viewModels.own(ItemDetailViewModel("b1", store, db.itemDao(), d, player, connection, { _, _ -> }, CoverPathCache(DownloadFiles(tmp.newFolder("w"), db.audioFileDao())) { false }))
+        v.await { it.download == DownloadUi.Queued(hasPartialData = false) }
+        progress.value = DownloadProgress(DownloadState.QUEUED, 4, 10)
+        v.await { it.download == DownloadUi.Queued(hasPartialData = true) }
+        progress.value = DownloadProgress(DownloadState.QUEUED, 4, 10, waitsForWifi = true)
+        v.await { it.download == DownloadUi.WaitingForWifi(hasPartialData = true) }
+    }
 }
