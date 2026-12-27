@@ -12,10 +12,8 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.wolftown.lauschig.R
 import io.wolftown.lauschig.account.AccountStore
-import io.wolftown.lauschig.auto.awaitOnline
 import io.wolftown.lauschig.connection.AddressResolver
-import io.wolftown.lauschig.connection.CONNECTION_ANSWER_WAIT_MS
-import io.wolftown.lauschig.connection.awaitConnectionAnswer
+import io.wolftown.lauschig.connection.reachServerNow
 import io.wolftown.lauschig.db.dao.CatalogDao
 import io.wolftown.lauschig.net.ApiProvider
 import io.wolftown.lauschig.sync.SyncTrigger
@@ -40,13 +38,13 @@ import javax.inject.Inject
 /** The library sync as the pages show it: whether one runs, whether the library has yet to arrive, and a refresh by hand. */
 @HiltViewModel
 class LibraryRefreshViewModel(
-    /** Starts a library sync now. */
-    private val requestSync: () -> Unit,
+    /** Starts a library sync now, unless one is under way already. */
+    private val requestSync: suspend () -> Unit,
     /** Whether such a sync is waiting or running. */
     private val syncRunning: Flow<Boolean>,
     /** Whether the account's library holds no title yet. */
     libraryEmpty: Flow<Boolean>,
-    /** Whether the server is reachable, after trying again if it was not. */
+    /** Whether the server answers right now. */
     private val connect: suspend () -> Boolean,
     private val messages: AppMessages,
 ) : ViewModel() {
@@ -55,14 +53,12 @@ class LibraryRefreshViewModel(
     @Inject constructor(
         sync: SyncTrigger, accounts: AccountStore, catalogDao: CatalogDao, api: ApiProvider, resolver: AddressResolver, messages: AppMessages,
     ) : this(
-        sync::syncNow, sync.nowRunning(),
+        sync::ensureNow, sync.nowRunning(),
         libraryEmpty = accounts.account.map { it?.serverId }.distinctUntilChanged()
             .flatMapLatest { sid -> if (sid == null) flowOf(false) else catalogDao.observeVersion(sid).map { it.count == 0 } },
         connect = {
-            awaitConnectionAnswer(api.connection, api.checking, CONNECTION_ANSWER_WAIT_MS) || run {
-                resolver.recheck()
-                awaitOnline(api.connection, RECONNECT_WAIT_MS)
-            }
+            val addresses = accounts.account.first()?.addresses
+            addresses != null && reachServerNow({ resolver.resolve(addresses) }, api.connection, resolver::recheck, REACH_WAIT_MS)
         },
         messages,
     )
@@ -83,8 +79,8 @@ class LibraryRefreshViewModel(
     val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
 
     /**
-     * Starts a library sync unless one is already waiting or running (it is not restarted), and shows it. Without a
-     * connection it tries for one first, and says so if the server does not answer: a sync would only wait for the network.
+     * Asks the server whether it answers, says so if it does not (a sync would only wait for it), and else starts a library
+     * sync and shows it. One that is running already is shown and not restarted.
      */
     fun refreshLibrary() {
         if (_refreshing.value) return
@@ -95,8 +91,10 @@ class LibraryRefreshViewModel(
                     messages.show(R.string.library_refresh_offline)
                     return@launch
                 }
-                if (!syncRunning.first()) requestSync()
-                withTimeoutOrNull(REFRESH_TIMEOUT_MS) { syncRunning.dropWhile { !it }.first { !it } }
+                requestSync()
+                val ended = withTimeoutOrNull(REFRESH_TIMEOUT_MS) { syncRunning.dropWhile { !it }.first { !it } } != null
+                // Either a long sync, or the server went away during it and the sync waits to try again.
+                if (!ended && !connect()) messages.show(R.string.library_refresh_offline)
             } finally {
                 _refreshing.value = false
             }
@@ -105,7 +103,7 @@ class LibraryRefreshViewModel(
 
     companion object {
         const val REFRESH_TIMEOUT_MS = 60_000L
-        private const val RECONNECT_WAIT_MS = 6_000L
+        private const val REACH_WAIT_MS = 8_000L
     }
 }
 

@@ -69,6 +69,7 @@ import io.wolftown.lauschig.ui.common.LoadingState
 import io.wolftown.lauschig.ui.common.LocalOfflineDimming
 import io.wolftown.lauschig.ui.common.LocalServerBaseUrl
 import io.wolftown.lauschig.ui.common.ProgressLine
+import io.wolftown.lauschig.ui.common.PullToRefreshPage
 import io.wolftown.lauschig.ui.common.SectionHeader
 import io.wolftown.lauschig.ui.common.SeeAllButton
 import io.wolftown.lauschig.ui.common.StatePage
@@ -127,6 +128,7 @@ fun StartRoute(
     val stats by viewModel.statsCard.collectAsStateWithLifecycle()
     val review by reviewCard.card.collectAsStateWithLifecycle()
     val firstLoad by library.firstLoad.collectAsStateWithLifecycle()
+    val refreshing by library.refreshing.collectAsStateWithLifecycle()
     // "This week" may have moved on while the screen was away (midnight, Monday, another zone).
     LifecycleResumeEffect(viewModel, reviewCard) {
         viewModel.onResume()
@@ -153,7 +155,7 @@ fun StartRoute(
             onOpenInProgress = onOpenInProgress, onOpenDiscover = onOpenDiscover, modifier = Modifier.weight(1f), playingId = playingId, onPlayPause = viewModel::playOrPause,
             stats = stats, onOpenStats = onOpenStats,
             review = review.year, onOpenReview = onOpenReview, onHideReview = reviewCard::hide,
-            firstLoad = firstLoad && !LocalOfflineDimming.current,
+            firstLoad = firstLoad && !LocalOfflineDimming.current, onRefresh = library::refreshLibrary, refreshing = refreshing,
         )
     }
     menuFor?.let { ItemActionsSheet(it, onDismiss = { menuFor = null }, onOpenDetails = onOpen) }
@@ -187,9 +189,12 @@ fun StartScreen(
     onHideReview: (year: Int) -> Unit = {},
     /** The library is being fetched for the first time: with nothing to show yet, the page says so. */
     firstLoad: Boolean = false,
-) {
+    /** Pulling the page down fetches the library again; null: it cannot be pulled. */
+    onRefresh: (() -> Unit)? = null,
+    refreshing: Boolean = false,
+) = PullToRefreshPage(refreshing, onRefresh, modifier.fillMaxSize()) {
     if (state.continueItems.isEmpty() && state.nextInSeries.isEmpty() && state.recentlyAdded.isEmpty() && state.downloaded.isEmpty() && state.newEpisodes.isEmpty()) {
-        StatePage(modifier) { padding ->
+        StatePage { padding ->
             if (state.loading) {
                 LoadingState(verticalPadding = padding)
             } else if (firstLoad) {
@@ -205,9 +210,9 @@ fun StartScreen(
                 )
             }
         }
-        return
+        return@PullToRefreshPage
     }
-    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Spacing.l)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Spacing.l)) {
         val hero = state.continueItems.firstOrNull()
         if (hero != null) {
             item(key = "h-continue", contentType = "header") { StartSectionHeader(R.string.start_continue, onOpenInProgress, "seeAll-continue") }
