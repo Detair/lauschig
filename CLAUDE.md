@@ -8,8 +8,10 @@ Native Android client for Audiobookshelf. Kotlin, Jetpack Compose, Hilt, Room, M
 # What CI runs on every pull request, as three parallel jobs (test, lint, build)
 ./gradlew testDebugUnitTest :abs-api:test :core:model:test
 ./gradlew lint
-./gradlew assembleDebug assembleRelease   # the release is built with R8; without the LAUSCHIG_* variables unsigned
+./gradlew assembleDebug assembleRelease :app:assembleDebugAndroidTest   # the release is built with R8; without the LAUSCHIG_* variables unsigned
 ```
+
+The device tests (`app/src/androidTest`) are only compiled in CI. To run them on a connected device or emulator: `./gradlew :app:connectedDebugAndroidTest`.
 
 Wrap Gradle runs in `timeout`, a hung daemon otherwise blocks the session.
 
