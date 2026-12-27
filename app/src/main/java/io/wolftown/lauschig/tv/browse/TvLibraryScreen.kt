@@ -49,6 +49,7 @@ import io.wolftown.lauschig.R
 import io.wolftown.lauschig.tv.common.HidePodcasts
 import io.wolftown.lauschig.tv.common.TvCardGrid
 import io.wolftown.lauschig.tv.common.TvCoverCard
+import io.wolftown.lauschig.tv.common.TvLibraryLoadFailed
 import io.wolftown.lauschig.tv.common.TvMessage
 import io.wolftown.lauschig.tv.common.TvOfflineHint
 import io.wolftown.lauschig.tv.common.offlineNotice
@@ -82,6 +83,7 @@ fun TvLibraryRoute(
 ) {
     val state by discover.state.collectAsStateWithLifecycle()
     val syncing by library.syncing.collectAsStateWithLifecycle()
+    val firstLoadFailed by library.firstLoadFailed.collectAsStateWithLifecycle()
     val status by connection.state.collectAsStateWithLifecycle()
     var showSeries by rememberSaveable { mutableStateOf(false) }
     HidePodcasts(state.availableKinds, state.selectedKinds, discover::setKinds)
@@ -96,6 +98,8 @@ fun TvLibraryRoute(
         online = online,
         onRetry = rememberReconnectThenRefresh(online, connection::reconnect, library::refreshLibrary),
         syncing = syncing,
+        firstLoadFailed = firstLoadFailed,
+        onReload = library::refreshLibrary,
         reconnect = status.reconnect,
     )
 }
@@ -117,12 +121,16 @@ fun TvLibraryScreen(
     onRetry: () -> Unit = {},
     /** A library sync is waiting or running: with nothing to show yet, the library is not empty but on its way. */
     syncing: Boolean = false,
+    /** The first library could not be fetched: the page says so instead of loading on, with the way to [onReload]. */
+    firstLoadFailed: Boolean = false,
+    onReload: () -> Unit = {},
     /** What became of [onRetry]. */
     reconnect: ReconnectState? = null,
 ) {
     when {
         state.loading -> TvMessage(stringResource(R.string.tv_loading))
-        state.all.isEmpty() && !online -> TvMessage(stringResource(R.string.tv_home_offline), stringResource(R.string.tv_retry), offlineNotice(reconnect), onRetry)
+        state.all.isEmpty() && !online -> TvMessage(stringResource(R.string.tv_home_offline), stringResource(R.string.tv_retry), offlineNotice(reconnect), onAction = onRetry)
+        state.all.isEmpty() && firstLoadFailed -> TvLibraryLoadFailed(onReload)
         state.all.isEmpty() && syncing -> TvMessage(stringResource(R.string.tv_home_loading))
         state.all.isEmpty() -> TvMessage(stringResource(R.string.tv_home_empty))
         else -> TvOfflineHint(online, reconnect, onRetry, Modifier.padding(start = 8.dp)) {

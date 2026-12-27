@@ -44,6 +44,7 @@ import io.wolftown.lauschig.R
 import io.wolftown.lauschig.playback.PlayableKey
 import io.wolftown.lauschig.tv.common.TvCardRow
 import io.wolftown.lauschig.tv.common.TvCoverCard
+import io.wolftown.lauschig.tv.common.TvLibraryLoadFailed
 import io.wolftown.lauschig.tv.common.TvMessage
 import io.wolftown.lauschig.tv.common.TvOfflineHint
 import io.wolftown.lauschig.tv.common.offlineNotice
@@ -82,6 +83,7 @@ fun TvHomeRoute(
     val state by start.state.collectAsStateWithLifecycle()
     val discoverState by discover.state.collectAsStateWithLifecycle()
     val syncing by library.syncing.collectAsStateWithLifecycle()
+    val firstLoadFailed by library.firstLoadFailed.collectAsStateWithLifecycle()
     val needsReauth by app.needsReauth.collectAsStateWithLifecycle()
     val serverId by app.serverId.collectAsStateWithLifecycle()
     val status by connection.state.collectAsStateWithLifecycle()
@@ -100,6 +102,8 @@ fun TvHomeRoute(
         onOpenItem = { onOpenItem(PlayableKey.parse(it).libraryItemId) },
         onOpenSeries = onOpenSeries,
         syncing = syncing,
+        firstLoadFailed = firstLoadFailed,
+        onReload = library::refreshLibrary,
         needsReauth = needsReauth && serverId != null,
         onSignInAgain = { serverId?.let(onSignIn) },
         reconnect = status.reconnect,
@@ -148,6 +152,9 @@ fun TvHomeScreen(
     onOpenSeries: (String) -> Unit,
     /** A library sync is waiting or running: with nothing to show yet, the library is not empty but on its way. */
     syncing: Boolean = false,
+    /** The first library could not be fetched: the page says so instead of loading on, with the way to [onReload]. */
+    firstLoadFailed: Boolean = false,
+    onReload: () -> Unit = {},
     /** The server turned the session down: a hint on top, with the way to [onSignInAgain]. The page stays usable below it. */
     needsReauth: Boolean = false,
     onSignInAgain: () -> Unit = {},
@@ -179,7 +186,8 @@ fun TvHomeScreen(
                 state.loading -> TvMessage(stringResource(R.string.tv_home_loading))
                 rows.isNotEmpty() -> TvOfflineHint(online, reconnect, onRetry) { HomeRows(rows) }
                 // Offline first: a sync waits for the network then and would never end the loading.
-                !online -> TvMessage(stringResource(R.string.tv_home_offline), stringResource(R.string.tv_retry), offlineNotice(reconnect), onRetry)
+                !online -> TvMessage(stringResource(R.string.tv_home_offline), stringResource(R.string.tv_retry), offlineNotice(reconnect), onAction = onRetry)
+                firstLoadFailed -> TvLibraryLoadFailed(onReload)
                 syncing -> TvMessage(stringResource(R.string.tv_home_loading))
                 else -> TvMessage(stringResource(R.string.tv_home_empty))
             }

@@ -362,4 +362,21 @@ class TvHomeScreenTest {
         rule.waitForIdle()
         rule.onNodeWithTag(cardTag("r1")).assertIsFocused()
     }
+
+    /** Not "loading" for ever: the page says it failed, "try again" loads, and a second failure brings the button back. */
+    @Test fun whenTheFirstLoadFails_itSaysSo_andTriesAgain() {
+        var failed by mutableStateOf(true)
+        var reloads = 0
+        rule.setContent { TvTheme { TvHomeScreen(StartUiState(), emptyList(), true, {}, {}, {}, syncing = true, firstLoadFailed = failed, onReload = { reloads++ }) } }
+        rule.onNodeWithText(context.getString(R.string.library_load_failed)).assertExists()
+        rule.onNodeWithTag(TAG_MESSAGE_ACTION).assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+        rule.waitForIdle()
+        assertEquals(1, reloads)
+        failed = false
+        rule.waitForIdle()
+        rule.onNodeWithText(context.getString(R.string.tv_home_loading)).assertIsFocused()
+        failed = true
+        rule.waitForIdle()
+        rule.onNodeWithTag(TAG_MESSAGE_ACTION).assertIsFocused()
+    }
 }

@@ -205,7 +205,7 @@ internal fun <T> TvCardRow(
  * what became of it.
  */
 @Composable
-fun TvMessage(text: String, action: String? = null, notice: String? = null, onAction: (() -> Unit)? = null) {
+fun TvMessage(text: String, action: String? = null, notice: String? = null, hint: String? = null, onAction: (() -> Unit)? = null) {
     val focus = remember { FocusRequester() }
     val railHasFocus = LocalRailHasFocus.current
     LaunchedEffect(Unit) { if (!railHasFocus()) focus.requestFocus() }
@@ -223,6 +223,12 @@ fun TvMessage(text: String, action: String? = null, notice: String? = null, onAc
                 .then(if (withAction) Modifier else Modifier.focusRequester(focus).focusable())
                 .testTag(TAG_MESSAGE),
         )
+        hint?.let {
+            Text(
+                it, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 640.dp),
+            )
+        }
         if (action != null && onAction != null) {
             Button(onClick = onAction, modifier = Modifier.focusRequester(focus).testTag(TAG_MESSAGE_ACTION)) { Text(action) }
             AnnouncedLine(

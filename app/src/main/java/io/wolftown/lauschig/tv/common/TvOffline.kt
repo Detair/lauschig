@@ -47,6 +47,13 @@ internal fun reconnectText(reconnect: ReconnectState?): String? = when (reconnec
 @Composable
 internal fun offlineNotice(reconnect: ReconnectState?): String? = reconnectText(reconnect.takeIf { it != ReconnectState.Done(online = true) })
 
+/** Instead of the first library, as on the phone: fetching it has failed, and "try again". */
+@Composable
+internal fun TvLibraryLoadFailed(onReload: () -> Unit) = TvMessage(
+    stringResource(R.string.library_load_failed), stringResource(R.string.tv_retry),
+    hint = stringResource(R.string.library_load_failed_hint), onAction = onReload,
+)
+
 /**
  * A page whose cards are there without the server: while it is not [online], a line on top says so, with a button to try
  * again and what became of it. The line does not take the focus, up from the page reaches the button. If the server comes

@@ -64,7 +64,7 @@ fun TvBrowseScreen(
     when {
         !state.loaded -> TvMessage(stringResource(R.string.tv_loading))
         // Read from the device's store: offline, only what never arrived is missing.
-        titles.isEmpty() && !online -> TvMessage(stringResource(R.string.tv_browse_offline), stringResource(R.string.tv_retry), offlineNotice(reconnect), onRetry)
+        titles.isEmpty() && !online -> TvMessage(stringResource(R.string.tv_browse_offline), stringResource(R.string.tv_retry), offlineNotice(reconnect), onAction = onRetry)
         titles.isEmpty() -> TvMessage(stringResource(R.string.tv_browse_empty))
         else -> Column(
             Modifier.fillMaxSize().padding(horizontal = TvDimens.overscanHorizontal, vertical = TvDimens.overscanVertical),
