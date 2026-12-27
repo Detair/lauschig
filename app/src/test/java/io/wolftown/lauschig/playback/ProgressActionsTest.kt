@@ -14,12 +14,14 @@ import io.wolftown.lauschig.absapi.me.ProgressUpdate
 import io.wolftown.lauschig.db.LauschigDatabase
 import io.wolftown.lauschig.db.entities.EpisodeEntity
 import io.wolftown.lauschig.db.entities.ItemEntity
+import io.wolftown.lauschig.db.entities.LocalSessionEntity
 import io.wolftown.lauschig.db.entities.ProgressEntity
 import io.wolftown.lauschig.sync.SyncTrigger
 import io.wolftown.lauschig.ui.common.ProgressEntry
 import io.wolftown.lauschig.ui.common.progressEntries
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -34,14 +36,26 @@ import org.robolectric.RobolectricTestRunner
 private class RecordingPlayer : PlayerController {
     override val state = MutableStateFlow(PlayerUiState())
     val seeks = mutableListOf<Double>()
-    var toggles = 0
-    override fun play(serverId: String, itemId: String, startSec: Double?) {}
-    override fun togglePlayPause() { toggles++; state.value = state.value.copy(isPlaying = !state.value.isPlaying) }
-    override fun pause() {}
+    val plays = mutableListOf<Pair<String, Double?>>()
+    var pauses = 0
+
+    /** ExoPlayer's intent to play: also true while it buffers, during a call, and after the end of a title. */
+    var playWhenReady = false
+
+    /** What the service's tracker does once the player was moved while paused. */
+    var onSeek: (Double) -> Unit = {}
+    override fun play(serverId: String, itemId: String, startSec: Double?) { plays += itemId to startSec; playWhenReady = true }
+    override fun togglePlayPause() { if (state.value.isPlaying) pause() else playWhenReady = true }
+    override fun pause() { pauses++; playWhenReady = false; state.value = state.value.copy(isPlaying = false, isLoading = false) }
     override fun seekBy(deltaSec: Int) {}
-    override fun seekTo(globalSec: Double) { seeks += globalSec }
+    override fun seekTo(globalSec: Double) { seeks += globalSec; onSeek(globalSec) }
     override fun seekToChapter(index: Int) {}
     override fun setSpeed(speed: Float) {}
+
+    fun load(itemId: String, isPlaying: Boolean = false, isLoading: Boolean = false, playWhenReady: Boolean = isPlaying || isLoading) {
+        state.value = PlayerUiState(itemId = itemId, isPlaying = isPlaying, isLoading = isLoading)
+        this.playWhenReady = playWhenReady
+    }
 }
 
 private class ServerMe(var rows: List<MediaProgressDto>) : StubMeApi() {
@@ -68,7 +82,7 @@ class ProgressActionsTest {
 
     @After fun tearDown() = db.close()
 
-    private fun actions(api: MeApi? = me) = ProgressActions(db.progressDao(), db.itemDao(), db.episodeDao(), player, { flowOf(api) }, sync, clock = { now }, settleMs = 0)
+    private fun actions(api: MeApi? = me) = ProgressActions(db.progressDao(), db.itemDao(), db.episodeDao(), player, { flowOf(api) }, sync, clock = { now }, settleMs = 0, newestUnsyncedSession = db.sessionDao()::newestUnsynced)
 
     private suspend fun seed(progress: ProgressEntity? = null) {
         db.itemDao().upsertDetails(ItemEntity(s, "b1", "l", "Book", durationSec = 3600.0))
@@ -90,8 +104,29 @@ class ProgressActionsTest {
         seed(ProgressEntity(s, "b1", 100.0, 3600.0, false, 1))
         player.state.value = PlayerUiState(itemId = "b1", isPlaying = true)
         actions().markFinished(s, "b1")
-        assertEquals(1, player.toggles)
+        assertEquals(1, player.pauses)
         assertTrue(db.progressDao().get(s, "b1")!!.isFinished)
+    }
+
+    /** Buffering, or silenced by a call: nothing is heard, but the title would play on and undo the mark. */
+    @Test fun markFinished_whileBuffering_stopsTheTitle() = runTest {
+        seed(ProgressEntity(s, "b1", 100.0, 3600.0, false, 1))
+        player.load("b1", isLoading = true)
+        actions().markFinished(s, "b1")
+        assertFalse(player.playWhenReady)
+        assertTrue(db.progressDao().get(s, "b1")!!.isFinished)
+    }
+
+    /** At its end the player still means to play: moved away from there, it would start by itself. */
+    @Test fun startOver_andKeepPosition_afterTheEnd_doNotStartPlaying() = runTest {
+        seed(ProgressEntity(s, "b1", 1200.0, 3600.0, true, 1))
+        player.load("b1", playWhenReady = true)
+        actions().markNotFinishedKeepPosition(s, "b1")
+        assertFalse(player.playWhenReady)
+        player.load("b1", playWhenReady = true)
+        actions().startOver(s, "b1")
+        assertFalse(player.playWhenReady)
+        assertEquals(listOf(1200.0, 0.0), player.seeks)
     }
 
     @Test fun startOver_resetsToZero_andSeeksLoadedPlayer() = runTest {
@@ -123,6 +158,48 @@ class ProgressActionsTest {
         assertEquals(300.0, p.currentTimeSec, 0.0)
         assertFalse(p.dirty)
         assertEquals(listOf(300.0), player.seeks)
+    }
+
+    /** The other device is at 50:00, this one plays at 15:00: it goes there and plays on, and keeps the other's place. */
+    @Test fun pullFromServer_whilePlaying_jumpsThere_andPlaysOn() = runTest {
+        seed(ProgressEntity(s, "b1", 900.0, 3600.0, false, 5_000))
+        me.rows = listOf(MediaProgressDto("b1", null, 3000.0, 3600.0, 3000.0 / 3600, false, 9_000))
+        player.load("b1", isPlaying = true)
+        assertTrue(actions().pullFromServer(s, "b1"))
+        assertEquals(1, player.pauses)
+        assertEquals(listOf(3000.0), player.seeks)
+        assertEquals(listOf<Pair<String, Double?>>("b1" to null), player.plays)
+        assertEquals(3000.0, db.progressDao().get(s, "b1")!!.currentTimeSec, 0.0)
+    }
+
+    /**
+     * What was heard here waits to be uploaded and is newer than the other device's place: uploaded, it would move the
+     * server back. The fetched place goes ahead of it as the newest state.
+     */
+    @Test fun pullFromServer_withASessionStillToUpload_sendsTheFetchedPlaceAsTheNewest() = runTest {
+        seed(ProgressEntity(s, "b1", 900.0, 3600.0, false, 9_500))
+        db.sessionDao().upsert(LocalSessionEntity("sess", s, "b1", 600.0, 900.0, 300.0, 9_000, 9_500))
+        me.rows = listOf(MediaProgressDto("b1", null, 3000.0, 3600.0, 3000.0 / 3600, false, 9_200))
+        assertTrue(actions().pullFromServer(s, "b1"))
+        val p = db.progressDao().get(s, "b1")!!
+        assertEquals(3000.0, p.currentTimeSec, 0.0)
+        assertTrue(p.dirty)
+        assertTrue(p.lastUpdate > 9_500)
+        assertEquals(1, syncs)
+    }
+
+    /** Finished on the other device: playing on would undo that within seconds. */
+    @Test fun pullFromServer_whilePlaying_aFinishedTitle_stopsAndStaysFinished() = runTest {
+        seed(ProgressEntity(s, "b1", 900.0, 3600.0, false, 5_000))
+        me.rows = listOf(MediaProgressDto("b1", null, 1200.0, 3600.0, 1.0, true, 9_000))
+        player.load("b1", isPlaying = true)
+        // The tracker saves a title moved while paused, as "not finished".
+        player.onSeek = { sec -> runBlocking { db.progressDao().saveLocal(s, "b1", sec, 3600.0, false, now) } }
+        assertTrue(actions().pullFromServer(s, "b1"))
+        assertFalse(player.playWhenReady)
+        val p = db.progressDao().get(s, "b1")!!
+        assertTrue(p.isFinished)
+        assertEquals(1200.0, p.currentTimeSec, 0.0)
     }
 
     @Test fun pullFromServer_offlineOrMissing_returnsFalse() = runTest {
@@ -165,9 +242,9 @@ class ProgressActionsTest {
         // The player carries the playable key: an episode of the same podcast is not "the loaded title" for the podcast id.
         player.state.value = PlayerUiState(itemId = key, isPlaying = true)
         actions().markFinished(s, "pod")
-        assertEquals(0, player.toggles)
+        assertEquals(0, player.pauses)
         actions().markFinished(s, key)
-        assertEquals(1, player.toggles)
+        assertEquals(1, player.pauses)
     }
 
     @Test fun nextVolume_findsFollowingSequence_caseInsensitive() = runTest {

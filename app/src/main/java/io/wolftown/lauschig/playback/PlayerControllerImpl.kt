@@ -1,5 +1,6 @@
 package io.wolftown.lauschig.playback
 
+import io.wolftown.lauschig.absapi.withTrailingSlash
 import io.wolftown.lauschig.account.AccountStore
 import io.wolftown.lauschig.cleanup.TitleHandover
 import io.wolftown.lauschig.diagnostics.Log
@@ -42,7 +43,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -272,7 +272,15 @@ class PlayerControllerImpl(
             val started = Current(item, mapper, coverPath, streaming = !allLocal, base, items)
             current = started
             _state.value = freshState(itemId, item.item.title, isStreaming = !allLocal, isLoading = true)
-            facade.setMediaItems(items, index, offsetMs)
+            try {
+                facade.setMediaItems(items, index, offsetMs)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "the playback service did not take the title", e)
+                fail(R.string.error_playback_failed)
+                return@launch
+            }
             facade.play()
             refresh()
             watchDownloads(started)
@@ -313,8 +321,8 @@ class PlayerControllerImpl(
      */
     private suspend fun onOnlineBase(base: HttpUrl) {
         val c = current ?: return
-        val actual = facade.streamBase()?.toHttpUrlOrNull() ?: return
-        if (actual == base) {
+        val actual = facade.streamBase() ?: return
+        if (actual == base.withTrailingSlash()) {
             pendingBase = null
             return
         }

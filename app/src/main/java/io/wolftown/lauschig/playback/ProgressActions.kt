@@ -5,6 +5,7 @@ import io.wolftown.lauschig.absapi.me.MeApi
 import io.wolftown.lauschig.db.dao.EpisodeDao
 import io.wolftown.lauschig.db.dao.ItemDao
 import io.wolftown.lauschig.db.dao.ProgressDao
+import io.wolftown.lauschig.db.dao.SessionDao
 import io.wolftown.lauschig.db.entities.ProgressEntity
 import io.wolftown.lauschig.net.ApiProvider
 import io.wolftown.lauschig.sync.SyncTrigger
@@ -31,9 +32,12 @@ class ProgressActions(
     private val clock: () -> Long = System::currentTimeMillis,
     /** Time for the paused player's own save to land before the action overwrites it. */
     private val settleMs: Long = 400,
+    /** When the newest listening session of a title that is still to be uploaded was saved; null for none. */
+    private val newestUnsyncedSession: suspend (serverId: String, itemId: String) -> Long? = { _, _ -> null },
 ) {
-    @Inject constructor(progress: ProgressDao, items: ItemDao, episodes: EpisodeDao, player: PlayerController, api: ApiProvider, sync: SyncTrigger) :
-        this(progress, items, episodes, player, api::meApi, sync)
+    @Inject constructor(
+        progress: ProgressDao, items: ItemDao, episodes: EpisodeDao, sessions: SessionDao, player: PlayerController, api: ApiProvider, sync: SyncTrigger,
+    ) : this(progress, items, episodes, player, api::meApi, sync, newestUnsyncedSession = sessions::newestUnsynced)
 
     /** Finished; a position already heard stays (for "mark not finished, keep position"), an unstarted title goes to its end. */
     suspend fun markFinished(serverId: String, itemId: String) {
@@ -45,7 +49,7 @@ class ProgressActions(
     /** Not finished any more, the saved position stays (spec 2.7b). A loaded, paused title jumps there. */
     suspend fun markNotFinishedKeepPosition(serverId: String, itemId: String) {
         val row = progress.get(serverId, itemId) ?: return
-        val loaded = stopIfLoaded(itemId)
+        val loaded = stopIfLoaded(itemId) != Stopped.NOT_LOADED
         write(serverId, itemId) { it.copy(isFinished = false) }
         if (loaded) player.seekTo(row.currentTimeSec)
     }
@@ -53,7 +57,7 @@ class ProgressActions(
     /** Not finished, back to the start (ABS resets the position when a title is unmarked anyway). */
     suspend fun startOver(serverId: String, itemId: String) {
         val duration = duration(serverId, itemId)
-        val loaded = stopIfLoaded(itemId)
+        val loaded = stopIfLoaded(itemId) != Stopped.NOT_LOADED
         write(serverId, itemId) { it.copy(currentTimeSec = 0.0, durationSec = duration, isFinished = false) }
         if (loaded) player.seekTo(0.0)
     }
@@ -67,7 +71,8 @@ class ProgressActions(
 
     /**
      * Takes the server's position for this title even if the local one is newer. Returns false when the server
-     * is not reachable or has no progress for it. A loaded, paused title jumps there.
+     * is not reachable or has no progress for it. A loaded title jumps there and plays on if it was playing, except when
+     * the server's state is "finished": playing on would undo that within seconds.
      */
     suspend fun pullFromServer(serverId: String, itemId: String): Boolean {
         if (DeviceLibrary.isLocal(serverId, itemId)) return false // no server knows a device title
@@ -79,11 +84,22 @@ class ProgressActions(
             if (e is kotlinx.coroutines.CancellationException) throw e
             null
         } ?: return false
-        progress.replaceFromServer(
-            ProgressEntity(serverId, itemId, dto.currentTime, dto.duration, dto.isFinished, dto.lastUpdate, hideFromContinue = dto.hideFromContinueListening),
-        )
-        val s = player.state.value
-        if (s.itemId == itemId && !s.isPlaying) player.seekTo(dto.currentTime)
+        val stopped = stopIfLoaded(itemId)
+        if (stopped != Stopped.NOT_LOADED) {
+            player.seekTo(dto.currentTime)
+            delay(settleMs) // the tracker saves a title moved while paused; the server's row is written after that
+        }
+        val row = ProgressEntity(serverId, itemId, dto.currentTime, dto.duration, dto.isFinished, dto.lastUpdate, hideFromContinue = dto.hideFromContinueListening)
+        val session = newestUnsyncedSession(serverId, itemId)
+        if (session != null && session >= dto.lastUpdate) {
+            // What was heard here is still to be uploaded and newer: it would move the server's progress back to this
+            // device's old place. The fetched state is sent ahead of it as the user's newest word.
+            progress.saveUserAction(row.copy(lastUpdate = clock()))
+            syncIfServer(serverId, itemId)
+        } else {
+            progress.replaceFromServer(row)
+        }
+        if (stopped == Stopped.WAS_PLAYING && !dto.isFinished) player.play(serverId, itemId)
         return true
     }
 
@@ -96,16 +112,22 @@ class ProgressActions(
         else items.get(serverId, itemId)?.durationSec ?: 0.0
     }
 
-    /** Pauses the title if it is playing, and waits for its own progress save so the action is written last. */
-    private suspend fun stopIfLoaded(itemId: String): Boolean {
+    private enum class Stopped { NOT_LOADED, WAS_PAUSED, WAS_PLAYING }
+
+    /**
+     * Pauses the title if it is loaded, and waits for its own progress save so the action is written last. Also when
+     * nothing is heard right now: while it buffers, during a call and after its end the player still means to play, and
+     * would go on (and save over the action) by itself.
+     */
+    private suspend fun stopIfLoaded(itemId: String): Stopped {
         val s = player.state.value
-        if (s.itemId != itemId) return false
+        if (s.itemId != itemId) return Stopped.NOT_LOADED
+        player.pause()
         if (s.isPlaying) {
-            player.togglePlayPause()
             withTimeoutOrNull(2_000) { while (player.state.value.isPlaying) delay(20) }
             delay(settleMs)
         }
-        return true
+        return if (s.isPlaying || s.isLoading) Stopped.WAS_PLAYING else Stopped.WAS_PAUSED
     }
 
     private suspend fun write(serverId: String, itemId: String, change: (ProgressEntity) -> ProgressEntity) {

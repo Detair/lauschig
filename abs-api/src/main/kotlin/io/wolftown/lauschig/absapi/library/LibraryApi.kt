@@ -52,6 +52,19 @@ fun audioFileUrl(base: HttpUrl, itemId: String, ino: String): HttpUrl =
         .addPathSegment("file").addPathSegment(ino).addPathSegment("download")
         .build()
 
+/** The base (with a trailing slash) an [audioFileUrl] was built from; null for any other URL. */
+fun audioFileBase(url: HttpUrl): HttpUrl? {
+    val s = url.pathSegments
+    val n = s.size - AUDIO_FILE_SEGMENTS
+    if (n < 0 || s[n] != "api" || s[n + 1] != "items" || s[n + 3] != "file" || s[n + 5] != "download") return null
+    val base = url.newBuilder().query(null).fragment(null)
+    repeat(AUDIO_FILE_SEGMENTS) { base.removePathSegment(base.build().pathSize - 1) }
+    return base.build().withTrailingSlash()
+}
+
+/** `api/items/<item>/file/<ino>/download` */
+private const val AUDIO_FILE_SEGMENTS = 6
+
 fun coverUrl(base: HttpUrl, itemId: String): HttpUrl =
     base.withTrailingSlash().newBuilder()
         .addPathSegments("api/items").addPathSegment(itemId).addPathSegment("cover")

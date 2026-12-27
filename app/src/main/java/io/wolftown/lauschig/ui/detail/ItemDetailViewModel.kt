@@ -276,14 +276,11 @@ class ItemDetailViewModel(
         player.play(sid, itemId, 0.0)
     }
 
+    /** Plays from the start of the chapter, also when the title is loaded and paused or only shown in the mini player. */
     fun onChapter(index: Int) {
         val sid = serverId ?: return
-        if (player.state.value.itemId == itemId) {
-            player.seekToChapter(index)
-        } else {
-            val start = chapterStarts.getOrNull(index) ?: return
-            player.play(sid, itemId, start)
-        }
+        val start = chapterStarts.getOrNull(index) ?: return
+        player.playAt(sid, itemId, start)
     }
 
     fun download() = launchDownload { sid -> downloads.enqueue(sid, itemId) }

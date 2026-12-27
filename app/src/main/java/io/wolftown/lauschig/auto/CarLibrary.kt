@@ -208,10 +208,19 @@ class CarLibrary(
 
     // ---- Heruntergeladen ----
 
+    /** Books by title, then podcast episodes, newest first. */
     private suspend fun downloaded(ctx: CarContext): List<CarEntry> {
         val sid = ctx.account ?: return emptyList()
         val byId = progress.all(sid).associateBy { it.itemId }
-        return items.observeDownloaded(sid).first().sortedWith(byTitle).map { bookEntry(it, byId[it.id], downloaded = true) }
+        val books = items.observeDownloaded(sid).first().sortedWith(byTitle).map { bookEntry(it, byId[it.id], downloaded = true) }
+        val podcasts = HashMap<String, ItemEntity?>()
+        val onDevice = downloads.observeCompleteIds(sid).first().mapNotNull { key ->
+            val parsed = PlayableKey.parse(key)
+            val episode = parsed.episodeId?.let { episodes.get(sid, parsed.libraryItemId, it) } ?: return@mapNotNull null
+            val podcast = podcasts.getOrPut(parsed.libraryItemId) { items.get(sid, parsed.libraryItemId) } ?: return@mapNotNull null
+            episode to episodeEntry(sid, podcast, episode, byId[key], downloaded = true)
+        }
+        return books + onDevice.sortedByDescending { (episode, _) -> episode.publishedAt }.map { it.second }
     }
 
     // ---- Serien ----

@@ -34,9 +34,12 @@ class PlaybackProgressBridge(
 ) : Player.Listener {
     private data class Key(val serverId: String, val itemId: String)
 
-    private class Ctx(val serverId: String, val itemId: String, val duration: Double, val mapper: TimelineMapper) {
+    private class Ctx(val serverId: String, val itemId: String, val duration: Double, val mapper: TimelineMapper, val lengthsMs: List<Long>) {
         val key = Key(serverId, itemId)
     }
+
+    /** The player holds the title of [c] with the files its timeline was made for. */
+    private fun holds(c: Ctx) = player.currentMediaItem?.key() == c.key && player.fileLengthsMs() == c.lengthsMs
 
     private fun MediaItem.key(): Key? {
         val extras = mediaMetadata.extras ?: return null
@@ -123,7 +126,7 @@ class PlaybackProgressBridge(
      */
     fun currentGlobalSec(): Double? {
         val c = ctx ?: return null
-        if (player.currentMediaItem?.key() != c.key) return null
+        if (!holds(c)) return null
         return c.mapper.toGlobal(player.currentMediaItemIndex, player.currentPosition)
     }
 
@@ -139,12 +142,13 @@ class PlaybackProgressBridge(
     private suspend fun startTracking() {
         val key = player.currentMediaItem?.key() ?: return
         var c = ctx
-        if (c == null || c.key != key) {
+        if (c == null || !holds(c)) {
             val item = loadItem(key.serverId, key.itemId) ?: return
             // The queue may have changed again while loading; the next event tracks the new one.
             if (player.currentMediaItem?.key() != key) return
-            val mapper = TimelineMapper(item.audioFiles)
-            c = Ctx(key.serverId, key.itemId, mapper.totalSec.takeIf { it > 0 } ?: item.item.durationSec, mapper).also { ctx = it }
+            val lengths = player.fileLengthsMs()
+            val mapper = queueTimeline(item.audioFiles, lengths)
+            c = Ctx(key.serverId, key.itemId, mapper.totalSec.takeIf { it > 0 } ?: item.item.durationSec, mapper, lengths).also { ctx = it }
         }
         val mapper = c.mapper
         // The title sat paused here while its position was moved (another device, through sync): continue there. The app's
@@ -160,8 +164,8 @@ class PlaybackProgressBridge(
             }
         }
         tracker.onPlaying(key.serverId, key.itemId, c.duration) {
-            // Never map another title's queue onto this title's timeline; the tracker falls back to its last position.
-            check(player.currentMediaItem?.key() == key) { "queue holds another title" }
+            // Never map another queue onto this timeline; the tracker falls back to its last position.
+            check(holds(c)) { "queue holds another title or other files" }
             mapper.toGlobal(player.currentMediaItemIndex, player.currentPosition)
         }
     }

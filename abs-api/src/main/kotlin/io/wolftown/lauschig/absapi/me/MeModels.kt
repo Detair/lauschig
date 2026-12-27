@@ -19,14 +19,23 @@ data class MediaProgressDto(
     val hideFromContinueListening: Boolean = false,
 )
 
-/** Body of `PATCH /api/me/progress/:libraryItemId`. */
+/**
+ * Body of `PATCH /api/me/progress/:libraryItemId`; null fields are not sent and stay as they are on the server.
+ *
+ * Two rules of the server (`MediaProgress.applyProgressUpdate`) decide what may be sent together:
+ * - [isFinished] = false on a finished title sets its position to 0 and ignores [currentTime].
+ * - A finished title whose position changes is not finished any more, unless less than ten seconds are left – also
+ *   when the same update says [isFinished] = true.
+ */
 @Serializable
 data class ProgressUpdate(
-    val currentTime: Double,
+    val currentTime: Double?,
     val duration: Double,
     val progress: Double,
-    val isFinished: Boolean,
+    val isFinished: Boolean? = null,
     val hideFromContinueListening: Boolean? = null,
+    /** When it was heard (epoch ms); the server takes its own clock without it, and always for a row it has to create. */
+    val lastUpdate: Long? = null,
 )
 
 /**

@@ -169,7 +169,7 @@ class ProgressTracker(
     companion object {
         private const val TAG = "ProgressTracker"
 
-        /** The last half percent of a title; in the statistics a session that ended there dates the book's finish. */
+        /** The last half percent of a title; in the statistics it dates the finish of a book marked by hand. */
         const val FINISHED_FRACTION = 0.995
 
         /** The longest rest a pause may leave and still count as "heard to the end". */

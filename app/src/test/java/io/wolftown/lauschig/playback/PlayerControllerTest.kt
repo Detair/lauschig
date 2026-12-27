@@ -41,9 +41,12 @@ internal class FakeFacade : PlayerFacade {
     private var cb: () -> Unit = {}
     override suspend fun setMediaItems(items: List<MediaItem>, startIndex: Int, startPositionMs: Long) {
         setCalls++
+        failSet?.let { throw it }
         this.items = items; started = startIndex to startPositionMs; snap = snap.copy(mediaIndex = startIndex, positionMs = startPositionMs)
     }
     var setCalls = 0
+    /** The service cannot be reached. */
+    var failSet: Exception? = null
     val replaced = mutableListOf<Int>()
     override fun replaceMediaItem(index: Int, item: MediaItem) { items = items.toMutableList().also { it[index] = item }; replaced += index }
     /** ExoPlayer's intent to play; kept across errors and queue swaps, so a rebuilt queue plays on only if it was true. */
@@ -70,7 +73,7 @@ internal class FakeFacade : PlayerFacade {
     var connects = 0
     override suspend fun connect() { connects++ }
     override fun setOnError(onError: (Int) -> Unit) { errorCb = onError }
-    override fun streamBase() = items.firstNotNullOfOrNull { it.mediaMetadata.extras?.getString(MediaItemFactory.EXTRA_STREAM_BASE) }
+    override fun streamBase() = items.firstNotNullOfOrNull(MediaItemFactory::streamBase)
     override fun setOnDisconnected(onDisconnected: () -> Unit) { disconnectedCb = onDisconnected }
     var stops = 0
     override suspend fun stop() { stopBlock(); stops++; items = emptyList(); key = null; snap = PlayerSnapshot(false, 0, 0, snap.speed); playWhenReady = false; cb() }
@@ -684,6 +687,31 @@ class PlayerControllerTest {
         gate.complete(Unit)
         assertTrue(c.state.value.isPlaying)
         assertTrue(!c.state.value.isLoading)
+    }
+
+    @Test fun play_theServiceCannotBeReached_showsAnError_andTheNextTryWorks() = runTest {
+        val f = FakeFacade().apply { failSet = IllegalStateException("no service") }
+        val c = controller(f, item(threeFiles))
+        c.play(s, "it")
+        assertEquals(R.string.error_playback_failed, c.state.value.error)
+        assertFalse(c.state.value.isLoading)
+        assertEquals(0, f.playCalls)
+        f.failSet = null
+        c.play(s, "it")
+        assertTrue(c.state.value.isPlaying)
+        assertNull(c.state.value.error)
+    }
+
+    /** An address without a trailing slash is the same server: nothing is reloaded. */
+    @Test fun theSameAddress_writtenDifferently_movesNothing() = runTest {
+        val f = FakeFacade()
+        val online = MutableStateFlow<okhttp3.HttpUrl?>(null)
+        val c = controller(f, { streamedThree() }, base = "https://abs.example.org/books", onlineBase = online)
+        c.play(s, "it")
+        c.pause()
+        online.value = "https://abs.example.org/books".toHttpUrl()
+        assertEquals(1, f.setCalls)
+        assertEquals("https://abs.example.org/books/".toHttpUrl(), f.streamBase())
     }
 
     @Test fun play_error_endsLoading() = runTest {
