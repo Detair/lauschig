@@ -409,4 +409,17 @@ class ItemDetailScreenTest {
         rule.onNodeWithText("Chapters").assertExists()
         rule.onNodeWithText("Chapters available once online").assertExists()
     }
+
+    @Test fun waitingForWifi_saysSo_andLoadsOverMobileData() {
+        var mobile = 0
+        rule.setContent {
+            LauschigTheme { ItemDetailScreen(base.copy(download = DownloadUi.WaitingForWifi), {}, {}, {}, {}, {}, {}, onMobile = { mobile++ }) }
+        }
+        rule.onNodeWithText("Waiting for Wi-Fi").assertIsDisplayed()
+        rule.onNodeWithText("Download now over mobile data").performClick()
+        assertEquals(1, mobile)
+        rule.onNodeWithTag("downloadCompanion").performClick()
+        rule.onNodeWithTag("downloadOverMobile").performClick()
+        assertEquals(2, mobile)
+    }
 }

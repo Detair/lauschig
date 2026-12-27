@@ -406,4 +406,22 @@ class PlayerScreenTest {
         assertTrue(!actionGridUnderTransport(479.dp))
         assertTrue(!actionGridUnderTransport(360.dp))
     }
+
+    @Test fun theTimeLeft_isAFullTouchTarget() {
+        rule.setContent { LauschigTheme { PlayerScreen(state, {}) } }
+        val b = rule.onNodeWithTag("remaining").getUnclippedBoundsInRoot()
+        assertTrue("${b.bottom - b.top}", b.bottom - b.top >= 48.dp)
+    }
+
+    @Test fun speedSlider_hasANameAndSaysTheSpeed() {
+        rule.setContent { LauschigTheme { SpeedControls(1.35f, {}) } }
+        rule.onNodeWithTag("speedSlider")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("Playback speed")))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, formatSpeed(1.35f)))
+    }
+
+    @Test fun theCover_saysWhoseItIs() {
+        rule.setContent { LauschigTheme { PlayerScreen(state, {}, onOpenDetails = {}) } }
+        rule.onNodeWithTag("playerCover").assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("Cover: ${state.title}")))
+    }
 }

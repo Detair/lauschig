@@ -1,5 +1,10 @@
 package io.wolftown.lauschig.ui.podcast
 
+import io.wolftown.lauschig.ui.common.LocalOfflineDimming
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
@@ -44,5 +49,28 @@ class EpisodeRowTest {
         }
         rule.onNodeWithTag("episodeHeard", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithTag("episodeProgress", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test fun offline_theRowDoesNotPlay_butItsMenuOpens_andTalkBackSaysWhy() {
+        val calls = mutableListOf<String>()
+        rule.setContent {
+            CompositionLocalProvider(LocalOfflineDimming provides true) {
+                LauschigTheme { EpisodeRow(episode, QuickDownload.None, { calls += "play" }, {}, {}, onLongClick = { calls += "menu" }) }
+            }
+        }
+        val row = rule.onNodeWithTag("episode:pod~e1")
+        row.assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.StateDescription))
+        row.performClick()
+        row.performTouchInput { longClick() }
+        assertEquals(listOf("menu"), calls)
+    }
+
+    @Test fun theRing_pausesHereToo() {
+        val calls = mutableListOf<String>()
+        rule.setContent {
+            LauschigTheme { EpisodeRow(episode, QuickDownload.Active(10, true), {}, {}, { calls += "delete" }, onPauseDownload = { calls += "pause" }) }
+        }
+        rule.onNodeWithTag("downloadButton").performClick()
+        assertEquals(listOf("pause"), calls)
     }
 }

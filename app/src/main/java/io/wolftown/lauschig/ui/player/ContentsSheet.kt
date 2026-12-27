@@ -31,6 +31,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryScrollableTabRow
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
@@ -90,6 +92,8 @@ class PlayerContents(
     val queue: @Composable (done: () -> Unit) -> Unit = {},
     val bookmarks: @Composable (done: () -> Unit) -> Unit = {},
     val history: @Composable (done: () -> Unit) -> Unit = {},
+    /** Shows the app's messages in this snackbar host: the app's own lies behind the sheet. */
+    val messages: @Composable (SnackbarHostState) -> Unit = {},
 )
 
 /** The tab the sheet opens on: the chapters if the title has any, else the queue. */
@@ -145,6 +149,8 @@ fun ContentsSheet(
     var tab by rememberSaveable { mutableStateOf(initialTab) }
     // Up here, so it survives a look at the queue and back; a new sheet or another title starts without it.
     var chapterQuery by rememberSaveable(titleKey) { mutableStateOf("") }
+    val snackbars = remember { SnackbarHostState() }
+    contents.messages(snackbars)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, modifier = Modifier.testTag("contentsSheet")) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(0.85f).navigationBarsPadding()) {
             // On the sheet's own colour, so the tabs read as part of the sheet, not as a bar on it.
@@ -167,6 +173,7 @@ fun ContentsSheet(
                     ContentsTab.Bookmarks -> contents.bookmarks(done)
                     ContentsTab.History -> contents.history(done)
                 }
+                SnackbarHost(snackbars, Modifier.align(Alignment.BottomCenter))
             }
         }
     }

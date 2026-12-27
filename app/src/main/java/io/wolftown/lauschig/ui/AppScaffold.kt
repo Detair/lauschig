@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
@@ -45,9 +46,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.wolftown.lauschig.R
@@ -205,23 +215,48 @@ fun AppScaffold(
 @Composable
 fun FrameBanners(banner: ConnectionBanner?, showReauthBanner: Boolean, onReauth: () -> Unit, onOpenConnection: () -> Unit) {
     if (showReauthBanner) ReauthBanner(onReauth)
-    banner?.let { ConnectionHint(it, onOpenConnection) }
+    ConnectionHint(banner, onOpenConnection)
 }
 
+/**
+ * The offline / connecting hint, a button to the connection page. TalkBack reads it out as it appears, which it does only
+ * for a node that was there before (see [AnnouncedLine]): without a [banner] a sliver without words stays, which takes no room.
+ */
 @Composable
-private fun ConnectionHint(banner: ConnectionBanner, onClick: () -> Unit) {
+private fun ConnectionHint(banner: ConnectionBanner?, onClick: () -> Unit) {
     val offline = banner == ConnectionBanner.OFFLINE
-    Surface(
-        color = if (offline) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-        contentColor = if (offline) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).testTag(if (offline) "offlineBanner" else "connectingBanner"),
+    val text = banner?.let { stringResource(if (offline) R.string.offline_banner else R.string.connecting_banner) }
+    Box(
+        Modifier.fillMaxWidth()
+            .layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                layout(placeable.width, if (banner == null) 0 else placeable.height) { placeable.place(0, 0) }
+            }
+            .heightIn(min = 1.dp)
+            .clearAndSetSemantics {
+                liveRegion = LiveRegionMode.Polite
+                if (text != null) {
+                    this[SemanticsProperties.TestTag] = if (offline) "offlineBanner" else "connectingBanner"
+                    contentDescription = text
+                    role = Role.Button
+                    onClick { onClick(); true }
+                }
+            },
     ) {
-        Text(
-            stringResource(if (offline) R.string.offline_banner else R.string.connecting_banner),
-            style = MaterialTheme.typography.labelLarge,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-        )
+        if (text != null) {
+            Surface(
+                color = if (offline) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                contentColor = if (offline) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+            ) {
+                Text(
+                    text,
+                    style = MaterialTheme.typography.labelLarge,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                )
+            }
+        }
     }
 }
 

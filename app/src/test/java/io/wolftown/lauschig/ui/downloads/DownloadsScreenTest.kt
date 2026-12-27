@@ -1,5 +1,11 @@
 package io.wolftown.lauschig.ui.downloads
 
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
@@ -63,6 +69,7 @@ class DownloadsScreenTest {
         rule.onNodeWithTag("resume:stream").performClick()
         rule.onNodeWithTag("retry:bad").performClick()
         rule.onNodeWithTag("cancel:run").performClick()
+        rule.onNodeWithTag("confirmDelete").performClick()
         rule.onNodeWithTag("sort:${DownloadSort.SIZE}").performClick()
         rule.onNodeWithText("Titel done").performClick()
         assertEquals(listOf("pause run", "pause wait", "resume stream", "resume bad", "remove run", "sort SIZE"), calls)
@@ -182,5 +189,34 @@ class DownloadsScreenTest {
     @Test fun noBreakSpaces_joinANumberToItsUnit() {
         assertEquals("22\u00A0MB", "22 MB".noBreakSpaces())
         assertEquals("8,8\u00A0GB", "8,8\u00A0GB".noBreakSpaces())
+    }
+
+    @Test fun cancelling_asksOnlyOnceSomethingIsLoaded() {
+        val calls = mutableListOf<String>()
+        val fresh = entry("new", EntryStatus.Queued(waitingForNetwork = false, retrying = false)).copy(bytesOnDisk = 0)
+        rule.setContent { LauschigTheme { DownloadsScreen(state.copy(entries = listOf(fresh, entry("run", EntryStatus.Running(50)))), {}, {}, DownloadsActions(onRemove = { calls += it })) } }
+        rule.onNodeWithTag("cancel:new").performClick()
+        rule.onNodeWithTag("cancel:run").performClick()
+        assertEquals(listOf("new"), calls)
+        rule.onNodeWithTag("confirmDelete").performClick()
+        assertEquals(listOf("new", "run"), calls)
+    }
+
+    @Test fun waitingForWifi_saysSo_andLoadsOverMobileData() {
+        val calls = mutableListOf<String>()
+        val waits = entry("wifi", EntryStatus.Queued(waitingForNetwork = false, retrying = false, waitsForWifi = true))
+        rule.setContent { LauschigTheme { DownloadsScreen(state.copy(entries = listOf(waits)), {}, {}, DownloadsActions(onMobile = { calls += it })) } }
+        rule.onNodeWithText("Waiting for Wi-Fi", substring = true).assertIsDisplayed()
+        rule.onNodeWithTag("mobile:wifi").performClick()
+        assertEquals(listOf("wifi"), calls)
+    }
+
+    /** Landscape: the head alone is as high as the window, so it has to scroll away. */
+    @Config(qualifiers = "w640dp-h360dp")
+    @Test fun inLandscape_theWholePageScrolls() {
+        rule.setContent { LauschigTheme { DownloadsScreen(state, {}, {}, DownloadsActions(), keptSection = { Box(Modifier.height(300.dp)) }) } }
+        rule.onNodeWithTag("downloadsScreen").performScrollToNode(hasTestTag("delete:done"))
+        rule.onNodeWithTag("delete:done").assertIsDisplayed()
+        rule.onNodeWithTag("downloadsStorage").assertDoesNotExist()
     }
 }

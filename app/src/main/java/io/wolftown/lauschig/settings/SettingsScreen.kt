@@ -3,36 +3,35 @@ package io.wolftown.lauschig.settings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Tv
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemColors
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -51,19 +50,21 @@ import io.wolftown.lauschig.download.AutoDeleteMode
 import io.wolftown.lauschig.download.DownloadSettings
 import io.wolftown.lauschig.download.MeteredDownload
 import io.wolftown.lauschig.external.AudibleRegions
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
+import io.wolftown.lauschig.ui.common.PageHeader
+import io.wolftown.lauschig.ui.common.SettingsSection
 import java.util.Locale
 import javax.inject.Inject
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 @Immutable
 data class SettingsUiState(
@@ -99,6 +100,7 @@ data class PlaybackPrefs(
     val seekBackSec: Int = PlaybackSettings.DEFAULT_SEEK_BACK,
     val seekForwardSec: Int = PlaybackSettings.DEFAULT_SEEK_FORWARD,
     val sleepChime: Boolean = true,
+    val speechCompressor: Boolean = false,
 )
 
 /** Callbacks of the playback section. */
@@ -112,6 +114,7 @@ class PlaybackPrefsActions(
     val onSeekBack: (Int) -> Unit = {},
     val onSeekForward: (Int) -> Unit = {},
     val onSleepChime: (Boolean) -> Unit = {},
+    val onSpeechCompressor: (Boolean) -> Unit = {},
 )
 
 @HiltViewModel
@@ -137,6 +140,7 @@ class SettingsViewModel @Inject constructor(
         .combine(combine(playbackSettings.seekBackSec, playbackSettings.seekForwardSec, playbackSettings.sleepChime, ::Triple)) { p, (back, forward, chime) ->
             p.copy(seekBackSec = back, seekForwardSec = forward, sleepChime = chime)
         }
+        .combine(playbackSettings.speechCompressor) { p, on -> p.copy(speechCompressor = on) }
 
     val state: StateFlow<SettingsUiState> = combine(
         combine(app.nextVolumeMode, download.wifiOnly, app.cleanupReminder, serverId.flatMapLatest { app.missingVolumesEnabled(it) }, app.audibleRegion) { next, wifi, reminder, missing, region ->
@@ -206,6 +210,7 @@ class SettingsViewModel @Inject constructor(
         onSeekBack = { viewModelScope.launch { playbackSettings.setSeekBackSec(it) } },
         onSeekForward = { viewModelScope.launch { playbackSettings.setSeekForwardSec(it) } },
         onSleepChime = { viewModelScope.launch { playbackSettings.setSleepChime(it) } },
+        onSpeechCompressor = { viewModelScope.launch { playbackSettings.setSpeechCompressor(it) } },
     )
 }
 
@@ -294,10 +299,7 @@ fun SettingsScreen(
     diagnosticsSection: @Composable () -> Unit = {},
 ) {
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).testTag("settingsScreen")) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.detail_back)) }
-            Text(stringResource(R.string.settings_title), style = MaterialTheme.typography.titleLarge)
-        }
+        PageHeader(stringResource(R.string.settings_title), onBack)
         accountSection()
         // The account's listening, right under the account.
         ListItem(
@@ -321,7 +323,7 @@ fun SettingsScreen(
             )
         }
 
-        Section(R.string.settings_section_series)
+        SettingsSection(R.string.settings_section_series)
         ModeRow(NextVolumeMode.SUGGEST, state.nextVolume, R.string.settings_next_suggest, R.string.settings_next_suggest_hint, onNextVolume)
         ModeRow(NextVolumeMode.PREFETCH, state.nextVolume, R.string.settings_next_prefetch, R.string.settings_next_prefetch_hint, onNextVolume)
         SwitchRow(R.string.settings_missing_volumes, R.string.settings_missing_volumes_hint, state.missingVolumes, onMissingVolumes, Modifier.testTag("missingVolumesSwitch"))
@@ -331,7 +333,7 @@ fun SettingsScreen(
 
         rmabSection()
 
-        Section(R.string.settings_section_downloads)
+        SettingsSection(R.string.settings_section_downloads)
         ListItem(
             headlineContent = { Text(stringResource(R.string.downloads_manage)) },
             supportingContent = { Text(stringResource(R.string.downloads_manage_hint)) },
@@ -359,10 +361,10 @@ fun SettingsScreen(
             modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenCleanup).testTag("openCleanup"),
         )
 
-        Section(R.string.settings_section_local)
+        SettingsSection(R.string.settings_section_local)
         localSection()
 
-        Section(R.string.settings_section_connection)
+        SettingsSection(R.string.settings_section_connection)
         ListItem(
             headlineContent = { Text(stringResource(R.string.settings_connection_status)) },
             supportingContent = { Text(stringResource(R.string.settings_connection_status_hint)) },
@@ -384,16 +386,6 @@ fun SettingsScreen(
 }
 
 @Composable
-internal fun Section(title: Int) {
-    Text(
-        stringResource(title),
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 4.dp),
-    )
-}
-
-@Composable
 private fun ModeRow(mode: NextVolumeMode, current: NextVolumeMode, title: Int, hint: Int, onSelect: (NextVolumeMode) -> Unit) {
     ListItem(
         headlineContent = { Text(stringResource(title)) },
@@ -409,8 +401,16 @@ internal fun SwitchRow(title: Int, hint: Int, checked: Boolean, onChange: (Boole
         headlineContent = { Text(stringResource(title)) },
         supportingContent = { Text(stringResource(hint)) },
         trailingContent = { Switch(checked = checked, onCheckedChange = null, enabled = enabled) },
-        modifier = modifier.fillMaxWidth().selectable(selected = checked, enabled = enabled, role = Role.Switch) { onChange(!checked) },
+        modifier = modifier.fillMaxWidth().toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange),
     )
+}
+
+/** A choice that has no effect right now is dimmed; the hint below it, which says why, stays readable. */
+@Composable
+private fun choiceColors(enabled: Boolean): ListItemColors {
+    if (enabled) return ListItemDefaults.colors()
+    val dimmed = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+    return ListItemDefaults.colors(headlineColor = dimmed, trailingIconColor = dimmed)
 }
 
 /** Region names come from the system locale data; Audible's `uk` is the country code `GB`. */
@@ -423,7 +423,8 @@ private fun RegionRow(current: String, enabled: Boolean, onSelect: (String) -> U
     Box {
         ListItem(
             headlineContent = { Text(stringResource(R.string.settings_audible_region)) },
-            supportingContent = { Text(stringResource(R.string.settings_audible_region_hint)) },
+            supportingContent = { Text(stringResource(if (enabled) R.string.settings_audible_region_hint else R.string.settings_audible_region_off)) },
+            colors = choiceColors(enabled),
             trailingContent = { Text(regionName(current)) },
             modifier = Modifier.fillMaxWidth().clickable(enabled = enabled) { open = true }.testTag("audibleRegion"),
         )
@@ -504,7 +505,8 @@ private fun MeteredRow(current: MeteredDownload, enabled: Boolean, onSelect: (Me
     Box {
         ListItem(
             headlineContent = { Text(stringResource(R.string.settings_metered_on_play)) },
-            supportingContent = { Text(stringResource(R.string.settings_metered_on_play_hint)) },
+            supportingContent = { Text(stringResource(if (enabled) R.string.settings_metered_on_play_hint else R.string.settings_metered_on_play_off)) },
+            colors = choiceColors(enabled),
             trailingContent = { Text(meteredLabel(current)) },
             modifier = Modifier.fillMaxWidth().clickable(enabled = enabled) { open = true }.testTag("meteredOnPlay"),
         )
@@ -518,7 +520,7 @@ private fun MeteredRow(current: MeteredDownload, enabled: Boolean, onSelect: (Me
 
 @Composable
 private fun PlaybackSection(p: PlaybackPrefs, a: PlaybackPrefsActions) {
-    Section(R.string.settings_section_playback)
+    SettingsSection(R.string.settings_section_playback)
     ChoiceRow(
         R.string.settings_seek_back, R.string.settings_seek_back_hint, "seekBack", PlaybackSettings.SEEK_BACK_CHOICES, p.seekBackSec, a.onSeekBack,
     ) { stringResource(R.string.settings_rewind_sec, it) }
@@ -531,6 +533,7 @@ private fun PlaybackSection(p: PlaybackPrefs, a: PlaybackPrefsActions) {
     ChoiceRow(
         R.string.settings_default_speed, R.string.settings_default_speed_hint, "defaultSpeed", PlaybackSettings.SPEED_CHOICES, p.defaultSpeed, a.onDefaultSpeed,
     ) { io.wolftown.lauschig.ui.player.formatSpeed(it) }
+    SwitchRow(R.string.audio_compressor, R.string.audio_compressor_hint, p.speechCompressor, a.onSpeechCompressor, Modifier.testTag("settingsCompressor"))
     SwitchRow(R.string.audio_skip_silence, R.string.audio_skip_silence_hint, p.skipSilence, a.onSkipSilence, Modifier.testTag("settingsSkipSilence"))
     ChoiceRow(
         R.string.settings_default_boost, R.string.settings_default_boost_hint, "defaultBoost", PlaybackSettings.BOOST_CHOICES, p.defaultBoostDb, a.onDefaultBoost,

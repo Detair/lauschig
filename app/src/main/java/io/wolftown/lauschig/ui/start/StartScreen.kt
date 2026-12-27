@@ -56,6 +56,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.wolftown.lauschig.R
 import io.wolftown.lauschig.playback.PlayableKey
+import io.wolftown.lauschig.stats.StatsCard
 import io.wolftown.lauschig.ui.achievements.AchievementNoticeSnackbar
 import io.wolftown.lauschig.ui.achievements.AchievementNoticeViewModel
 import io.wolftown.lauschig.ui.common.CoverArt
@@ -70,15 +71,15 @@ import io.wolftown.lauschig.ui.common.ProgressLine
 import io.wolftown.lauschig.ui.common.SectionHeader
 import io.wolftown.lauschig.ui.common.SeeAllButton
 import io.wolftown.lauschig.ui.common.StatePage
+import io.wolftown.lauschig.ui.common.UNAVAILABLE_ALPHA
 import io.wolftown.lauschig.ui.common.coverModel
 import io.wolftown.lauschig.ui.extras.listenedText
 import io.wolftown.lauschig.ui.review.YearReviewCard
 import io.wolftown.lauschig.ui.review.YearReviewCardViewModel
-import io.wolftown.lauschig.ui.theme.Spacing
-import io.wolftown.lauschig.stats.StatsCard
 import io.wolftown.lauschig.ui.stats.BarChart
 import io.wolftown.lauschig.ui.stats.statsBarColor
 import io.wolftown.lauschig.ui.stats.statsDuration
+import io.wolftown.lauschig.ui.theme.Spacing
 import io.wolftown.lauschig.ui.theme.TINT_FADE_MS
 import io.wolftown.lauschig.ui.theme.controlColorOn
 import io.wolftown.lauschig.ui.theme.coverTintTarget
@@ -304,7 +305,7 @@ private fun ContinueHero(
                 .padding(Spacing.m),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            CoverArt(model, item.title, Modifier.size(112.dp).alpha(if (unavailable) 0.38f else 1f))
+            CoverArt(model, item.title, Modifier.size(112.dp).alpha(if (unavailable) UNAVAILABLE_ALPHA else 1f))
             Column(Modifier.weight(1f).padding(start = Spacing.l)) {
                 Text(
                     item.title,

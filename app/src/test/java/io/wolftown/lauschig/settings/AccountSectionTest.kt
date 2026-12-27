@@ -144,4 +144,12 @@ class AccountSectionTest {
         show(SignOutStep.Confirm(unsynced = 3, downloadBytes = 1_500_000_000, onMissingCard = true, keepDownloads = false))
         rule.onNodeWithTag("signOutText").assert(hasScrollAction())
     }
+
+    @Test fun failed_saysSo_andCanBeTriedAgainOrClosed() {
+        show(SignOutStep.Failed(SignOutStep.Confirm(unsynced = 0, downloadBytes = 0)))
+        rule.onNodeWithTag("signOutFailed").assertTextEquals("Signing out did not work. Please try again.")
+        rule.onNodeWithTag("confirmSignOut").assertTextEquals("Retry").performClick()
+        rule.onNodeWithText("Cancel").performClick()
+        assertEquals(listOf<Any>("confirm", "cancel"), calls)
+    }
 }

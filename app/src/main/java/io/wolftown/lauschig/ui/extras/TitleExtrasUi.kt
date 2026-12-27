@@ -1,10 +1,10 @@
 package io.wolftown.lauschig.ui.extras
 
-import io.wolftown.lauschig.local.DeviceLibrary
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -12,8 +12,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
@@ -47,9 +47,11 @@ import io.wolftown.lauschig.R
 import io.wolftown.lauschig.bookmarks.BookmarkRules
 import io.wolftown.lauschig.db.entities.BookmarkEntity
 import io.wolftown.lauschig.history.LogbookItem
+import io.wolftown.lauschig.local.DeviceLibrary
+import io.wolftown.lauschig.ui.common.SectionTitle
+import io.wolftown.lauschig.ui.detail.formatClock
 import io.wolftown.lauschig.ui.logbook.LogbookEntrySheet
 import io.wolftown.lauschig.ui.logbook.logbookItems
-import io.wolftown.lauschig.ui.detail.formatClock
 
 /** "1 h 5 min", "12 min", "40 s". */
 @Composable
@@ -198,9 +200,9 @@ fun QueueContent(onDone: () -> Unit, viewModel: TitleExtrasViewModel = hiltViewM
                     supportingContent = r.subtitle?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
                     trailingContent = {
                         Row {
-                            IconButton(onClick = { viewModel.moveInQueue(r.key, -1) }, enabled = i > 0) { Icon(Icons.Rounded.KeyboardArrowUp, stringResource(R.string.queue_move_up)) }
-                            IconButton(onClick = { viewModel.moveInQueue(r.key, 1) }, enabled = i < rows.lastIndex) { Icon(Icons.Rounded.KeyboardArrowDown, stringResource(R.string.queue_move_down)) }
-                            IconButton(onClick = { viewModel.removeFromQueue(r.key) }) { Icon(Icons.Rounded.Close, stringResource(R.string.queue_remove)) }
+                            IconButton(onClick = { viewModel.moveInQueue(r.key, -1) }, enabled = i > 0) { Icon(Icons.Rounded.KeyboardArrowUp, stringResource(R.string.queue_move_up, r.title)) }
+                            IconButton(onClick = { viewModel.moveInQueue(r.key, 1) }, enabled = i < rows.lastIndex) { Icon(Icons.Rounded.KeyboardArrowDown, stringResource(R.string.queue_move_down, r.title)) }
+                            IconButton(onClick = { viewModel.removeFromQueue(r.key) }) { Icon(Icons.Rounded.Close, stringResource(R.string.queue_remove, r.title)) }
                         }
                     },
                     modifier = Modifier.fillMaxWidth().clickable { viewModel.playFromQueue(r.key); onDone() }.testTag("queue:${r.key}"),
@@ -228,13 +230,13 @@ fun LazyListScope.titleExtrasSections(
     onDeleteBookmark: (BookmarkEntity) -> Unit,
 ) {
     if (bookmarks.isNotEmpty()) {
-        item("bookmarks-title") { SectionTitle(stringResource(R.string.bookmarks_title)) }
+        item("bookmarks-title") { SectionTitle(stringResource(R.string.bookmarks_title), Modifier.padding(DETAIL_SECTION_PADDING)) }
         bookmarkItems(bookmarks, onJump = { onJump(it.timeSec) }, onEdit = onEditBookmark, onDelete = onDeleteBookmark)
     }
     if (logbook.isNotEmpty()) {
         item("history-title") {
             Column {
-                SectionTitle(stringResource(R.string.logbook_title))
+                SectionTitle(stringResource(R.string.logbook_title), Modifier.padding(DETAIL_SECTION_PADDING))
                 LogbookSummary(logbook, online)
             }
         }
@@ -250,9 +252,5 @@ fun LazyListScope.titleExtrasSections(
 
 const val LOGBOOK_PREVIEW = 5
 
-@Composable
-private fun SectionTitle(text: String) = Text(
-    text,
-    style = MaterialTheme.typography.titleMedium,
-    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 8.dp),
-)
+/** Around the titles of the detail page's sections. */
+internal val DETAIL_SECTION_PADDING = PaddingValues(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 8.dp)

@@ -22,6 +22,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -33,6 +35,7 @@ import io.wolftown.lauschig.account.KeptAccount
 import io.wolftown.lauschig.account.KeptAccountDeletion
 import io.wolftown.lauschig.account.KeptDownloadSizes
 import io.wolftown.lauschig.account.KeptDownloads
+import javax.inject.Inject
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -40,7 +43,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 /**
  * The Downloads page's "Downloads früherer Konten": every kept account but the signed-in one, also after its one-time
@@ -93,7 +95,7 @@ fun KeptDownloadsContent(entries: List<KeptDownloads>, deleting: String?, failed
             stringResource(R.string.downloads_previous_accounts),
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).semantics { heading() },
         )
         entries.forEach { e ->
             val who = stringResource(R.string.downloads_previous_entry, e.account.username, e.account.host)

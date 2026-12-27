@@ -14,8 +14,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
@@ -62,6 +60,8 @@ import io.wolftown.lauschig.ui.common.LoadingState
 import io.wolftown.lauschig.ui.common.LocalServerBaseUrl
 import io.wolftown.lauschig.ui.common.SectionTitle
 import io.wolftown.lauschig.ui.common.coverModel
+import io.wolftown.lauschig.ui.common.full
+import io.wolftown.lauschig.ui.common.header
 import io.wolftown.lauschig.ui.nav.BrowseKind
 import io.wolftown.lauschig.ui.theme.Spacing
 
@@ -189,14 +189,6 @@ fun DiscoverScreen(
 }
 
 private val TILE_WIDTH = 120.dp
-
-private fun LazyGridScope.full(key: String, content: @Composable () -> Unit) {
-    item(key = key, span = { GridItemSpan(maxLineSpan) }, contentType = key) { content() }
-}
-
-private fun LazyGridScope.header(key: String, title: Int) = full(key) {
-    SectionTitle(stringResource(title), Modifier.padding(top = Spacing.s))
-}
 
 private fun DiscoverSort.label() = when (this) {
     DiscoverSort.TITLE -> R.string.discover_sort_title

@@ -7,7 +7,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -54,7 +54,7 @@ class ComfortRowTest {
             }
         }
         rule.onNodeWithTag("sleepButton").performClick()
-        rule.onNodeWithTag("sleepChimeSwitch").assertIsSelected().performClick()
+        rule.onNodeWithTag("sleepChimeSwitch").assertIsOn().performClick()
         assertEquals(listOf(false), chimes)
     }
 
@@ -122,7 +122,7 @@ class ComfortRowTest {
         rule.onNodeWithTag("audioButton").assert(hasText("Night"))
         rule.onNodeWithContentDescription("Sound: Speech focus & night compression").assertExists()
         rule.onNodeWithTag("audioButton").performClick()
-        rule.onNodeWithTag("compressor").assertIsSelected().performClick()
+        rule.onNodeWithTag("compressor").assertIsOn().performClick()
         assertEquals(listOf(false), on)
     }
 }

@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -52,7 +51,8 @@ import io.wolftown.lauschig.ui.common.ItemActionsViewModel
 import io.wolftown.lauschig.ui.common.ItemSummary
 import io.wolftown.lauschig.ui.common.KindFilterChips
 import io.wolftown.lauschig.ui.common.LoadingState
-import io.wolftown.lauschig.ui.common.SectionTitle
+import io.wolftown.lauschig.ui.common.full
+import io.wolftown.lauschig.ui.common.header
 import io.wolftown.lauschig.ui.nav.BrowseKind
 import io.wolftown.lauschig.ui.theme.Spacing
 
@@ -65,6 +65,7 @@ fun SearchRoute(
     actions: ItemActionsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val query by viewModel.query.collectAsStateWithLifecycle()
     var menuFor by remember { mutableStateOf<ItemSummary?>(null) }
     val openItem: (String) -> Unit = { viewModel.submit(); onOpenItem(it) }
     val autoFocus = remember { viewModel.takeInitialFocus() }
@@ -73,7 +74,7 @@ fun SearchRoute(
         onRecent = { viewModel.setQuery(it); viewModel.submit() },
         onOpenItem = openItem,
         onOpenBrowse = { kind, name -> viewModel.submit(); onOpenBrowse(kind, name) },
-        modifier = modifier, autoFocus = autoFocus, onPlay = actions::play, onMenu = { menuFor = it },
+        modifier = modifier, autoFocus = autoFocus, onPlay = actions::play, onMenu = { menuFor = it }, query = query,
     )
     menuFor?.let { ItemActionsSheet(it, onDismiss = { menuFor = null }, onOpenDetails = openItem, viewModel = actions) }
 }
@@ -92,6 +93,8 @@ fun SearchScreen(
     autoFocus: Boolean = false,
     onPlay: (itemId: String) -> Unit = {},
     onMenu: (ItemSummary) -> Unit = {},
+    /** What the field shows ([SearchViewModel.query]). */
+    query: String = state.query,
 ) {
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
@@ -102,13 +105,13 @@ fun SearchScreen(
 
     Column(modifier.fillMaxSize()) {
         OutlinedTextField(
-            value = state.query,
+            value = query,
             onValueChange = onQuery,
             singleLine = true,
             placeholder = { Text(stringResource(R.string.search_hint)) },
             leadingIcon = { Icon(Icons.Rounded.Search, null) },
             trailingIcon = {
-                if (state.query.isNotEmpty()) {
+                if (query.isNotEmpty()) {
                     IconButton(onClick = { onQuery(""); focus.requestFocus() }) { Icon(Icons.Rounded.Close, stringResource(R.string.search_clear)) }
                 }
             },
@@ -173,14 +176,6 @@ fun SearchScreen(
             }
         }
     }
-}
-
-private fun LazyGridScope.full(key: String, content: @Composable () -> Unit) {
-    item(key = key, span = { GridItemSpan(maxLineSpan) }, contentType = key) { content() }
-}
-
-private fun LazyGridScope.header(key: String, title: Int) = full(key) {
-    SectionTitle(stringResource(title), Modifier.padding(top = Spacing.s))
 }
 
 private const val TITLES_COLLAPSED = 6

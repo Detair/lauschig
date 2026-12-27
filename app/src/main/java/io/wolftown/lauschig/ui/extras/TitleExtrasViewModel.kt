@@ -1,10 +1,10 @@
 package io.wolftown.lauschig.ui.extras
 
-import io.wolftown.lauschig.local.DeviceLibrary
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import io.wolftown.lauschig.R
 import io.wolftown.lauschig.account.AccountStore
 import io.wolftown.lauschig.cleanup.TitleHandover
 import io.wolftown.lauschig.connection.ConnectionState
@@ -15,11 +15,15 @@ import io.wolftown.lauschig.db.dao.QueueDao
 import io.wolftown.lauschig.db.entities.BookmarkEntity
 import io.wolftown.lauschig.history.LogbookItem
 import io.wolftown.lauschig.history.LogbookRepository
+import io.wolftown.lauschig.local.DeviceLibrary
 import io.wolftown.lauschig.net.ApiProvider
 import io.wolftown.lauschig.playback.PlayableKey
 import io.wolftown.lauschig.playback.PlayerController
 import io.wolftown.lauschig.sync.SyncTrigger
+import io.wolftown.lauschig.ui.common.AppMessages
 import io.wolftown.lauschig.ui.logbook.LogbookJumps
+import javax.inject.Inject
+import kotlin.math.floor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -34,8 +38,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import javax.inject.Inject
-import kotlin.math.floor
 
 /** One queued title with what the list shows. */
 @Immutable
@@ -55,6 +57,7 @@ class TitleExtrasViewModel(
     private val connection: Flow<ConnectionState>,
     private val sync: SyncTrigger,
     private val jumps: LogbookJumps = LogbookJumps(player),
+    private val messages: AppMessages = AppMessages(),
 ) : ViewModel() {
     @Inject constructor(
         accountStore: AccountStore,
@@ -67,7 +70,8 @@ class TitleExtrasViewModel(
         api: ApiProvider,
         sync: SyncTrigger,
         jumps: LogbookJumps,
-    ) : this(accountStore, bookmarks, logbook, queue, items, episodes, player, api.connection, sync, jumps)
+        messages: AppMessages,
+    ) : this(accountStore, bookmarks, logbook, queue, items, episodes, player, api.connection, sync, jumps, messages)
 
     private val serverId: StateFlow<String?> = accountStore.account.map { it?.serverId }.distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -116,9 +120,14 @@ class TitleExtrasViewModel(
         pushBookmarks(row.itemKey)
     }
 
+    /** Deletes at once; "Undo" sets it again with its note, which also revives one whose deletion already reached the server. */
     fun deleteBookmark(row: BookmarkEntity) = withServer(row.itemKey) { sid ->
         bookmarks.delete(sid, row.itemKey, row.timeSec)
         pushBookmarks(row.itemKey)
+        messages.show(R.string.bookmark_deleted) {
+            bookmarks.add(sid, row.itemKey, row.timeSec, row.note, row.createdAt)
+            pushBookmarks(row.itemKey)
+        }
     }
 
     /** Device titles' bookmarks never leave the device: nothing to push. */
@@ -153,10 +162,21 @@ class TitleExtrasViewModel(
         return QueueRow(key, ep?.title ?: key, parent?.title)
     }
 
-    fun enqueue(key: String) = withServer { sid -> queue.add(sid, key, System.currentTimeMillis()) }
+    fun enqueue(key: String) = withServer { sid ->
+        queue.add(sid, key, System.currentTimeMillis())
+        messages.show(R.string.queue_added)
+    }
     fun removeFromQueue(key: String) = withServer { sid -> queue.remove(sid, key) }
     fun moveInQueue(key: String, delta: Int) = withServer { sid -> queue.move(sid, key, delta) }
-    fun clearQueue() = withServer { sid -> queue.clear(sid) }
+    /** "Undo" puts the titles back in front of whatever was queued since. */
+    fun clearQueue() = withServer { sid ->
+        val before = queue.entries(sid).map { it.itemKey }
+        if (before.isEmpty()) return@withServer
+        queue.clear(sid)
+        messages.show(R.string.queue_cleared) {
+            queue.replace(sid, before + queue.entries(sid).map { it.itemKey }, System.currentTimeMillis())
+        }
+    }
 
     /** Plays a queued title now; it leaves the queue. */
     fun playFromQueue(key: String) = withServer { sid ->

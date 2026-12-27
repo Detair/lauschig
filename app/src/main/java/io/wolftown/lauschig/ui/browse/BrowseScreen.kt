@@ -20,12 +20,10 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.FilterListOff
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -55,8 +53,8 @@ import io.wolftown.lauschig.db.entities.LibraryKind
 import io.wolftown.lauschig.external.MissingVolume
 import io.wolftown.lauschig.rmab.RmabBrowse
 import io.wolftown.lauschig.rmab.RmabStatus
-import io.wolftown.lauschig.rmab.rmabBrowse
 import io.wolftown.lauschig.rmab.label
+import io.wolftown.lauschig.rmab.rmabBrowse
 import io.wolftown.lauschig.rmab.tileIcon
 import io.wolftown.lauschig.ui.common.CoverArt
 import io.wolftown.lauschig.ui.common.CoverShapes
@@ -68,6 +66,8 @@ import io.wolftown.lauschig.ui.common.ItemSummary
 import io.wolftown.lauschig.ui.common.KindFilterChips
 import io.wolftown.lauschig.ui.common.LoadingState
 import io.wolftown.lauschig.ui.common.LocalServerBaseUrl
+import io.wolftown.lauschig.ui.common.PageHeader
+import io.wolftown.lauschig.ui.common.PageTitle
 import io.wolftown.lauschig.ui.common.SectionTitle
 import io.wolftown.lauschig.ui.common.coverOutline
 import io.wolftown.lauschig.ui.detail.Description
@@ -97,7 +97,7 @@ fun BrowseRoute(
     menuFor?.let { ItemActionsSheet(it, onDismiss = { menuFor = null }, onOpenDetails = onOpenItem, viewModel = actions) }
 }
 
-/** Header (name, count, author photo/bio), kind filter and the titles; tap opens details, ▶ plays, long-press opens the menu. */
+/** Header (name, count, author photo/bio), kind filter and the titles; tap opens details, long-press opens the menu (which can play). */
 @Composable
 fun BrowseScreen(
     state: BrowseUiState,
@@ -116,7 +116,7 @@ fun BrowseScreen(
 ) {
     var sheetFor by remember { mutableStateOf<MissingVolume?>(null) }
     Column(modifier.fillMaxSize()) {
-        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.detail_back)) }
+        PageHeader(null, onBack)
         KindFilterChips(state.availableKinds, state.selectedKinds, onKinds, Modifier.padding(bottom = 8.dp))
         LazyVerticalGrid(
             columns = GridCells.Adaptive(120.dp),
@@ -198,7 +198,7 @@ private fun Header(state: BrowseUiState) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             AuthorImage(state)
             Column {
-                Text(state.name, style = MaterialTheme.typography.headlineSmall)
+                PageTitle(state.name, style = MaterialTheme.typography.headlineSmall)
                 Text(
                     pluralStringResource(R.plurals.browse_title_count, state.count, state.count),
                     style = MaterialTheme.typography.bodyMedium,

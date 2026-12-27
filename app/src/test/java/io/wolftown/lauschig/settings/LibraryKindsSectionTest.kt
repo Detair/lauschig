@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import io.wolftown.lauschig.TestViewModels
 import io.wolftown.lauschig.account.Account
 import io.wolftown.lauschig.net.FakeAccountStore
 import io.wolftown.lauschig.connection.ServerAddresses
@@ -34,6 +35,7 @@ import org.robolectric.annotation.Config
 class LibraryKindsSectionTest {
     @get:Rule val rule = createComposeRule()
     private val s = "aaaaaaaaaaaaaaaa"
+    private val viewModels = TestViewModels()
 
     @Test fun showsTheKind_andOffersBoth() {
         val calls = mutableListOf<Pair<String, LibraryKind>>()
@@ -58,7 +60,7 @@ class LibraryKindsSectionTest {
             val rows = listOf(LibraryEntity(s, "l1", "Kinder", "book", 0), LibraryEntity(s, "p", "Podcasts", "podcast", 1))
             db.libraryDao().upsertFromServer(rows)
             val accounts = FakeAccountStore().apply { acc.value = Account(s, "u", "n", false, ServerAddresses(null, null), emptySet()) }
-            val vm = LibraryKindsViewModel(accounts, db.libraryDao())
+            val vm = viewModels.own(LibraryKindsViewModel(accounts, db.libraryDao()))
             suspend fun shown() = vm.state.first { it.isNotEmpty() }.also { list -> assertEquals(listOf("l1"), list.map { it.id }) }.single()
             suspend fun stored(test: (LibraryEntity) -> Boolean) = db.libraryDao().observeAll(s).first { all -> test(all.first { it.id == "l1" }) }.first { it.id == "l1" }
 
@@ -70,6 +72,8 @@ class LibraryKindsSectionTest {
             vm.choose(row, LibraryKind.AUDIOBOOK)
             assertNull(stored { it.effectiveKind == LibraryKind.AUDIOBOOK }.kindOverride)
         } finally {
+            // Its list still watches the database, also without a collector: first it, then the database.
+            viewModels.clear()
             db.close()
             Dispatchers.resetMain()
         }

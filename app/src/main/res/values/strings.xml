@@ -148,6 +148,10 @@
     <string name="detail_queued_cancel_message">The title is still waiting and will not be downloaded.</string>
     <string name="detail_queued_cancel_confirm">Cancel</string>
     <string name="detail_queued_cancel_dismiss">Keep waiting</string>
+    <string name="download_waits_for_wifi">Waiting for Wi-Fi</string>
+    <string name="download_waits_for_wifi_message">The title is downloaded as soon as this device is on Wi-Fi.</string>
+    <string name="download_over_mobile_now">Download now over mobile data</string>
+    <string name="download_waiting_options">Load over mobile data or cancel</string>
     <string name="detail_download_offline">Available when online</string>
     <string name="detail_delete_title">Delete download?</string>
     <string name="detail_delete_message">The downloaded files are removed from this device. Your progress is kept.</string>
@@ -189,6 +193,7 @@
     <string name="source_local">Downloaded</string>
     <string name="source_device">On this device</string>
     <string name="cover_actions">Open menu</string>
+    <string name="cover_of">Cover: %1$s</string>
     <string name="player_loading">Loading…</string>
     <string name="progress_menu">More actions</string>
     <string name="progress_mark_finished">Mark as finished</string>
@@ -289,6 +294,7 @@
     <string name="settings_missing_volumes_hint">Looks volumes up in the public Audible catalog. The ASINs of your books and your IP address go to Audible, no account data. Off until you agree.</string>
     <string name="settings_audible_region">Audible region</string>
     <string name="settings_audible_region_hint">Catalog used for the lookup.</string>
+    <string name="settings_audible_region_off">Only with “Add missing volumes from Audible” switched on.</string>
     <string name="settings_section_rmab">ReadMeABook</string>
     <string name="rmab_connect">Connect</string>
     <string name="rmab_hint">Connect your ReadMeABook account to request missing volumes.</string>
@@ -390,6 +396,7 @@
     <string name="settings_download_on_play_hint">Streamed titles are downloaded in the background.</string>
     <string name="settings_metered_on_play">Over mobile data</string>
     <string name="settings_metered_on_play_hint">When playing would download over mobile data.</string>
+    <string name="settings_metered_on_play_off">Only with “Download when playing” switched on.</string>
     <string name="settings_metered_ask">Ask</string>
     <string name="settings_metered_always">Always</string>
     <string name="settings_metered_wifi">Wi-Fi only</string>
@@ -441,10 +448,12 @@
     <string name="queue_added">Added to the queue</string>
     <string name="queue_empty">Nothing queued. Add titles with “Play next”.</string>
     <string name="queue_hint">Starts automatically when the current title ends.</string>
-    <string name="queue_move_up">Move up</string>
-    <string name="queue_move_down">Move down</string>
-    <string name="queue_remove">Remove from queue</string>
+    <string name="queue_move_up">Move “%1$s” up</string>
+    <string name="queue_move_down">Move “%1$s” down</string>
+    <string name="queue_remove">Remove “%1$s” from the queue</string>
     <string name="queue_clear">Clear queue</string>
+    <string name="queue_cleared">Queue cleared</string>
+    <string name="queue_replaced">Queue replaced</string>
     <string name="bookmarks_title">Bookmarks</string>
     <string name="bookmark_add_here">Bookmark at %s</string>
     <string name="bookmark_new">New bookmark at %s</string>
@@ -454,6 +463,7 @@
     <string name="bookmark_cancel">Cancel</string>
     <string name="bookmark_edit">Edit note</string>
     <string name="bookmark_delete">Delete bookmark</string>
+    <string name="bookmark_deleted">Bookmark deleted</string>
     <string name="bookmarks_empty">No bookmarks yet.</string>
     <string name="bookmarks_local_only">Episode bookmarks stay on this device.</string>
     <string name="history_total">%s listened in total</string>
@@ -813,6 +823,7 @@
     <string name="sign_out_confirm">Sign out</string>
     <string name="sign_out_cancel">Cancel</string>
     <string name="sign_out_running">Signing out …</string>
+    <string name="sign_out_failed">Signing out did not work. Please try again.</string>
     <plurals name="sign_out_unsynced_lost">
         <item quantity="one">%1$d change is not on the server yet and will be lost when you sign out.</item>
         <item quantity="other">%1$d changes are not on the server yet and will be lost when you sign out.</item>

@@ -4,9 +4,9 @@ import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.pm.PackageManager
 import android.net.Uri
-import androidx.browser.customtabs.CustomTabsIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -24,14 +24,12 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -41,6 +39,7 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -53,9 +52,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -67,14 +63,18 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.wolftown.lauschig.R
 import io.wolftown.lauschig.serverqr.ServerQrError
 import io.wolftown.lauschig.serverqr.ServerQrScanner
 import io.wolftown.lauschig.ui.common.AnnouncedLine
 import io.wolftown.lauschig.ui.common.LocalNetworkQuestion
+import io.wolftown.lauschig.ui.common.PageHeader
+import io.wolftown.lauschig.ui.common.PageTitle
 import io.wolftown.lauschig.ui.common.PasswordField
-import androidx.compose.material3.minimumInteractiveComponentSize
 import io.wolftown.lauschig.ui.common.openAppSettings
 
 @Composable
@@ -184,10 +184,10 @@ fun SetupScreen(
     ) {
         if (state.addProfile || state.unlockServerId != null) {
             // The arrow's own inset makes it line up with the text below.
-            Row(Modifier.offset(x = (-12).dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.detail_back)) }
-                Text(stringResource(if (state.unlockServerId != null) R.string.setup_unlock_title else R.string.profiles_add), style = MaterialTheme.typography.headlineSmall)
-            }
+            PageHeader(
+                stringResource(if (state.unlockServerId != null) R.string.setup_unlock_title else R.string.profiles_add), onBack,
+                Modifier.offset(x = (-12).dp), titleStyle = MaterialTheme.typography.headlineSmall,
+            )
             when {
                 state.unlockServerId != null -> stringResource(R.string.setup_unlock_intro, state.unlockName ?: state.username)
                 state.nobodyActive == true -> stringResource(R.string.setup_add_intro_nobody)
@@ -195,7 +195,7 @@ fun SetupScreen(
                 else -> null
             }?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
         } else {
-            Text(stringResource(R.string.setup_title), style = MaterialTheme.typography.headlineSmall)
+            PageTitle(stringResource(R.string.setup_title), style = MaterialTheme.typography.headlineSmall)
             Text(stringResource(R.string.setup_intro), style = MaterialTheme.typography.bodyMedium)
         }
 

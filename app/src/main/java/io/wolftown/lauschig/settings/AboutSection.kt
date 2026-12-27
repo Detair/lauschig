@@ -1,5 +1,6 @@
 package io.wolftown.lauschig.settings
 
+import io.wolftown.lauschig.ui.common.SettingsSection
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.ListItem
@@ -25,7 +26,7 @@ fun AboutSection(
     diagnostics: @Composable () -> Unit = {},
 ) {
     var showNews by rememberSaveable { mutableStateOf(false) }
-    Section(R.string.settings_section_about)
+    SettingsSection(R.string.settings_section_about)
     ListItem(
         headlineContent = { Text(stringResource(R.string.settings_version)) },
         supportingContent = { Text("$versionName ($versionCode)") },

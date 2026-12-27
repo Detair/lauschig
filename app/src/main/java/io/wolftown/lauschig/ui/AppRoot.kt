@@ -23,6 +23,8 @@ import io.wolftown.lauschig.links.LinkTarget
 import io.wolftown.lauschig.links.LinkViewModel
 import io.wolftown.lauschig.settings.Appearance
 import io.wolftown.lauschig.ui.adaptive.rememberNavigationRail
+import io.wolftown.lauschig.ui.common.AppMessageSnackbar
+import io.wolftown.lauschig.ui.common.AppMessagesHolder
 import io.wolftown.lauschig.ui.common.LocalNetworkQuestion
 import io.wolftown.lauschig.ui.common.LocalNetworkViewModel
 import io.wolftown.lauschig.ui.common.LocalOfflineDimming
@@ -108,6 +110,7 @@ fun AppRoot(
     /** An account is signed in (null: not read yet); false while running = signed out, only the sign-in is left. */
     signedIn: Boolean? = null,
     logbookJumps: io.wolftown.lauschig.ui.logbook.LogbookJumpsHolder = hiltViewModel(),
+    appMessages: AppMessagesHolder = hiltViewModel(),
 ) {
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
@@ -273,6 +276,7 @@ fun AppRoot(
             }
             PositionJumpSnackbar(viewModel.jumpBus, viewModel.player, serverId, snackbarHost)
             io.wolftown.lauschig.ui.logbook.LogbookJumpSnackbar(logbookJumps.jumps, snackbarHost)
+            AppMessageSnackbar(appMessages.messages, snackbarHost)
             downloadPrompt?.let {
                 DownloadPromptDialog(it, viewModel::answerMetered, viewModel::answerContention, viewModel::dismissPrompt)
             }

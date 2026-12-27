@@ -7,6 +7,7 @@ import androidx.core.text.HtmlCompat
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.work.NetworkType
 import androidx.navigation.toRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.wolftown.lauschig.R
@@ -51,6 +52,8 @@ sealed interface PrimaryAction {
 sealed interface DownloadUi {
     data object None : DownloadUi
     data object Queued : DownloadUi
+    /** Queued, and only Wi-Fi is missing. */
+    data object WaitingForWifi : DownloadUi
     data class Running(val percent: Int, val hasPartialData: Boolean) : DownloadUi
     data class Paused(val hasPartialData: Boolean) : DownloadUi
     data class Complete(val bytes: Long) : DownloadUi
@@ -244,7 +247,7 @@ class ItemDetailViewModel(
 
     private fun DownloadProgress?.toUi(d: ItemWithDetails): DownloadUi = when (this?.state) {
         null -> DownloadUi.None
-        DownloadState.QUEUED -> DownloadUi.Queued
+        DownloadState.QUEUED -> if (waitsForWifi) DownloadUi.WaitingForWifi else DownloadUi.Queued
         DownloadState.RUNNING -> DownloadUi.Running(if (bytesTotal > 0) (bytesDone * 100 / bytesTotal).toInt().coerceIn(0, 100) else 0, bytesDone > 0)
         DownloadState.PAUSED -> DownloadUi.Paused(bytesDone > 0)
         DownloadState.COMPLETE -> DownloadUi.Complete(bytesTotal)
@@ -284,6 +287,8 @@ class ItemDetailViewModel(
     }
 
     fun download() = launchDownload { sid -> downloads.enqueue(sid, itemId) }
+    /** Loads a download that waits for Wi-Fi over whatever network there is, now. */
+    fun downloadOverMobile() = launchDownload { sid -> downloads.enqueue(sid, itemId, NetworkType.CONNECTED) }
     /** Keeps the partial data (state becomes PAUSED). */
     fun pauseDownload() = launchDownload { sid -> downloads.cancel(sid, itemId, deleteFiles = false) }
     /** Cancels a running/paused download or deletes a finished one, including files. */

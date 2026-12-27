@@ -14,6 +14,7 @@ import io.wolftown.lauschig.playback.PlayerController
 import io.wolftown.lauschig.playback.PlayerUiState
 import io.wolftown.lauschig.sync.PositionJump
 import io.wolftown.lauschig.sync.PositionJumpBus
+import io.wolftown.lauschig.ui.detail.formatClock
 
 /** Picks the pending jump to show: the loaded item's, or the first pending one if nothing is loaded. */
 internal fun jumpToShow(pending: List<PositionJump>, loadedItemId: String?): PositionJump? =
@@ -26,14 +27,6 @@ internal fun undoPositionJump(jump: PositionJump, player: PlayerController, stat
     } else if (serverId != null) {
         player.play(serverId, jump.itemId, jump.fromSec)
     }
-}
-
-internal fun formatHms(totalSec: Double): String {
-    val s = totalSec.toLong().coerceAtLeast(0)
-    val h = s / 3600
-    val m = s % 3600 / 60
-    val sec = s % 60
-    return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
 }
 
 /**
@@ -51,7 +44,7 @@ fun PositionJumpSnackbar(
     val playerState by player.state.collectAsStateWithLifecycle()
     val jump = jumpToShow(pending, playerState.itemId)
     val currentState by rememberUpdatedState(playerState)
-    val message = stringResource(R.string.position_jump, formatHms(jump?.fromSec ?: 0.0))
+    val message = stringResource(R.string.position_jump, formatClock(jump?.fromSec ?: 0.0))
     val actionLabel = stringResource(R.string.position_jump_undo)
 
     LaunchedEffect(jump) {

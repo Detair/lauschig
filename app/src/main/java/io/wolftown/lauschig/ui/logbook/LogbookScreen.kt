@@ -3,7 +3,6 @@ package io.wolftown.lauschig.ui.logbook
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -11,13 +10,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -38,6 +35,7 @@ import io.wolftown.lauschig.R
 import io.wolftown.lauschig.history.LogbookItem
 import io.wolftown.lauschig.ui.common.EmptyState
 import io.wolftown.lauschig.ui.common.LoadingState
+import io.wolftown.lauschig.ui.common.PageHeader
 import io.wolftown.lauschig.ui.common.StatePage
 import io.wolftown.lauschig.ui.theme.Spacing
 import java.time.LocalDate
@@ -73,10 +71,7 @@ fun LogbookScreen(
 ) {
     var open by remember { mutableStateOf<LogbookItem?>(null) }
     Column(modifier.fillMaxSize().testTag("logbookScreen")) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.detail_back)) }
-            Text(stringResource(R.string.logbook_title), style = MaterialTheme.typography.titleLarge)
-        }
+        PageHeader(stringResource(R.string.logbook_title), onBack)
         if (state.canFilter) {
             FilterChip(
                 selected = state.filtered,

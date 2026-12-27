@@ -14,12 +14,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,6 +38,7 @@ import io.wolftown.lauschig.R
 import io.wolftown.lauschig.serverqr.ServerQrScanner
 import io.wolftown.lauschig.ui.common.AnnouncedLine
 import io.wolftown.lauschig.ui.common.LocalNetworkQuestion
+import io.wolftown.lauschig.ui.common.PageHeader
 import io.wolftown.lauschig.ui.common.PasswordField
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
@@ -106,10 +103,7 @@ fun TvHandoverScreen(
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().testTag("tvSetupScreen"),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.detail_back)) }
-            Text(stringResource(R.string.tvsetup_title), style = MaterialTheme.typography.titleLarge)
-        }
+        PageHeader(stringResource(R.string.tvsetup_title), onBack)
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             when (step) {
                 is TvHandoverStep.Intro -> Intro(step.note, onScan)
@@ -176,7 +170,7 @@ private fun Confirm(step: TvHandoverStep.Confirm, onPassword: (String) -> Unit, 
         }
     }
     // The TV asks before it uses the packet (spec E17); without this the phone would just seem to hang for up to a minute.
-    if (step.working) Text(stringResource(R.string.tvsetup_confirm_on_tv), modifier = Modifier.testTag("tvSetupConfirmOnTv"))
+    AnnouncedLine(if (step.working) stringResource(R.string.tvsetup_confirm_on_tv) else null, "tvSetupConfirmOnTv")
 }
 
 /** "48 21": the same two groups the TV shows. */
