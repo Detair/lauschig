@@ -394,7 +394,7 @@ private fun QuickBar(state: ItemDetailUiState, onOpenBrowse: (BrowseKind, String
         }
         if (narrators.isNotEmpty()) {
             val names = narrators.joinToString(", ")
-            var pick by remember { mutableStateOf(false) }
+            var pick by rememberSaveable { mutableStateOf(false) }
             // A device title's people lead nowhere (entity pages list the server's catalog).
             val open = when {
                 state.isLocal -> null

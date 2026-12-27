@@ -31,6 +31,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -419,7 +420,7 @@ private fun regionName(code: String): String =
 
 @Composable
 private fun RegionRow(current: String, enabled: Boolean, onSelect: (String) -> Unit) {
-    var open by remember { mutableStateOf(false) }
+    var open by rememberSaveable { mutableStateOf(false) }
     Box {
         ListItem(
             headlineContent = { Text(stringResource(R.string.settings_audible_region)) },
@@ -443,7 +444,7 @@ private fun autoDownloadLabel(mode: AutoDownloadMode): String =
 
 @Composable
 private fun AutoDownloadRow(current: AutoDownloadMode, onSelect: (AutoDownloadMode) -> Unit) {
-    var open by remember { mutableStateOf(false) }
+    var open by rememberSaveable { mutableStateOf(false) }
     Box {
         ListItem(
             headlineContent = { Text(stringResource(R.string.settings_auto_download)) },
@@ -501,7 +502,7 @@ private fun meteredLabel(mode: MeteredDownload): String = stringResource(
 
 @Composable
 private fun MeteredRow(current: MeteredDownload, enabled: Boolean, onSelect: (MeteredDownload) -> Unit) {
-    var open by remember { mutableStateOf(false) }
+    var open by rememberSaveable { mutableStateOf(false) }
     Box {
         ListItem(
             headlineContent = { Text(stringResource(R.string.settings_metered_on_play)) },
@@ -546,7 +547,7 @@ private fun PlaybackSection(p: PlaybackPrefs, a: PlaybackPrefsActions) {
 /** A setting with a few values in a dropdown; [label] renders a value. */
 @Composable
 internal fun <T> ChoiceRow(title: Int, hint: Int, tag: String, choices: List<T>, current: T, onSelect: (T) -> Unit, label: @Composable (T) -> String) {
-    var open by remember { mutableStateOf(false) }
+    var open by rememberSaveable { mutableStateOf(false) }
     Box {
         ListItem(
             headlineContent = { Text(stringResource(title)) },

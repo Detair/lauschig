@@ -10,6 +10,7 @@ import androidx.compose.material3.adaptive.layout.calculatePaneScaffoldDirective
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -94,6 +95,8 @@ class ListDetailPaneTest {
                             list = { open ->
                                 Column {
                                     Text("the list")
+                                    var expanded by rememberSaveable { mutableStateOf(false) }
+                                    Button(onClick = { expanded = true }) { Text(if (expanded) "list expanded" else "expand list") }
                                     Button(onClick = { open.openItem("a") }) { Text("open a") }
                                     Button(onClick = { open.openItem("b") }) { Text("open b") }
                                     Button(onClick = { open.openBrowse(BrowseKind.AUTHOR, "Ann") }) { Text("open Ann") }
@@ -398,6 +401,20 @@ class ListDetailPaneTest {
         recreate(Window(twoPane = false, rail = false), Window(twoPane = true, rail = true))
         assertShownOnce(inPane = true)
         rule.onNodeWithText("the list").assertIsDisplayed()
+    }
+
+    /** Turning a tablet from one pane to two and back: the list keeps what the user did in it. */
+    @Test fun recreation_theListKeepsItsState_whicheverPlaceItHas() {
+        val restoration = StateRestorationTester(rule)
+        frozen = Window(twoPane = false, rail = true)
+        show(setContent = restoration::setContent)
+        rule.onNodeWithText("expand list").performClick()
+        for (twoPane in listOf(true, false)) {
+            frozen = Window(twoPane, rail = true)
+            restoration.emulateSavedInstanceStateRestore()
+            rule.waitForIdle()
+            assertEquals("two panes: $twoPane", 1, count("list expanded"))
+        }
     }
 
     @Test fun recreation_shrinking_thePanePageMovesOntoTheOuterStack() {
