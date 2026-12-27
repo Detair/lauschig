@@ -1,6 +1,6 @@
 # Architektur
 
-Stand: 2026-12-27 · `main` nach Version 0.9.0 (mit PR #73), Datenbank-Version 12
+Stand: 2026-12-27 · `main` nach Version 0.9.0 (mit PR #73, #74 und #75), Datenbank-Version 13
 
 Lauschig ist eine Android-App für Audiobookshelf (ABS). Diese Seite zeigt, aus welchen Teilen sie besteht und wie sie zusammenarbeiten. Sie ist für alle, die am Code arbeiten.
 
@@ -20,7 +20,7 @@ Lauschig ist eine Android-App für Audiobookshelf (ABS). Diese Seite zeigt, aus 
 | Modul | Inhalt | Nutzt |
 |---|---|---|
 | `:app` | Oberflächen, Wiedergabe, Sync, Downloads, Konten | `:core:database`, `:core:model`, `:abs-api` |
-| `:core:database` | Room: Tabellen, DAOs, exportierte Schemas | `:core:model`, `:abs-api` |
+| `:core:database` | Room: Tabellen, DAOs, exportierte Schemas | `:core:model` |
 | `:core:model` | einfache Kotlin-Schlüssel, die alle Schichten teilen, zum Beispiel `PlayableKey` | – |
 | `:abs-api` | Schnittstelle zu Audiobookshelf (Retrofit) | – |
 | `:baselineprofile` | Startprofil und Messung; braucht ein echtes Gerät | `:app` |
@@ -40,7 +40,7 @@ Alle unter `io.wolftown.lauschig`.
 | `sync` | Abgleich mit dem Server über WorkManager |
 | `download` | Downloads, Speicherorte, Vorrang des Streams |
 | `cleanup` | Aufräum-Erinnerung und automatisches Löschen gehörter Downloads |
-| `connection` | Wahl der Adresse, Erreichbarkeit, Verbindungsstatus |
+| `connection` | Wahl der Adresse, Heimnetz-Regel, Erreichbarkeit, Verbindungsstatus |
 | `net` | HTTP-Clients, Anmeldung je Anfrage, Regeln für `http://` und Zertifikate |
 | `account` | Konten, Profile, PIN, Abmelden, verschlüsselte Tokens |
 | `serverqr`, `tvsetup` | Adressen per QR-Code, Fernseher mit dem Handy einrichten |
@@ -75,6 +75,8 @@ Jede Zeile eines Titels gehört zu einer `serverId`, also zu einem Konto auf ein
 | Statistik | Hörsitzungen vom Server, schon gezeigte Erfolge |
 
 - Eine Podcast-Episode steht in denselben Tabellen wie ein Buch, unter dem Schlüssel `<itemId>~<episodeId>` (`PlayableKey`).
+- Ob eine Bibliothek Hörbücher oder Hörspiele enthält, rät die App am Namen. In den Einstellungen lässt es sich festlegen.
+- Der Fortschritt merkt sich den Tag, an dem ein Titel beendet wurde. Die Statistik nutzt ihn.
 - Eine Änderung am Schema braucht eine Migration und die neue Schema-Datei in `core/database/schemas`.
 
 ## Hörfortschritt
@@ -90,15 +92,33 @@ Jede Zeile eines Titels gehört zu einer `serverId`, also zu einem Konto auf ein
 7. Lehnt der Server einen Titel ab, bleibt dieser markiert. Die anderen Titel laufen weiter.
 8. Eine Hörsitzung, die der Server ablehnt, sendet die App nach 7 Tagen nicht mehr. Sie bleibt auf dem Gerät und zählt dort in der Statistik.
 
-Der große Lauf (`SyncWorker`) gleicht der Reihe nach ab: Bibliothek, Fortschritt, Lesezeichen, Sammlungen. Danach lädt er auf Wunsch neue Episoden und holt die Daten für die Statistik.
+Der große Lauf (`SyncWorker`) gleicht der Reihe nach ab: Bibliothek, Fortschritt, Lesezeichen, Sammlungen. Danach lädt er auf Wunsch neue Episoden, holt die Daten für die Statistik und lädt fehlende Cover nach, diese höchstens einmal am Tag.
+
+## Bibliothek abgleichen
+
+- Der regelmäßige Lauf liest den ganzen Katalog höchstens alle 6 Stunden. Bibliotheken und neueste Episoden liest er jedes Mal. Geschrieben wird nur, was sich geändert hat.
+- Hat sich ein Titel am Server geändert, holt die App seine Details neu, wenn man ihn öffnet oder streamt. Bis dahin gelten die gespeicherten.
+- Verschwindet ein Titel oder eine Bibliothek am Server, entfernt die App die Titel. Was Fortschritt oder einen Download hat, bleibt.
+- Vergibt der Server neue Datei-Kennungen, ordnet die App die Downloads nach Größe und Platz wieder zu. Nur wirklich ersetzte Dateien lädt sie neu.
 
 ## Verbindung
 
 Ein Konto hat eine lokale Adresse, eine öffentliche oder beide. `AddressResolver` wählt:
 
-1. Die lokale Adresse, wenn sie antwortet. Ist ein Heim-WLAN eingetragen, nur in diesem WLAN.
+1. Die lokale Adresse, wenn die Heimnetz-Regel sie erlaubt und sie antwortet.
 2. Sonst die öffentliche Adresse, wenn sie antwortet.
 3. Sonst gilt die App als offline.
+
+Die Heimnetz-Regel (`LocalAddressRule`) lässt die lokale Adresse in diesen Fällen aus:
+
+| Fall | Grund |
+|---|---|
+| Ein Heim-WLAN ist eingetragen und das Gerät ist nicht darin, oder Android verrät den WLAN-Namen nicht | Bindung an das Heim-WLAN |
+| Das Gerät hat nur Mobilfunk | Das Heimnetz ist so nicht erreichbar. |
+| Ab Android 17 fehlt die Berechtigung für das lokale Netzwerk | Android blockt die Verbindung. Über ein VPN versucht es die App trotzdem. |
+| Unter der Adresse antwortet in diesem Netz ein anderer Server | gilt bis zum nächsten Netzwechsel |
+
+Anmeldung, Verbindung und jede einzelne Anfrage fragen dieselbe Regel.
 
 | Wann | Neue Prüfung |
 |---|---|
@@ -108,6 +128,8 @@ Ein Konto hat eine lokale Adresse, eine öffentliche oder beide. `AddressResolve
 
 Bleibt das Netz gleich, gilt die App erst nach zwei weiteren Fehlversuchen als offline. Ein voller Download-Kanal soll nicht wie ein toter Server aussehen.
 
+Ein abgelaufener Token wird zuerst an der öffentlichen `https`-Adresse erneuert, wenn sich der Server an der gerade genutzten Adresse nicht ausweisen kann (`http` oder Zertifikats-Ausnahme).
+
 `ApiProvider` gibt eine Schnittstelle nur heraus, solange die App online ist, und nur für das angemeldete Konto. Nach einem Profilwechsel sendet ein alter Client nichts mehr.
 
 ## Wiedergabe und Downloads
@@ -116,6 +138,9 @@ Bleibt das Netz gleich, gilt die App erst nach zwei weiteren Fehlversuchen als o
 - Wird ein Download während des Hörens fertig, wechselt der Player auf die Datei.
 - `DownloadWorker` schreibt in eine `.part`-Datei und benennt sie erst um, wenn die Größe stimmt. Ein Abbruch macht dort weiter, wo er war.
 - Ein laufender Stream hat Vorrang: Der Download wird langsamer oder pausiert (`StreamPriority`).
+- Nach fünf Fehlversuchen in Folge ohne Fortschritt gibt ein Download auf. Offline sein oder auf WLAN warten zählt nicht als Fehlversuch.
+- „Nur über WLAN“ folgt überall einer Regel (`UnmeteredNetwork`), auch hinter einem VPN.
+- **Fernseher streamen nur.** Downloads aus Versionen bis 0.9.0 löscht die App dort beim Start, der Hörfortschritt bleibt (`TvDownloads`).
 
 ## Schutz der Daten
 
@@ -126,6 +151,7 @@ Bleibt das Netz gleich, gilt die App erst nach zwei weiteren Fehlversuchen als o
 | `http://` nur an Server, die der Nutzer bestätigt hat | `net/CleartextGuardInterceptor` |
 | Zertifikatsfehler nur nach Zustimmung, nur für die Adressen des Kontos | `net/InsecureTls` |
 | Fremde Apps dürfen steuern, aber keine Titel lesen. Auto und Assistant erkennt die App am Namen und am System-Merkmal oder Signatur-Zertifikat. | `auto/CarAccess`, `auto/CallerCheck` |
+| Nichts geht in ein Cloud-Backup oder auf ein neues Gerät; dort wird die App neu eingerichtet | `AndroidManifest.xml`, `data_extraction_rules.xml` |
 | Das Diagnose-Log maskiert Passwörter, Tokens und Adressen | `diagnostics` |
 
 Was die App nach außen gibt, steht in der [Datenschutzerklärung](privacy-policy.md).

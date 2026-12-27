@@ -20,7 +20,7 @@ FARBEN = {
 # kaesten: id, x, y, breite, hoehe, farbe, zeilen (erste Zeile fett)
 # pfeile: von, nach, punkte, beschriftung, position der beschriftung, gestrichelt
 ARCHITEKTUR = dict(
-    datei="architektur", titel="Lauschig: Aufbau der App (Stand 0.9.0)", breite=1400, hoehe=900,
+    datei="architektur", titel="Lauschig: Aufbau der App (Stand 2026-12-27)", breite=1400, hoehe=900,
     bereiche=[
         (20, 60, 1360, 140, "Bedienung"),
         (20, 230, 1360, 240, "Modul :app"),
@@ -62,7 +62,7 @@ ARCHITEKTUR = dict(
 )
 
 FORTSCHRITT = dict(
-    datei="hoerfortschritt", titel="Lauschig: Weg des Hörfortschritts (Stand 0.9.0)", breite=1400, hoehe=640,
+    datei="hoerfortschritt", titel="Lauschig: Weg des Hörfortschritts (Stand 2026-12-27)", breite=1400, hoehe=640,
     bereiche=[
         (20, 60, 1360, 180, "1 · Beim Hören, auch ohne Verbindung"),
         (20, 270, 1360, 110, "2 · Was den Abgleich startet"),
