@@ -126,8 +126,9 @@ class ProgressSync(
     }
 
     /**
-     * The server has refused [session] for [REFUSED_KEPT_MS] (its title was deleted there): it is not sent any more. It
-     * stays unsynced, since the server does not have it, and counts in this device's statistics.
+     * The server has refused [session] for [REFUSED_KEPT_MS] (its title was deleted there, or this account may not open
+     * it): it is not sent any more. It stays unsynced, since the server does not have it, and counts in this device's
+     * statistics.
      */
     private suspend fun givenUp(session: LocalSessionEntity): Boolean {
         val since = stamps.get(refusedKey(session.serverId, session.id)) ?: return false
@@ -225,7 +226,7 @@ class ProgressSync(
         /** [SyncStamps] key: when the server first refused the session [id]. */
         private fun refusedKey(serverId: String, id: String) = "session_refused:$id:$serverId"
 
-        /** How long a refused session is sent again: a title can come back (a library that was away for a while). */
+        /** How long a refused session is sent again: a title can come back (a library that was away, access given again). */
         private const val REFUSED_KEPT_MS = 7 * 24 * 3_600_000L
 
         /** With less than this left the server marks a title finished by itself. */

@@ -35,18 +35,21 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * A small model of ABS 2.37.1's progress rules (`server/managers/PlaybackSessionManager.js` syncLocalSession and
+ * A small model of the progress rules of ABS 2.37.1 and 3.0.1, which are the same (`server/managers/PlaybackSessionManager.js` syncLocalSession and
  * `models/MediaProgress.js` applyProgressUpdate): an update stamps the progress with its own `lastUpdate`, else with the
  * server clock (a new row always gets the server clock); `isFinished: false` on a finished title throws the position
  * away; a finished title whose position changes is not finished any more, even if the same update says `isFinished: true`;
  * within the last ten seconds the server marks a title finished by itself. An uploaded local session overwrites the
- * progress unless that is newer than the session.
+ * progress unless that is newer than the session. Titles the account may not open are refused since 3.0 ([forbidden]).
  */
 private class AbsProgressServer(var clock: Long) : Dispatcher() {
     data class Row(var currentTime: Double, var duration: Double, var isFinished: Boolean, var hide: Boolean, var updatedAt: Long)
 
     val rows = HashMap<String, Row>()
     val log = mutableListOf<String>()
+
+    /** Titles this account has no access to (its libraries or tags): 403 for the progress, a refusal for each session. */
+    val forbidden = mutableSetOf<String>()
 
     /** The progress updates (counted from 0) that fail on the way. */
     private val failPatches = mutableSetOf<Int>()
@@ -64,6 +67,7 @@ private class AbsProgressServer(var clock: Long) : Dispatcher() {
                 log += "patch $id"
                 val b = Json.parseToJsonElement(request.body.readUtf8()).jsonObject
                 if (failPatches.remove(patches++)) return MockResponse().setResponseCode(502)
+                if (id in forbidden) return MockResponse().setResponseCode(403)
                 apply(id, b)
                 MockResponse().setResponseCode(200)
             }
@@ -73,8 +77,13 @@ private class AbsProgressServer(var clock: Long) : Dispatcher() {
                     val o = e.jsonObject
                     val id = o.getValue("libraryItemId").jsonPrimitive.content
                     log += "session $id"
-                    applySession(id, o)
-                    """{"id":"${o.getValue("id").jsonPrimitive.content}","success":true}"""
+                    val session = o.getValue("id").jsonPrimitive.content
+                    if (id in forbidden) {
+                        """{"id":"$session","success":false,"statusCode":403,"error":"User does not have access to this library item"}"""
+                    } else {
+                        applySession(id, o)
+                        """{"id":"$session","success":true}"""
+                    }
                 }
                 json("""{"results":[${results.joinToString(",")}]}""")
             }
@@ -182,6 +191,28 @@ class ProgressSyncAbsTest {
         sync().sync(s)
         assertTrue(abs.rows.getValue("li_1").isFinished)
         assertTrue(db.progressDao().get(s, "li_1")!!.isFinished)
+    }
+
+    /** Access to one title was taken away: nothing of it is lost here, the others sync, and it arrives once access is back. */
+    @Test fun aTitleWithoutAccess_keepsItsStateHere_andSyncsWhenAccessIsBack() = runTest {
+        abs.rows["li_1"] = AbsProgressServer.Row(600.0, 1200.0, false, false, updatedAt = 5_000)
+        abs.clock = 20_000
+        abs.forbidden += "li_1"
+        playedToTheEnd(at = 10_000)
+        db.progressDao().saveLocal(s, "li_2", 70.0, 1200.0, false, 10_000)
+        db.sessionDao().upsert(LocalSessionEntity("other", s, "li_2", 0.0, 70.0, 70.0, 9_000, 10_000))
+        sync().sync(s)
+        assertEquals(70.0, abs.rows.getValue("li_2").currentTime, 0.0)
+        assertEquals(600.0, abs.rows.getValue("li_1").currentTime, 0.0)
+        assertEquals(listOf("sess"), db.sessionDao().unsynced(s).map { it.id })
+        val local = db.progressDao().get(s, "li_1")!!
+        assertTrue(local.isFinished && local.dirty)
+        abs.forbidden.clear()
+        sync().sync(s)
+        assertTrue(abs.rows.getValue("li_1").isFinished)
+        assertEquals(1200.0, abs.rows.getValue("li_1").currentTime, 0.0)
+        assertTrue(db.sessionDao().unsynced(s).isEmpty())
+        assertFalse(db.progressDao().get(s, "li_1")!!.dirty)
     }
 
     /**
