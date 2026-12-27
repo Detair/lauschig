@@ -14,6 +14,7 @@
     <string name="reauth_banner">Sitzung abgelaufen – bitte erneut anmelden</string>
     <string name="reauth_action">Erneut anmelden</string>
     <string name="position_jump">Auf einem anderen Gerät weitergehört. Zurück zu %1$s?</string>
+    <string name="position_jump_title">„%1$s“ auf einem anderen Gerät weitergehört. Zurück zu %2$s?</string>
     <string name="position_jump_undo">Zurück</string>
     <string name="start_continue">Weiterhören</string>
     <string name="start_downloaded">Heruntergeladen</string>
@@ -107,9 +108,12 @@
     <string name="library_empty_series">Hier erscheinen Titel, die zu einer Serie gehören – nach Serien sortiert.</string>
     <string name="library_refresh">Bibliothek aktualisieren</string>
     <string name="library_refreshing">Bibliothek wird aktualisiert…</string>
+    <string name="library_refresh_offline">Dein Server ist gerade nicht erreichbar.</string>
+    <string name="library_first_load">Deine Bibliothek wird geladen…</string>
     <string name="filter_empty">Keine Titel mit diesem Filter</string>
     <string name="filter_reset">Filter zurücksetzen</string>
     <string name="state_loading">Wird geladen…</string>
+    <string name="state_retry">Erneut versuchen</string>
     <string name="filter_all">Alle</string>
     <string name="filter_audiobooks">Hörbücher</string>
     <string name="filter_radio_plays">Hörspiele</string>
@@ -164,6 +168,7 @@
     <string name="detail_description_less">Weniger</string>
     <string name="detail_chapters">Kapitel</string>
     <string name="detail_chapters_offline_hint">Kapitel verfügbar, sobald online</string>
+    <string name="detail_chapters_failed">Die Kapitel konnten nicht geladen werden.</string>
     <string name="detail_not_found">Dieses Buch ist nicht verfügbar.</string>
     <string name="detail_current_chapter_position">%1$s / %2$s</string>
     <string name="player_play">Abspielen</string>
@@ -345,6 +350,7 @@
     <string name="podcast_more_when_online">Weitere Episoden, sobald online</string>
     <string name="podcast_no_episodes">Keine Episoden vorhanden.</string>
     <string name="podcast_not_found">Dieser Podcast ist nicht verfügbar.</string>
+    <string name="podcast_load_failed">Die Episoden konnten nicht geladen werden.</string>
     <string name="podcast_episode_heard">Gehört</string>
     <string name="podcast_episode_left">noch %1$s</string>
     <string name="settings_auto_download">Neue Episoden automatisch laden</string>
@@ -465,7 +471,7 @@
     <string name="bookmark_delete">Lesezeichen löschen</string>
     <string name="bookmark_deleted">Lesezeichen gelöscht</string>
     <string name="bookmarks_empty">Noch keine Lesezeichen.</string>
-    <string name="bookmarks_local_only">Lesezeichen von Folgen bleiben auf diesem Gerät.</string>
+    <string name="bookmarks_local_only">Lesezeichen von Episoden bleiben auf diesem Gerät.</string>
     <string name="history_total">Insgesamt %s gehört</string>
     <string name="history_range">%1$s → %2$s</string>
     <string name="history_listened">%s gehört</string>
@@ -490,7 +496,7 @@
     <string name="logbook_undo">Rückgängig</string>
     <string name="logbook_time_range">%1$s – %2$s</string>
     <string name="logbook_approx">ca. %s</string>
-    <string name="logbook_sleep_timer">Schlaf-Timer</string>
+    <string name="logbook_sleep_timer">Sleep-Timer</string>
     <string name="logbook_finished">Zu Ende gehört</string>
     <string name="logbook_show_all">Alles anzeigen</string>
     <string name="logbook_settings_hint">Alles Gehörte, mit der Stelle zum Zurückspringen</string>
@@ -506,7 +512,7 @@
     <string name="player_tile_night">Nacht</string>
     <string name="player_sleep_off_description">Sleep-Timer: aus</string>
     <string name="player_sound_description">Klang: %1$s</string>
-    <string name="player_contents">Kapitel &amp; Wiedergabeliste</string>
+    <string name="player_contents">Kapitel &amp; Warteschlange</string>
     <string name="player_contents_current">Aktuell: Kap. %1$d / %2$d</string>
     <string name="player_contents_no_chapters">Warteschlange, Lesezeichen &amp; Logbuch</string>
     <string name="player_contents_chapters_empty">Dieser Titel hat keine Kapitel.</string>
@@ -612,8 +618,8 @@
     <string name="car_series">Serien</string>
     <string name="car_libraries">Bibliotheken</string>
     <string name="car_remaining">noch %1$s</string>
-    <string name="car_duration_h_min">%1$d h %2$d min</string>
-    <string name="car_duration_min">%1$d min</string>
+    <string name="car_duration_h_min">%1$d Std. %2$d Min.</string>
+    <string name="car_duration_min">%1$d Min.</string>
     <string name="car_volume">Band %1$s</string>
     <plurals name="car_seek_back">
         <item quantity="one">%d Sekunde zurück</item>
@@ -625,7 +631,7 @@
     </plurals>
     <string name="car_speed">Tempo %1$s×</string>
     <string name="car_sleep_off">Sleep-Timer aus</string>
-    <string name="car_sleep_minutes">Sleep-Timer: %1$d min</string>
+    <string name="car_sleep_minutes">Sleep-Timer: %1$d Min.</string>
     <string name="car_sleep_chapter">Sleep-Timer: Kapitelende</string>
     <string name="car_chapter_back">Kapitelanfang</string>
     <string name="car_chapter_next">Nächstes Kapitel</string>
@@ -985,8 +991,8 @@
     </string-array>
     <string name="stats_tile_period_longest">Längste Serie</string>
     <string name="stats_tile_active_days">Hörtage</string>
-    <string name="stats_history_loading">Hörhistorie wird geladen …</string>
-    <string name="stats_history_wifi">Die vollständige Hörhistorie wird im WLAN geladen.</string>
+    <string name="stats_history_loading">Logbuch wird geladen …</string>
+    <string name="stats_history_wifi">Das vollständige Logbuch wird im WLAN geladen.</string>
     <string name="stats_bar_tip">%1$s: %2$s</string>
     <string name="stats_bar_current">%1$s (%2$s)</string>
     <string name="stats_chart_none">Keine Hörzeit</string>
@@ -995,7 +1001,7 @@
     <string name="stats_chart_this_year">dieses Jahr</string>
     <string name="stats_chart_entry_current">%1$s (%2$s) %3$s</string>
     <string name="stats_history_load_now">Jetzt laden</string>
-    <string name="stats_history_failed">Hörhistorie unvollständig – erneut laden</string>
+    <string name="stats_history_failed">Logbuch unvollständig – erneut laden</string>
     <string name="stats_history_retry">Erneut laden</string>
     <!-- Erfolge -->
     <plurals name="achievement_hours_name">
@@ -1244,7 +1250,7 @@
     <string name="setup_unlock_title">Schutz aufheben</string>
     <string name="setup_unlock_intro">Melde dich als %1$s an. Der Schutz dieses Profils ist dann aufgehoben, und du wechselst hinein.</string>
     <string name="setup_error_unlock_other">Das ist ein anderes Konto. Es hat sich nichts geändert.</string>
-    <string name="setup_error_certificate">Das Zertifikat des Servers wurde nicht akzeptiert. Bei einem selbstsignierten Zertifikat kannst du oben ‚Zertifikatsfehler akzeptieren‘ einschalten.</string>
+    <string name="setup_error_certificate">Das Zertifikat des Servers wurde nicht akzeptiert. Bei einem selbstsignierten Zertifikat kannst du oben „Zertifikatsfehler akzeptieren“ einschalten.</string>
     <plurals name="pin_wrong">
         <item quantity="one">Falsche PIN. Noch ein Versuch bis zur Wartezeit.</item>
         <item quantity="other">Falsche PIN. Noch %d Versuche bis zur Wartezeit.</item>
@@ -1257,11 +1263,11 @@
         <item quantity="one">%d Minute</item>
         <item quantity="other">%d Minuten</item>
     </plurals>
-    <string name="server_qr_show">Server-Adressen als QR-Code</string>
+    <string name="server_qr_show">Serveradressen als QR-Code</string>
     <string name="server_qr_show_hint">Zum Einrichten eines weiteren Geräts</string>
-    <string name="server_qr_title">Server-Adressen</string>
-    <string name="server_qr_description">QR-Code mit den Server-Adressen</string>
-    <string name="server_qr_only_addresses">Enthält nur die Server-Adressen, kein Konto und kein Passwort.</string>
+    <string name="server_qr_title">Serveradressen</string>
+    <string name="server_qr_description">QR-Code mit den Serveradressen</string>
+    <string name="server_qr_only_addresses">Enthält nur die Serveradressen, kein Konto und kein Passwort.</string>
     <string name="server_qr_how">Auf dem neuen Gerät: bei der Einrichtung „QR-Code scannen“ antippen.</string>
     <string name="server_qr_close">Schließen</string>
     <string name="server_qr_scan">QR-Code scannen</string>
@@ -1272,8 +1278,8 @@
     <string name="server_qr_note_camera_refused">Ohne Kamera-Zugriff kannst du die Adressen weiter von Hand eintragen.</string>
     <string name="server_qr_error_not_a_code">Das ist kein Server-Code von Lauschig.</string>
     <string name="server_qr_error_version">Dieser Code stammt von einer anderen Lauschig-Version.</string>
-    <string name="server_qr_error_no_address">Der Code enthält keine Server-Adresse.</string>
-    <string name="server_qr_error_bad_address">Der Code enthält keine gültige Server-Adresse.</string>
+    <string name="server_qr_error_no_address">Der Code enthält keine Serveradresse.</string>
+    <string name="server_qr_error_bad_address">Der Code enthält keine gültige Serveradresse.</string>
     <string name="server_qr_error_credentials">Der Code enthält Zugangsdaten in der Adresse. Er wird nicht übernommen.</string>
     <string name="server_qr_error_too_long">Der Code ist zu lang.</string>
     <!-- Google TV -->
@@ -1305,7 +1311,7 @@
     <string name="tv_player_extend_hint">OK drücken zum Weiterhören</string>
     <string name="tv_player_slower">Langsamer</string>
     <string name="tv_player_faster">Schneller</string>
-    <string name="tv_player_more_hint">Runter: Kapitel, Tempo und Schlaf-Timer</string>
+    <string name="tv_player_more_hint">Runter: Kapitel, Tempo und Sleep-Timer</string>
     <string name="tv_settings_switch_profile">Profil wechseln</string>
     <string name="tv_settings_profile_active">Aktiv: %1$s</string>
     <string name="tv_settings_profile_hint">Wer hört? Auch zum Hinzufügen eines Profils</string>

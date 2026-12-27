@@ -259,4 +259,18 @@ class ItemDetailViewModelTest {
         assertEquals(DownloadUi.Failed(R.string.download_error_storage_full), v.await { it.found }.download)
         assertNotNull(v)
     }
+
+    @Test fun aFailedFetch_isShown_andRetryFetchesAgain() = runTest {
+        seed(loaded = false)
+        loadFails = true
+        val v = vm()
+        assertTrue("nothing read yet: not \"not available\"", v.state.value.opening)
+        val failed = v.await { it.detailsFailed }
+        assertTrue(failed.found && !failed.detailsLoading && !failed.opening)
+        loadFails = false
+        v.retry()
+        awaitLoads(2)
+        v.await { !it.detailsFailed }
+        assertEquals(2, loadCalls.size)
+    }
 }

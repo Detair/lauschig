@@ -63,6 +63,10 @@ class ProgressActions(
         if (loaded) player.seekTo(0.0)
     }
 
+    /** Back to [positionSec], where this device was before another one went on (a title that is not loaded; nothing starts). */
+    suspend fun returnTo(serverId: String, itemId: String, positionSec: Double) =
+        write(serverId, itemId) { it.copy(currentTimeSec = positionSec, isFinished = false) }
+
     /** Hidden from "continue listening"; the position stays. Listening again shows it again. */
     suspend fun hideFromContinue(serverId: String, itemId: String) {
         val row = progress.get(serverId, itemId) ?: return

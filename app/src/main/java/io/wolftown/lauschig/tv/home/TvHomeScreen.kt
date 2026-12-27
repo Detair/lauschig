@@ -48,6 +48,7 @@ import io.wolftown.lauschig.tv.common.bringIntoReach
 import io.wolftown.lauschig.tv.common.requestFocusWhenPlaced
 import io.wolftown.lauschig.tv.nav.LocalRailHasFocus
 import io.wolftown.lauschig.ui.common.ItemSummary
+import io.wolftown.lauschig.ui.common.LibraryRefreshViewModel
 import io.wolftown.lauschig.ui.common.LocalOfflineDimming
 import io.wolftown.lauschig.ui.connection.ConnectionStatusViewModel
 import io.wolftown.lauschig.ui.discover.DiscoverViewModel
@@ -71,10 +72,11 @@ fun TvHomeRoute(
     start: StartViewModel = hiltViewModel(),
     discover: DiscoverViewModel = hiltViewModel(),
     connection: ConnectionStatusViewModel = hiltViewModel(),
+    library: LibraryRefreshViewModel = hiltViewModel(),
 ) {
     val state by start.state.collectAsStateWithLifecycle()
     val discoverState by discover.state.collectAsStateWithLifecycle()
-    val syncing by discover.syncing.collectAsStateWithLifecycle()
+    val syncing by library.syncing.collectAsStateWithLifecycle()
     val needsReauth by app.needsReauth.collectAsStateWithLifecycle()
     val serverId by app.serverId.collectAsStateWithLifecycle()
     // "Continue" may have moved on while the page was away, as on the phone.
@@ -87,7 +89,7 @@ fun TvHomeRoute(
         state = state,
         series = discoverState.series,
         online = online,
-        onRetry = rememberReconnectThenRefresh(online, connection::reconnect, discover::refreshLibrary),
+        onRetry = rememberReconnectThenRefresh(online, connection::reconnect, library::refreshLibrary),
         // An episode's tile opens its podcast, as on the phone.
         onOpenItem = { onOpenItem(PlayableKey.parse(it).libraryItemId) },
         onOpenSeries = onOpenSeries,

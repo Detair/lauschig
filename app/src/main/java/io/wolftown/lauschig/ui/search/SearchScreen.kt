@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridScope
@@ -28,6 +29,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -45,14 +47,17 @@ import io.wolftown.lauschig.catalog.Facet
 import io.wolftown.lauschig.db.entities.LibraryKind
 import io.wolftown.lauschig.ui.common.CoverTile
 import io.wolftown.lauschig.ui.common.EmptyState
+import io.wolftown.lauschig.ui.common.FacetChips
 import io.wolftown.lauschig.ui.common.FilterEmptyState
 import io.wolftown.lauschig.ui.common.ItemActionsSheet
 import io.wolftown.lauschig.ui.common.ItemActionsViewModel
 import io.wolftown.lauschig.ui.common.ItemSummary
 import io.wolftown.lauschig.ui.common.KindFilterChips
 import io.wolftown.lauschig.ui.common.LoadingState
+import io.wolftown.lauschig.ui.common.dropKeyboardOnDrag
 import io.wolftown.lauschig.ui.common.full
 import io.wolftown.lauschig.ui.common.header
+import io.wolftown.lauschig.ui.common.rememberMenuItem
 import io.wolftown.lauschig.ui.nav.BrowseKind
 import io.wolftown.lauschig.ui.theme.Spacing
 
@@ -61,14 +66,22 @@ fun SearchRoute(
     onOpenItem: (itemId: String) -> Unit,
     onOpenBrowse: (BrowseKind, String) -> Unit,
     modifier: Modifier = Modifier,
+    /** A term another part of the app wants searched, until [onRequestedQueryShown]. */
+    requestedQuery: String? = null,
+    onRequestedQueryShown: () -> Unit = {},
     viewModel: SearchViewModel = hiltViewModel(),
     actions: ItemActionsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val query by viewModel.query.collectAsStateWithLifecycle()
-    var menuFor by remember { mutableStateOf<ItemSummary?>(null) }
+    var menuFor by rememberMenuItem()
     val openItem: (String) -> Unit = { viewModel.submit(); onOpenItem(it) }
-    val autoFocus = remember { viewModel.takeInitialFocus() }
+    val autoFocus = remember { viewModel.takeInitialFocus() && requestedQuery == null }
+    LaunchedEffect(requestedQuery) {
+        if (requestedQuery == null) return@LaunchedEffect
+        viewModel.setQuery(requestedQuery)
+        onRequestedQueryShown()
+    }
     SearchScreen(
         state, viewModel::setQuery, viewModel::submit, viewModel::setKinds,
         onRecent = { viewModel.setQuery(it); viewModel.submit() },
@@ -99,11 +112,18 @@ fun SearchScreen(
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     LaunchedEffect(autoFocus) { if (autoFocus) focus.requestFocus() }
-    var titlesExpanded by remember { mutableStateOf(false) }
-    var expandedFacets by remember { mutableStateOf(emptySet<String>()) }
-    val expandFacet: (String) -> Unit = { expandedFacets = expandedFacets + it }
+    // The sections shown in full, and the search they belong to: they stay so when the user comes back from a hit or turns
+    // the device, and another search starts short again.
+    var expanded by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    var expandedFor by rememberSaveable { mutableStateOf("") }
+    val isExpanded: (String) -> Boolean = { expandedFor == state.resultsFor && it in expanded }
+    val expand: (String) -> Unit = {
+        expanded = if (expandedFor == state.resultsFor) expanded + it else listOf(it)
+        expandedFor = state.resultsFor
+    }
 
-    Column(modifier.fillMaxSize()) {
+    // Above the keyboard: also the last hit and the "nothing found" text are to be seen while it is up.
+    Column(modifier.fillMaxSize().imePadding()) {
         OutlinedTextField(
             value = query,
             onValueChange = onQuery,
@@ -125,7 +145,7 @@ fun SearchScreen(
             contentPadding = PaddingValues(start = Spacing.gutter, end = Spacing.gutter, bottom = Spacing.l),
             horizontalArrangement = Arrangement.spacedBy(Spacing.tileGap),
             verticalArrangement = Arrangement.spacedBy(Spacing.tileGap),
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().dropKeyboardOnDrag(),
         ) {
             if (state.query.isBlank()) {
                 if (state.recent.isNotEmpty()) {
@@ -156,32 +176,31 @@ fun SearchScreen(
             } else {
                 if (state.titles.isNotEmpty()) {
                     header("titlesHeader", R.string.search_titles)
-                    val shown = if (titlesExpanded) state.titles else state.titles.take(TITLES_COLLAPSED)
+                    val shown = if (isExpanded("titles")) state.titles else state.titles.take(TITLES_COLLAPSED)
                     items(shown, key = { it.key }, contentType = { "tile" }) { item ->
                         CoverTile(item, onClick = { onOpenItem(item.id) }, onLongClick = { onMenu(item) }, onPlay = { onPlay(item.id) })
                     }
                     if (shown.size < state.titles.size) {
                         full("titlesMore") {
-                            TextButton(onClick = { titlesExpanded = true }, modifier = Modifier.testTag("showAllTitles")) {
+                            TextButton(onClick = { expand("titles") }, modifier = Modifier.testTag("showAllTitles")) {
                                 Text(pluralStringResource(R.plurals.search_show_all_titles, state.titles.size, state.titles.size))
                             }
                         }
                     }
                 }
-                facets("authors", R.string.search_authors, state.authors, BrowseKind.AUTHOR, onOpenBrowse, "authors" in expandedFacets, expandFacet)
-                facets("narrators", R.string.search_narrators, state.narrators, BrowseKind.NARRATOR, onOpenBrowse, "narrators" in expandedFacets, expandFacet)
-                facets("series", R.string.search_series, state.series, BrowseKind.SERIES, onOpenBrowse, "series" in expandedFacets, expandFacet)
-                facets("genres", R.string.search_genres, state.genres, BrowseKind.GENRE, onOpenBrowse, "genres" in expandedFacets, expandFacet)
-                facets("tags", R.string.search_tags, state.tags, BrowseKind.TAG, onOpenBrowse, "tags" in expandedFacets, expandFacet)
+                facets("authors", R.string.search_authors, state.authors, BrowseKind.AUTHOR, onOpenBrowse, isExpanded("authors"), expand)
+                facets("narrators", R.string.search_narrators, state.narrators, BrowseKind.NARRATOR, onOpenBrowse, isExpanded("narrators"), expand)
+                facets("series", R.string.search_series, state.series, BrowseKind.SERIES, onOpenBrowse, isExpanded("series"), expand)
+                facets("genres", R.string.search_genres, state.genres, BrowseKind.GENRE, onOpenBrowse, isExpanded("genres"), expand)
+                facets("tags", R.string.search_tags, state.tags, BrowseKind.TAG, onOpenBrowse, isExpanded("tags"), expand)
             }
         }
     }
 }
 
 private const val TITLES_COLLAPSED = 6
-private const val FACETS_COLLAPSED = 12
 
-/** Section of chips ("name · count"), the first [FACETS_COLLAPSED] until expanded by the "+n" chip; tapping one opens the matching entity page. */
+/** Section of chips ("name · count", see [FacetChips]); tapping one opens the matching entity page. */
 private fun LazyGridScope.facets(
     key: String, title: Int, list: List<Facet>, kind: BrowseKind, onOpen: (BrowseKind, String) -> Unit,
     expanded: Boolean, onExpand: (String) -> Unit,
@@ -189,12 +208,6 @@ private fun LazyGridScope.facets(
     if (list.isEmpty()) return
     header("${key}Header", title)
     full(key) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
-            val shown = if (expanded) list else list.take(FACETS_COLLAPSED)
-            shown.forEach { f -> AssistChip(onClick = { onOpen(kind, f.name) }, label = { Text("${f.name} · ${f.count}") }) }
-            if (shown.size < list.size) {
-                AssistChip(onClick = { onExpand(key) }, label = { Text(stringResource(R.string.search_more_chip, list.size - shown.size)) })
-            }
-        }
+        FacetChips(list, onOpen = { onOpen(kind, it) }, expanded = expanded, onExpand = { onExpand(key) }, label = { "${it.name} · ${it.count}" })
     }
 }

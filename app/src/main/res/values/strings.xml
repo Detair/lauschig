@@ -14,6 +14,7 @@
     <string name="reauth_banner">Session expired – please sign in again</string>
     <string name="reauth_action">Sign in again</string>
     <string name="position_jump">Continued on another device. Go back to %1$s?</string>
+    <string name="position_jump_title">“%1$s” continued on another device. Go back to %2$s?</string>
     <string name="position_jump_undo">Undo</string>
     <string name="start_continue">Continue listening</string>
     <string name="start_downloaded">Downloaded</string>
@@ -107,9 +108,12 @@
     <string name="library_empty_series">Titles that belong to a series show up here, sorted by series.</string>
     <string name="library_refresh">Refresh library</string>
     <string name="library_refreshing">Refreshing library…</string>
+    <string name="library_refresh_offline">Your server cannot be reached right now.</string>
+    <string name="library_first_load">Loading your library…</string>
     <string name="filter_empty">No titles with this filter</string>
     <string name="filter_reset">Reset filter</string>
     <string name="state_loading">Loading…</string>
+    <string name="state_retry">Try again</string>
     <string name="filter_all">All</string>
     <string name="filter_audiobooks">Audiobooks</string>
     <string name="filter_radio_plays">Radio plays</string>
@@ -164,6 +168,7 @@
     <string name="detail_description_less">Less</string>
     <string name="detail_chapters">Chapters</string>
     <string name="detail_chapters_offline_hint">Chapters available once online</string>
+    <string name="detail_chapters_failed">The chapters could not be loaded.</string>
     <string name="detail_not_found">This book is not available.</string>
     <string name="detail_current_chapter_position">%1$s / %2$s</string>
     <string name="player_play">Play</string>
@@ -345,6 +350,7 @@
     <string name="podcast_more_when_online">More episodes once online</string>
     <string name="podcast_no_episodes">No episodes to show.</string>
     <string name="podcast_not_found">This podcast is not available.</string>
+    <string name="podcast_load_failed">The episodes could not be loaded.</string>
     <string name="podcast_episode_heard">Heard</string>
     <string name="podcast_episode_left">%1$s left</string>
     <string name="settings_auto_download">Download new episodes automatically</string>

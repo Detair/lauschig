@@ -82,12 +82,13 @@ class VoicePlayerTest {
         assertEquals(1, playing)
     }
 
-    @Test fun nothingFound_playsNothing_andSaysNothing() {
+    @Test fun nothingFound_playsNothing_andNamesTheWords() {
         runBlocking { CarTestData.seed(db) }
         var playing = 0
-        voice().playFromSearch("zzz unbekannt", null) { playing++ }
-        // Nothing to wait for that would say it is over: a second is far more than the search over the seeded titles takes.
-        runUntil(maxMs = 1_000) { false }
+        val missed = mutableListOf<String>()
+        voice().playFromSearch(" zzz unbekannt ", null, onNothing = { missed += it }) { playing++ }
+        runUntil { missed.isNotEmpty() }
+        assertEquals(listOf("zzz unbekannt"), missed)
         assertEquals(emptyList<String>(), plays)
         assertEquals(0, playing)
     }

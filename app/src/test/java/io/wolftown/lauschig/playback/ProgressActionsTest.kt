@@ -299,4 +299,18 @@ class ProgressActionsTest {
         assertEquals(listOf(ProgressEntry.StartOver), progressEntries(finished.copy(currentTimeSec = 0.0), offline = true))
         assertEquals(listOf(ProgressEntry.MarkFinished, ProgressEntry.StartOver), progressEntries(started.copy(hideFromContinue = true), offline = true))
     }
+
+    /** "Back" after another device went on with a title that is not loaded: the old place again, newest for the sync, and silence. */
+    @Test fun returnTo_putsThePositionBack_andPlaysNothing() = runTest {
+        seed()
+        db.progressDao().mergeFromServer(listOf(ProgressEntity(s, "b1", 3600.0, 3600.0, true, now + 5)))
+        actions().returnTo(s, "b1", 60.0)
+        val p = db.progressDao().get(s, "b1")!!
+        assertEquals(60.0, p.currentTimeSec, 0.0)
+        assertFalse(p.isFinished)
+        assertTrue(p.dirty)
+        assertTrue("newer than what it replaces", p.lastUpdate > now + 5)
+        assertEquals(1, syncs)
+        assertFalse(player.playWhenReady)
+    }
 }

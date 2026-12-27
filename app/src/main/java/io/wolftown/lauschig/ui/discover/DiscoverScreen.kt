@@ -4,7 +4,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,7 +20,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -34,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,17 +50,22 @@ import io.wolftown.lauschig.ui.common.CoverArt
 import io.wolftown.lauschig.ui.common.CoverShapes
 import io.wolftown.lauschig.ui.common.CoverTile
 import io.wolftown.lauschig.ui.common.EmptyState
+import io.wolftown.lauschig.ui.common.FacetChips
 import io.wolftown.lauschig.ui.common.FilterEmptyState
 import io.wolftown.lauschig.ui.common.ItemActionsSheet
 import io.wolftown.lauschig.ui.common.ItemActionsViewModel
 import io.wolftown.lauschig.ui.common.ItemSummary
 import io.wolftown.lauschig.ui.common.KindFilterChips
+import io.wolftown.lauschig.ui.common.LibraryRefreshViewModel
 import io.wolftown.lauschig.ui.common.LoadingState
+import io.wolftown.lauschig.ui.common.LocalOfflineDimming
 import io.wolftown.lauschig.ui.common.LocalServerBaseUrl
+import io.wolftown.lauschig.ui.common.PullToRefreshPage
 import io.wolftown.lauschig.ui.common.SectionTitle
 import io.wolftown.lauschig.ui.common.coverModel
 import io.wolftown.lauschig.ui.common.full
 import io.wolftown.lauschig.ui.common.header
+import io.wolftown.lauschig.ui.common.rememberMenuItem
 import io.wolftown.lauschig.ui.nav.BrowseKind
 import io.wolftown.lauschig.ui.theme.Spacing
 
@@ -72,14 +76,16 @@ fun DiscoverRoute(
     modifier: Modifier = Modifier,
     viewModel: DiscoverViewModel = hiltViewModel(),
     actions: ItemActionsViewModel = hiltViewModel(),
+    library: LibraryRefreshViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
-    var menuFor by remember { mutableStateOf<ItemSummary?>(null) }
+    val refreshing by library.refreshing.collectAsStateWithLifecycle()
+    val firstLoad by library.firstLoad.collectAsStateWithLifecycle()
+    var menuFor by rememberMenuItem()
     DiscoverScreen(
         state, viewModel::setKinds, viewModel::setSort, onOpenItem, onOpenBrowse,
-        modifier = modifier, onPlay = actions::play, onMenu = { menuFor = it }, onRefresh = viewModel::refreshLibrary,
-        refreshing = refreshing,
+        modifier = modifier, onPlay = actions::play, onMenu = { menuFor = it }, onRefresh = library::refreshLibrary,
+        refreshing = refreshing, firstLoad = firstLoad && !LocalOfflineDimming.current,
     )
     menuFor?.let { ItemActionsSheet(it, onDismiss = { menuFor = null }, onOpenDetails = onOpenItem, viewModel = actions) }
 }
@@ -98,13 +104,17 @@ fun DiscoverScreen(
     onRefresh: () -> Unit = {},
     /** A refresh started from here is running (the button shows it and does not start another). */
     refreshing: Boolean = false,
-) {
+    /** The library is being fetched for the first time: an empty page says that it is on its way. */
+    firstLoad: Boolean = false,
+) = PullToRefreshPage(refreshing, onRefresh, modifier.fillMaxSize()) {
+    var genresExpanded by rememberSaveable { mutableStateOf(false) }
+    var tagsExpanded by rememberSaveable { mutableStateOf(false) }
     LazyVerticalGrid(
         columns = GridCells.Adaptive(120.dp),
         contentPadding = PaddingValues(start = Spacing.gutter, end = Spacing.gutter, top = Spacing.s, bottom = Spacing.l),
         horizontalArrangement = Arrangement.spacedBy(Spacing.tileGap),
         verticalArrangement = Arrangement.spacedBy(Spacing.tileGap),
-        modifier = modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize(),
     ) {
         full("kinds") { KindFilterChips(state.availableKinds, state.selectedKinds, onKinds, Modifier.padding(horizontal = 0.dp)) }
         if (state.loading) {
@@ -116,7 +126,8 @@ fun DiscoverScreen(
         } else if (state.recent.isEmpty() && state.series.isEmpty() && state.genres.isEmpty() && state.tags.isEmpty() &&
             state.authors.isEmpty() && state.all.isEmpty()
         ) {
-            full("empty") {
+            if (firstLoad) full("firstLoad") { LoadingState(text = stringResource(R.string.library_first_load)) }
+            else full("empty") {
                 EmptyState(
                     Icons.Rounded.Explore, stringResource(R.string.discover_empty), Modifier.testTag("discoverEmpty"),
                     supporting = stringResource(R.string.discover_empty_hint),
@@ -158,17 +169,13 @@ fun DiscoverScreen(
         if (state.genres.isNotEmpty()) {
             header("genresHeader", R.string.discover_genres)
             full("genres") {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
-                    state.genres.forEach { g -> AssistChip(onClick = { onOpenBrowse(BrowseKind.GENRE, g.name) }, label = { Text(g.name) }) }
-                }
+                FacetChips(state.genres, onOpen = { onOpenBrowse(BrowseKind.GENRE, it) }, expanded = genresExpanded, onExpand = { genresExpanded = true })
             }
         }
         if (state.tags.isNotEmpty()) {
             header("tagsHeader", R.string.discover_tags)
             full("tags") {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
-                    state.tags.forEach { t -> AssistChip(onClick = { onOpenBrowse(BrowseKind.TAG, t.name) }, label = { Text(t.name) }) }
-                }
+                FacetChips(state.tags, onOpen = { onOpenBrowse(BrowseKind.TAG, it) }, expanded = tagsExpanded, onExpand = { tagsExpanded = true })
             }
         }
         if (state.authors.isNotEmpty()) {

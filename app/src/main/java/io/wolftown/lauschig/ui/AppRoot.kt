@@ -30,6 +30,7 @@ import io.wolftown.lauschig.ui.common.LocalNetworkViewModel
 import io.wolftown.lauschig.ui.common.LocalOfflineDimming
 import io.wolftown.lauschig.ui.common.LocalServerBaseUrl
 import io.wolftown.lauschig.ui.common.PositionJumpSnackbar
+import io.wolftown.lauschig.ui.common.PositionJumpViewModel
 import io.wolftown.lauschig.ui.nav.AccountPages
 import io.wolftown.lauschig.ui.nav.AccountPagesScope
 import io.wolftown.lauschig.ui.nav.AppNavHost
@@ -49,6 +50,7 @@ import io.wolftown.lauschig.ui.nav.isOnSetup
 import io.wolftown.lauschig.ui.nav.isOnYearReview
 import io.wolftown.lauschig.ui.nav.navigateToTab
 import io.wolftown.lauschig.ui.nav.openDetailsFromPlayer
+import io.wolftown.lauschig.ui.nav.openSearch
 import io.wolftown.lauschig.ui.nav.rememberPlayerLayer
 import io.wolftown.lauschig.ui.nav.route
 import io.wolftown.lauschig.ui.nav.underPlayer
@@ -99,6 +101,9 @@ fun AppRoot(
     onOpenHandled: () -> Unit = {},
     linkRequest: String? = null,
     onLinkHandled: () -> Unit = {},
+    /** Words to open the search with (a voice request that found nothing to play). */
+    searchRequest: String? = null,
+    onSearchHandled: () -> Unit = {},
     links: LinkViewModel = hiltViewModel(),
     whatsNew: WhatsNewViewModel = hiltViewModel(),
     previousAccount: PreviousAccountViewModel = hiltViewModel(),
@@ -111,6 +116,7 @@ fun AppRoot(
     signedIn: Boolean? = null,
     logbookJumps: io.wolftown.lauschig.ui.logbook.LogbookJumpsHolder = hiltViewModel(),
     appMessages: AppMessagesHolder = hiltViewModel(),
+    jumps: PositionJumpViewModel = hiltViewModel(),
 ) {
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
@@ -169,6 +175,20 @@ fun AppRoot(
                         is LinkTarget.Message -> scope.launch { snackbarHost.showSnackbar(resources.getString(target.text)) }
                     }
                     onLinkHandled()
+                }
+
+                LaunchedEffect(searchRequest, signedIn) {
+                    val words = searchRequest ?: return@LaunchedEffect
+                    when (incomingGate(signedIn)) {
+                        IncomingGate.WAIT -> return@LaunchedEffect
+                        IncomingGate.DROP -> Unit
+                        // Not over a sign-in that is open on top of the app (another profile).
+                        IncomingGate.OPEN -> if (navController.currentDestination?.hasRoute<Setup>() != true) {
+                            navController.closePlayer()
+                            navController.openSearch(words)
+                        }
+                    }
+                    onSearchHandled()
                 }
 
                 // Back from the browser with no form there to take it (a process death and no saved page): one opens for it.
@@ -274,7 +294,7 @@ fun AppRoot(
                     profiles.shown(outcome)
                 }
             }
-            PositionJumpSnackbar(viewModel.jumpBus, viewModel.player, serverId, snackbarHost)
+            PositionJumpSnackbar(viewModel.jumpBus, viewModel.player, serverId, snackbarHost, jumps::titleOf, jumps::goBack)
             io.wolftown.lauschig.ui.logbook.LogbookJumpSnackbar(logbookJumps.jumps, snackbarHost)
             AppMessageSnackbar(appMessages.messages, snackbarHost)
             downloadPrompt?.let {

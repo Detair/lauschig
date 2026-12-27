@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -56,6 +57,7 @@ import io.wolftown.lauschig.ui.common.EmptyState
 import io.wolftown.lauschig.ui.common.LoadingState
 import io.wolftown.lauschig.ui.common.LocalOfflineDimming
 import io.wolftown.lauschig.ui.common.PageHeader
+import io.wolftown.lauschig.ui.common.dropKeyboardOnDrag
 
 @Composable
 fun DownloadsRoute(onBack: () -> Unit, onOpenItem: (key: String) -> Unit, viewModel: DownloadsViewModel = hiltViewModel()) {
@@ -120,7 +122,7 @@ fun DownloadsScreen(
     var confirmDelete by rememberSaveable { mutableStateOf<String?>(null) }
     var confirmFinished by rememberSaveable { mutableStateOf(false) }
     // One list from the title to the last download: in landscape or with large text the head alone fills the screen.
-    LazyColumn(modifier.fillMaxSize().testTag("downloadsScreen")) {
+    LazyColumn(modifier.fillMaxSize().imePadding().dropKeyboardOnDrag().testTag("downloadsScreen")) {
         item("header", contentType = "head") {
             Column {
                 PageHeader(stringResource(R.string.downloads_title), onBack)

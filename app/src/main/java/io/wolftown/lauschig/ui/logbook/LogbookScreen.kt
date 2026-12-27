@@ -22,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,7 +70,7 @@ fun LogbookScreen(
     onLoadOlder: () -> Unit = {},
     onJump: (LogbookItem, fromStart: Boolean) -> Unit = { _, _ -> },
 ) {
-    var open by remember { mutableStateOf<LogbookItem?>(null) }
+    var open by rememberSaveable { mutableStateOf<String?>(null) } // the entry's id
     Column(modifier.fillMaxSize().testTag("logbookScreen")) {
         PageHeader(stringResource(R.string.logbook_title), onBack)
         if (state.canFilter) {
@@ -112,7 +113,7 @@ fun LogbookScreen(
                         )
                     }
                     items(day.items, key = { "log:${it.entry.id}" }, contentType = { "logbook" }) { item ->
-                        LogbookRow(item, withTitle = true, onOpen = { open = item }, onJump = { onJump(item, it) })
+                        LogbookRow(item, withTitle = true, onOpen = { open = item.entry.id }, onJump = { onJump(item, it) })
                     }
                 }
                 if (state.hasOlder) {
@@ -125,5 +126,5 @@ fun LogbookScreen(
             }
         }
     }
-    open?.let { item -> LogbookEntrySheet(item, onJump = { onJump(item, it) }, onDismiss = { open = null }) }
+    open?.let { id -> state.days.firstNotNullOfOrNull { day -> day.items.firstOrNull { it.entry.id == id } } }?.let { item -> LogbookEntrySheet(item, onJump = { onJump(item, it) }, onDismiss = { open = null }) }
 }

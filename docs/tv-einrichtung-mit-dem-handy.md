@@ -14,7 +14,7 @@ Der Fernseher zeigt einen QR-Code und eine vierstellige Zahl. Das Handy scannt d
 | Was nie zum Fernseher geht | dein Passwort, die Anmeldung des Handys, WLAN-Namen |
 | Wohin das Passwort geht | nur an deinen Server, und nur an die Adresse, über die die App gerade verbunden ist |
 | Weg zum Fernseher | verschlüsselt und direkt im Heimnetz vom Handy zum Fernseher; kein Server dazwischen, nie über das Internet |
-| Rückfrage | Der Fernseher zeigt die Server-Adressen und fragt, bevor er etwas tut. Höchstens 60 Sekunden, der Fokus steht auf „Abbrechen“. |
+| Rückfrage | Der Fernseher zeigt die Serveradressen und fragt, bevor er etwas tut. Höchstens 60 Sekunden, der Fokus steht auf „Abbrechen“. |
 | Neu anmelden am Fernseher | Das Formular für „PIN vergessen“ und „neu anmelden“ zeigt die Adressen des Servers, nur zum Lesen. So siehst du, wohin das Passwort geht. |
 | Rechte der Anmeldung | alle Rechte des Kontos, bei einem Admin also Admin-Rechte |
 | Wer liest den Code | nur der Scanner in „Fernseher einrichten“; ein Link von außen öffnet nichts |
@@ -52,7 +52,7 @@ Klappt etwas nicht, sagen Handy und Fernseher warum. Am Fernseher wählst du „
    3. Ist die App gerade mit dem Server dieses Kontos verbunden? Sonst geht nichts weg.
 3. Das Handy meldet sich mit dem Benutzernamen des Kontos und dem getippten Passwort **selbst** bei seinem Server an. Es nimmt nur die Adresse, über die die App gerade verbunden ist. Diese Verbindung beachtet die WLAN-Bindung des Kontos und bestätigte `http://`-Adressen. Eine andere Adresse versucht es nicht.
 4. Der Server legt dabei eine neue, eigene Sitzung an. Ihr Refresh-Token ist für den Fernseher bestimmt.
-5. Das Handy verschlüsselt die Server-Adressen und dieses Token mit dem Schlüssel aus dem Code und schickt genau ein Paket an den Fernseher.
+5. Das Handy verschlüsselt die Serveradressen und dieses Token mit dem Schlüssel aus dem Code und schickt genau ein Paket an den Fernseher.
 6. Der Fernseher entschlüsselt das Paket und fragt nach (siehe Ablauf, Schritt 8). Erst nach „Einrichten“ tauscht er das Token beim Server gegen eigene Zugangsschlüssel. Dann antwortet er dem Handy mit einem Byte.
 7. Sagt die Antwort nicht „angemeldet“, versucht das Handy, die neue Sitzung am Server zu beenden (nächster Abschnitt).
 
@@ -138,7 +138,7 @@ Regeln für den Klartext:
 
 1. `local` und `public` dürfen fehlen. Mindestens eine Adresse muss da sein.
 2. Eine Adresse steht so da wie im Einrichtungsformular: mit `http://` oder `https://`, mit Port und Pfad, ohne `/` am Ende. Es gelten dieselben Regeln wie beim [Server-QR-Code](server-qr-code.md): kein Benutzer in der Adresse, kein `?…`, kein `#…`.
-3. Jede Adresse hat höchstens 200 Zeichen, gemessen nach dem Vereinheitlichen (zum Beispiel ohne `/` am Ende). Der Fernseher zeigt sie in seiner Rückfrage; eine längere würde den Hinweis und die Knöpfe vom Bildschirm schieben. Echte Server-Adressen sind viel kürzer. Das Handy schickt ein solches Paket gar nicht erst.
+3. Jede Adresse hat höchstens 200 Zeichen, gemessen nach dem Vereinheitlichen (zum Beispiel ohne `/` am Ende). Der Fernseher zeigt sie in seiner Rückfrage; eine längere würde den Hinweis und die Knöpfe vom Bildschirm schieben. Echte Serveradressen sind viel kürzer. Das Handy schickt ein solches Paket gar nicht erst.
 4. `refresh` ist nicht leer.
 5. Unbekannte Felder verwirft der Fernseher.
 6. Weil der Block immer 2048 Bytes hat, verrät die Länge des Pakets nichts über Token oder Adressen.
@@ -210,7 +210,7 @@ Entschieden beim Bau am 2026-11-20, ergänzt nach der Sicherheitsprüfung am 202
 | E14 | SSO-Konten können den Fernseher noch nicht einrichten. | Der Weg über zwei Geräte ist noch nicht geprüft. |
 | E15 | Vor dem Senden fragt das Handy keine Profil-PIN. | Es fragt das Passwort des Kontos. Das ist die stärkere Frage. |
 | E16 | Ein Code gilt für ein angenommenes Paket und höchstens 5 Minuten. | Einmal-Schlüssel. Bei einem Fehler scannt man neu. |
-| E17 | Der Fernseher fragt nach, bevor er etwas tut: Er zeigt die Server-Adressen aus dem Paket (unverschlüsselte markiert) und wartet höchstens 60 Sekunden. Der Fokus steht auf „Abbrechen“. Erst nach „Einrichten“ spricht er mit dem Server. | Der Absender eines Pakets ist nicht geprüft. Ohne Rückfrage könnte jeder im Netz, der den Code sieht, den Fernseher an einem fremden Server anmelden. Mit der Rückfrage braucht es dafür die Fernbedienung. Wer blind bestätigt, ist nicht geschützt. |
+| E17 | Der Fernseher fragt nach, bevor er etwas tut: Er zeigt die Serveradressen aus dem Paket (unverschlüsselte markiert) und wartet höchstens 60 Sekunden. Der Fokus steht auf „Abbrechen“. Erst nach „Einrichten“ spricht er mit dem Server. | Der Absender eines Pakets ist nicht geprüft. Ohne Rückfrage könnte jeder im Netz, der den Code sieht, den Fernseher an einem fremden Server anmelden. Mit der Rückfrage braucht es dafür die Fernbedienung. Wer blind bestätigt, ist nicht geschützt. |
 | E18 | Nur private IPv4-Adressen, nur über WLAN oder Kabel, nie über Mobilfunk oder VPN, kein Auflösen von Namen. | „Nur im Heimnetz“ ist eine Regel im Code, keine Absicht. |
 | E19 | Die Antwort des Fernsehers ist nur ein Hinweis. Bei allem außer „angemeldet“ versucht das Handy, die Sitzung zu beenden (zweiter Tausch, dann Abmelden mit dem aktuellen Token). Gelingt das nicht nachweislich, sagt das Handy es. | Audiobookshelf meldet nur mit dem aktuellen Token ab. |
 | E20 | Das Passwort geht nur an die Adresse, über die die App gerade verbunden ist, und nur, wenn das Handy in einem WLAN oder Kabelnetz ist. Ist die App offline, gibt es keine Übergabe. | Die lokale Adresse ist oft unverschlüsselt. In einem fremden Netz könnte ein anderes Gerät unter dieser Adresse antworten. |
@@ -244,7 +244,7 @@ Bekannte Grenzen:
 | Ein Gerät im Netz stört | Es kann die Verbindungen zum Fernseher blockieren oder den Code verbrauchen. Dann bleibt das Tippen. |
 | Keine Antwort vom Fernseher | Das Handy beendet die Sitzung, wie oben beschrieben. Hatte sich der Fernseher doch angemeldet, verliert er die Anmeldung wieder. Er merkt das erst, wenn er neue Zugangsschlüssel braucht, nach etwa einer Stunde, und fragt dann nach einer neuen Anmeldung. Dieses Formular wird getippt. Darum: Ist der Fernseher trotzdem angemeldet, melde ihn in seinen Einstellungen ab und richte ihn neu ein. Dann zeigt er wieder die Seite mit dem Code. Das Verhalten des Servers ist geprüft am Quelltext von Audiobookshelf am 2026-11-20. |
 | Beenden nicht nachweisbar | Hat ein fremder Empfänger das Token schon zweimal getauscht oder ist der Server nicht erreichbar, bleibt die Sitzung vielleicht offen. Das Handy sagt es. |
-| Fremdes Paket zuerst | Die Rückfrage am Fernseher kann dein Paket nicht von einem fremden unterscheiden, das zuerst ankommt, während du am Handy noch tippst. Der einzige Hinweis ist die angezeigte Server-Adresse. Meldet das Handy danach, dass es den Fernseher nicht erreicht, obwohl der Fernseher angemeldet ist, melde den Fernseher ab. |
+| Fremdes Paket zuerst | Die Rückfrage am Fernseher kann dein Paket nicht von einem fremden unterscheiden, das zuerst ankommt, während du am Handy noch tippst. Der einzige Hinweis ist die angezeigte Serveradresse. Meldet das Handy danach, dass es den Fernseher nicht erreicht, obwohl der Fernseher angemeldet ist, melde den Fernseher ab. |
 | Cast | Ungeprüft: ob ein Gerät im Netz per Cast eine nachgemachte Code-Seite über die echte legen kann. Das braucht ein echtes Gerät. |
 | Android 17 | verlangt für Verbindungen im Heimnetz eine eigene Berechtigung („Geräte in der Nähe“), auf Handy und Fernseher. Lauschig fragt vor dem Scannen und vor dem Code danach. Ohne sie bleibt das Tippen. Auf einem Gerät mit Android 17 noch ungeprüft. |
 | Selbstsigniertes Zertifikat | Der Fernseher bekommt die Ausnahme „Zertifikatsfehler akzeptieren“ nicht mit. Das Handy sagt es vor der Passworteingabe; einrichten geht mit der Fernbedienung. |

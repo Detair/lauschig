@@ -186,13 +186,13 @@ class AppScaffoldTest {
             LauschigTheme {
                 val host = remember { SnackbarHostState() }
                 AppScaffold(ONLINE, miniPlayer = {}, snackbarHostState = host) { Text("content") }
-                PositionJumpSnackbar(bus, player, serverId = "srv", hostState = host)
+                PositionJumpSnackbar(bus, player, serverId = "srv", hostState = host, titleOf = { _, key -> "Title of $key" }, goBack = { _, _ -> })
             }
         }
         bus.emit(PositionJump("other", 10.0, 500.0)) // another item: not shown while book1 is loaded
         bus.emit(PositionJump("book1", fromSec = 3_725.0, toSec = 4_000.0))
         rule.waitUntil(5_000) { rule.onAllNodesWithText("Undo").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithText("Continued on another device. Go back to 1:02:05?").assertIsDisplayed()
+        rule.onNodeWithText("“Title of book1” continued on another device. Go back to 1:02:05?").assertIsDisplayed()
 
         rule.onNodeWithText("Undo").performClick()
         rule.waitUntil(5_000) { player.absSeeks.isNotEmpty() }
@@ -203,21 +203,24 @@ class AppScaffoldTest {
     }
 
     @Test
-    fun positionJump_withNoLoadedItem_undoStartsPlaybackAtOldPosition() {
+    fun positionJump_withNoLoadedItem_undoPutsThePlaceBack_andPlaysNothing() {
         val bus = PositionJumpBus()
         val player = FakePlayer()
+        val back = mutableListOf<Pair<String, PositionJump>>()
         rule.setContent {
             LauschigTheme {
                 val host = remember { SnackbarHostState() }
                 AppScaffold(ONLINE, miniPlayer = {}, snackbarHostState = host) { Text("content") }
-                PositionJumpSnackbar(bus, player, serverId = "srv", hostState = host)
+                PositionJumpSnackbar(bus, player, serverId = "srv", hostState = host, titleOf = { _, _ -> null }, goBack = { sid, jump -> back += sid to jump })
             }
         }
         bus.emit(PositionJump("book2", fromSec = 60.0, toSec = 900.0))
         rule.waitUntil(5_000) { rule.onAllNodesWithText("Undo").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("Continued on another device. Go back to 01:00?").assertIsDisplayed()
         rule.onNodeWithText("Undo").performClick()
-        rule.waitUntil(5_000) { player.plays.isNotEmpty() }
-        assertEquals(Triple("srv", "book2", 60.0), player.plays.single())
+        rule.waitUntil(5_000) { back.isNotEmpty() }
+        assertEquals("srv" to PositionJump("book2", 60.0, 900.0), back.single())
+        assertEquals(0, player.plays.size)
     }
 
     @Test

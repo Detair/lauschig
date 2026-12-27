@@ -150,6 +150,7 @@ fun TvPlayerScreen(
     onExtendSleep: () -> Unit,
     onBack: () -> Unit = {},
 ) {
+    if (state.opening) return TvMessage(stringResource(R.string.tv_loading))
     if (state.itemId == null) {
         TvMessage(stringResource(R.string.tv_player_nothing), stringResource(R.string.tv_back), onBack)
         return

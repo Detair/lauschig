@@ -50,11 +50,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -67,6 +63,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.wolftown.lauschig.R
 import io.wolftown.lauschig.ui.common.EmptyState
+import io.wolftown.lauschig.ui.common.dropKeyboardOnDrag
 import io.wolftown.lauschig.ui.detail.ChapterRow
 import io.wolftown.lauschig.ui.detail.ChapterSearch
 import io.wolftown.lauschig.ui.detail.chapterItems
@@ -100,7 +97,7 @@ class PlayerContents(
 fun initialContentsTab(hasChapters: Boolean): ContentsTab = if (hasChapters) ContentsTab.Chapters else ContentsTab.Queue
 
 /**
- * The wide banner under the player's tiles: "Kapitel & Wiedergabeliste" with the current chapter ("Aktuell: Kap. 3 / 12"),
+ * The wide banner under the player's tiles: "Kapitel & Warteschlange" with the current chapter ("Aktuell: Kap. 3 / 12"),
  * opening the [ContentsSheet].
  */
 @Composable
@@ -214,15 +211,6 @@ private fun ChaptersTab(chapters: List<ChapterRow>, query: String, onQuery: (Str
         list.scrollToItem(if (filtering) 0 else currentTop)
     }
     val focus = LocalFocusManager.current
-    // Dragging the hits down lets the keyboard go, so the whole list shows.
-    val dropKeyboard = remember(focus) {
-        object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.UserInput && available.y != 0f) focus.clearFocus()
-                return Offset.Zero
-            }
-        }
-    }
     // With the keyboard up the sheet's window ends above it, so the list does too (emulator, with and without this
     // padding: the sheet stays 85 % of the window and moves up a little). The padding keeps the hits visible should a
     // window not shrink.
@@ -240,7 +228,7 @@ private fun ChaptersTab(chapters: List<ChapterRow>, query: String, onQuery: (Str
                 )
             }
         } else {
-            LazyColumn(Modifier.fillMaxWidth().weight(1f).nestedScroll(dropKeyboard).testTag("chapterList"), state = list, verticalArrangement = Arrangement.Top) {
+            LazyColumn(Modifier.fillMaxWidth().weight(1f).dropKeyboardOnDrag().testTag("chapterList"), state = list, verticalArrangement = Arrangement.Top) {
                 chapterItems(shown, onChapter, numbered = filtering)
             }
         }

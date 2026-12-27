@@ -52,6 +52,7 @@ import io.wolftown.lauschig.tv.common.TvCoverCard
 import io.wolftown.lauschig.tv.common.TvMessage
 import io.wolftown.lauschig.tv.common.TvSeriesCard
 import io.wolftown.lauschig.tv.home.rememberReconnectThenRefresh
+import io.wolftown.lauschig.ui.common.LibraryRefreshViewModel
 import io.wolftown.lauschig.ui.common.LocalOfflineDimming
 import io.wolftown.lauschig.ui.connection.ConnectionStatusViewModel
 import io.wolftown.lauschig.ui.discover.DiscoverSort
@@ -73,9 +74,10 @@ fun TvLibraryRoute(
     onOpenSeries: (String) -> Unit,
     discover: DiscoverViewModel = hiltViewModel(),
     connection: ConnectionStatusViewModel = hiltViewModel(),
+    library: LibraryRefreshViewModel = hiltViewModel(),
 ) {
     val state by discover.state.collectAsStateWithLifecycle()
-    val syncing by discover.syncing.collectAsStateWithLifecycle()
+    val syncing by library.syncing.collectAsStateWithLifecycle()
     var showSeries by rememberSaveable { mutableStateOf(false) }
     HidePodcasts(state.availableKinds, state.selectedKinds, discover::setKinds)
     val online = !LocalOfflineDimming.current
@@ -87,7 +89,7 @@ fun TvLibraryRoute(
         onOpenItem = onOpenItem,
         onOpenSeries = onOpenSeries,
         online = online,
-        onRetry = rememberReconnectThenRefresh(online, connection::reconnect, discover::refreshLibrary),
+        onRetry = rememberReconnectThenRefresh(online, connection::reconnect, library::refreshLibrary),
         syncing = syncing,
     )
 }

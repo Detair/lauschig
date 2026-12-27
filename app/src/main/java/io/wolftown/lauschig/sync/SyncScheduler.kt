@@ -19,7 +19,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
@@ -63,8 +66,10 @@ class SyncScheduler @Inject constructor(
         schedulePeriodic(wm)
     }
 
-    override fun nowRunning(): Flow<Boolean> =
-        WorkManager.getInstance(context).getWorkInfosForUniqueWorkFlow(NOW).map { infos -> infos.any { !it.state.isFinished } }.distinctUntilChanged()
+    // WorkManager opens its database when first asked for: not on the main thread, where the start page collects this.
+    override fun nowRunning(): Flow<Boolean> = flow {
+        emitAll(WorkManager.getInstance(context).getWorkInfosForUniqueWorkFlow(NOW))
+    }.map { infos -> infos.any { !it.state.isFinished } }.distinctUntilChanged().flowOn(Dispatchers.Default)
 
     private fun schedulePeriodic(wm: WorkManager) {
         // UPDATE keeps the rhythm of an existing schedule, but an install from before [SyncWorker.KEY_BACKGROUND] gets it too.

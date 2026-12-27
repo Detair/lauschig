@@ -32,11 +32,13 @@ class PositionJumpKeyTest {
         assertNull(jumpToShow(listOf(jump), "pod"))
     }
 
-    @Test fun undo_loadedEpisode_seeks_otherwisePlaysTheKey() {
+    @Test fun undo_loadedEpisode_seeks_anyOtherOnlyGetsItsPlaceBack() {
         val player = KeyPlayer()
-        undoPositionJump(jump, player, PlayerUiState(itemId = key), "srv")
+        val back = mutableListOf<Pair<String, PositionJump>>()
+        undoPositionJump(jump, player, PlayerUiState(itemId = key), "srv") { s, j -> back += s to j }
         assertEquals(listOf(100.0), player.seeks)
-        undoPositionJump(jump, player, PlayerUiState(itemId = "pod"), "srv")
-        assertEquals(listOf(Triple("srv", key, 100.0)), player.plays)
+        undoPositionJump(jump, player, PlayerUiState(itemId = "pod"), "srv") { s, j -> back += s to j }
+        assertEquals(listOf("srv" to jump), back)
+        assertEquals(emptyList<Any>(), player.plays)
     }
 }

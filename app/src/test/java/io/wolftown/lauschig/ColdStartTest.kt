@@ -2,6 +2,7 @@ package io.wolftown.lauschig
 
 import android.content.Context
 import android.os.Looper
+import androidx.work.testing.WorkManagerTestInitHelper
 import org.robolectric.Shadows.shadowOf
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -222,6 +223,7 @@ class ColdStartTest {
     private lateinit var audio: File
 
     @Before fun seed() {
+        WorkManagerTestInitHelper.initializeTestWorkManager(ApplicationProvider.getApplicationContext())
         hilt.inject()
         val context = ApplicationProvider.getApplicationContext<Context>()
         val serverId = runBlocking { accounts.account.first()!!.serverId }

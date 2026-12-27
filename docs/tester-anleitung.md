@@ -4,13 +4,13 @@ Stand: 2026-11-29. Teil A geht mit jeder Version ab 0.6.0. Teil B braucht Versio
 
 Fehler und Auffälligkeiten bitte als [Issue auf GitHub](https://github.com/Detair/lauschig/issues) melden oder direkt an Fabian. Hilfreich: Gerät, Android-Version, was du getan hast, was du erwartet hast, was passiert ist. Am Handy dazu das Diagnose-Log (Einstellungen → Über → Diagnose-Log teilen).
 
-## Teil A: Server-Adressen per QR-Code (zwei Handys oder Handy und Tablet, ab Version 0.6.0)
+## Teil A: Serveradressen per QR-Code (zwei Handys oder Handy und Tablet, ab Version 0.6.0)
 
 Du brauchst: zwei Android-Geräte (Android 9 oder neuer) und ein Konto auf einem Audiobookshelf-Server.
 
 1. Auf beiden Geräten die aktuelle APK von <https://github.com/Detair/lauschig/releases> installieren.
 2. Gerät 1: anmelden wie gewohnt (Adressen, Benutzername, Passwort).
-3. Gerät 1: Einstellungen → Verbindungsstatus → „Server-Adressen als QR-Code“. Der Code bleibt offen.
+3. Gerät 1: Einstellungen → Verbindungsstatus → „Serveradressen als QR-Code“. Der Code bleibt offen.
 4. Gerät 2: App zum ersten Mal starten, bei der Einrichtung „QR-Code scannen“ antippen und die Kamera erlauben.
 5. Gerät 2 auf den Code von Gerät 1 richten.
 
@@ -44,7 +44,7 @@ Mit einem Rechner geht es auch über `adb install lauschig-0.9.0.apk`.
 1. **Einrichten:** mit dem Handy (siehe unten) oder Adressen, Benutzername und Passwort mit der Fernbedienung tippen.
 2. **Start:** Reihen „Weiterhören“, „Nächster Band“, „Neu hinzugefügt“, „Serien“.
 3. **Stöbern:** Bibliothek, Serie, Titelseite, Suche.
-4. **Player:** OK = Pause/Weiter, links/rechts = spulen, runter = Kapitel, Tempo, Schlaf-Timer.
+4. **Player:** OK = Pause/Weiter, links/rechts = spulen, runter = Kapitel, Tempo, Sleep-Timer.
 5. **Einstellungen:** Profil wechseln, PIN, „Bild aus nach“, Verbindung, Abmelden.
 
 ### Prüfliste
@@ -62,7 +62,7 @@ Bitte jede Zeile kurz beantworten. Die ersten Fragen kann kein Emulator beantwor
 | 7 | **Langer Lauf:** eine Stunde am Stück hören. Startet der Bildschirmschoner? Läuft der Ton weiter? Geht der Fernseher oder das Gerät von selbst in den Ruhezustand? Nach welcher Zeit? | |
 | 8 | **Bild aus:** Wird die Player-Seite nach der eingestellten Zeit schwarz? Kommt das Bild mit einer Taste zurück, ohne dass die Wiedergabe pausiert oder spult? | |
 | 9 | Zur Startseite des Fernsehers wechseln, während Ton läuft: Zeigt das System eine Wiedergabe-Karte? Führt sie zurück in den Player? | |
-| 10 | Schlaf-Timer auf 15 Minuten: Blendet der Ton aus? Verlängert OK während des Ausblendens? | |
+| 10 | Sleep-Timer auf 15 Minuten: Blendet der Ton aus? Verlängert OK während des Ausblendens? | |
 | 11 | Gerät aus- und wieder einschalten: Ist man noch angemeldet? Geht „Weiterhören“ an der richtigen Stelle weiter? | |
 | 12 | Mit zwei Profilen: Fragt der Fernseher beim Start „Wer hört?“ Fragt ein Profil mit PIN die PIN? | |
 | 13 | Suche mit der Tastatur des Fernsehers und, falls vorhanden, mit der Sprach-Eingabe der Tastatur. | |
@@ -112,7 +112,7 @@ Bitte jede Zeile kurz beantworten.
 | C2 | Beim Hören ein Kapitel weiter springen, weiterhören. Erwartet: ab dem Sprung ein neuer Eintrag. | |
 | C3 | Einen Eintrag antippen → „Ab Anfang dieses Eintrags hören“. Erwartet: Die Wiedergabe springt dorthin, unten steht „Zu … gesprungen“. | |
 | C4 | Direkt danach „Rückgängig“ antippen. Erwartet: die Stelle von vorher. | |
-| C5 | Den Schlaf-Timer auslaufen lassen. Erwartet: Der Eintrag trägt „Schlaf-Timer“. | |
+| C5 | Den Sleep-Timer auslaufen lassen. Erwartet: Der Eintrag trägt „Sleep-Timer“. | |
 | C6 | Die App aus „Zuletzt verwendet“ wischen, neu öffnen, im Logbuch zu einem Eintrag springen. Erwartet: Es spielt ab dieser Stelle. | |
 | C7 | Auf einem zweiten Gerät oder in der Weboberfläche hören, dann das Logbuch öffnen (Einstellungen → Logbuch). Erwartet: Der Eintrag des anderen Geräts erscheint, die Stelle vielleicht mit „ca.“. | |
 | C8 | Abmelden oder ein Profil hinzufügen. Im Formular: Steht vor jeder Adresse die Auswahl `http://` / `https://`, und steht im leeren Feld ein Beispiel? | |
@@ -122,4 +122,24 @@ Bitte jede Zeile kurz beantworten.
 | C12 | WLAN am Gerät ausschalten (Mobilfunk an). Erwartet: nach wenigen Sekunden die öffentliche Adresse. | |
 | C13 | Im WLAN bleiben und den lokalen Zugang zum Server kappen (zum Beispiel den Port sperren). Erwartet: nach spätestens etwa zwei bis drei Minuten die öffentliche Adresse; ein laufender Stream spielt weiter oder startet von selbst neu. | |
 | C14 | Den lokalen Zugang wieder öffnen. Erwartet: nach spätestens etwa zwei Minuten wieder die lokale Adresse. | |
+| | Gerät und Android-Version | |
+
+## Teil D: Navigation, Laden und Suche (Handy oder Tablet, nächste Version)
+
+Du brauchst: ein Android-Gerät und ein Konto auf einem Audiobookshelf-Server. Für D9 ein zweites Gerät mit demselben Konto.
+
+Bitte jede Zeile kurz beantworten. Stand 2026-12-27: Diese Punkte laufen in automatischen Tests, auf einem echten Gerät sind sie ungeprüft.
+
+| Nr. | Was du tust und was passieren soll | Ergebnis |
+|---|---|---|
+| D1 | Auf einer Titelseite sehr schnell zweimal auf Zurück im Kopf der Seite tippen. Erwartet: genau eine Seite zurück, nie ein leerer Bildschirm. | |
+| D2 | Android 13 oder neuer: vom Rand langsam nach innen wischen und halten. Erwartet: Die Seite darunter wird schon sichtbar; Loslassen geht zurück, Zurückschieben bricht ab. | |
+| D3 | Startseite, neben „Weiterhören“ auf „Alle“ tippen. Erwartet: Bibliothek mit dem Reiter „Am Hören“. | |
+| D4 | Neu anmelden und sofort in die Bibliothek gehen. Erwartet: „Deine Bibliothek wird geladen…“, bis die ersten Titel da sind. | |
+| D5 | Startseite, Bibliothek und Entdecken nach unten ziehen. Erwartet: Der Kreis dreht sich, bis der Abgleich fertig ist. Im Flugmodus nach wenigen Sekunden: „Dein Server ist gerade nicht erreichbar.“ | |
+| D6 | In der Suche „Alle … Titel anzeigen“ antippen, einen Treffer öffnen, zurück. Erwartet: Die Liste ist noch ausgeklappt. | |
+| D7 | In der Suche und unter Downloads bei offener Tastatur zum letzten Eintrag rollen. Erwartet: Die Tastatur geht zu, der letzte Eintrag ist ganz zu sehen. | |
+| D8 | Per Google Assistant einen Titel verlangen, den es nicht gibt. Erwartet: Die Suche öffnet sich mit deinen Worten. Am Fernseher: eine Meldung. | |
+| D9 | Auf dem zweiten Gerät einen Titel weiterhören, der hier nicht geladen ist, dann hier die App öffnen. Erwartet: Der Hinweis nennt den Titel. „Zurück“ setzt nur die Stelle zurück, es spielt nichts los. | |
+| D10 | Ein Menü oder einen Filter öffnen und das Gerät drehen. Erwartet: Menü und Filter bleiben. | |
 | | Gerät und Android-Version | |

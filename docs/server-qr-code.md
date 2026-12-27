@@ -1,4 +1,4 @@
-# Server-Adressen als QR-Code
+# Serveradressen als QR-Code
 
 Stand: 2026-11-15
 
@@ -8,7 +8,7 @@ Ein angemeldetes Gerät zeigt die Adressen seines Audiobookshelf-Servers als QR-
 
 | | |
 |---|---|
-| Zeigen | Einstellungen → Verbindungsstatus → „Server-Adressen als QR-Code“ (nur mit angemeldetem Konto) |
+| Zeigen | Einstellungen → Verbindungsstatus → „Serveradressen als QR-Code“ (nur mit angemeldetem Konto) |
 | Scannen | Einrichtungsformular (erste Einrichtung und „Profil hinzufügen“) → „QR-Code scannen“. Nicht bei „PIN vergessen“: dort steht die Adresse fest. |
 | Inhalt | nur die lokale und die öffentliche Adresse des Servers |
 | Nie im Code | Benutzername, Passwort, Token, Profilname, WLAN-Namen |
@@ -48,8 +48,8 @@ lauschig://server?v=1&local=http%3A%2F%2F192.168.1.20%3A13378&public=https%3A%2F
 |---|---|
 | ein anderer QR-Code (Webseite, WLAN, …) oder ein Teil kommt doppelt vor | „Das ist kein Server-Code von Lauschig.“ |
 | `v` fehlt oder ist nicht `1` | „Dieser Code stammt von einer anderen Lauschig-Version.“ |
-| keine Adresse | „Der Code enthält keine Server-Adresse.“ |
-| Adresse ohne `http://` oder `https://`, mit `?…` oder `#…`, mit Leerzeichen oder kaputter Kodierung | „Der Code enthält keine gültige Server-Adresse.“ |
+| keine Adresse | „Der Code enthält keine Serveradresse.“ |
+| Adresse ohne `http://` oder `https://`, mit `?…` oder `#…`, mit Leerzeichen oder kaputter Kodierung | „Der Code enthält keine gültige Serveradresse.“ |
 | Adresse mit eingebettetem Benutzer (`https://name:passwort@…`) | „Der Code enthält Zugangsdaten in der Adresse. Er wird nicht übernommen.“ |
 | mehr als 1024 Zeichen | „Der Code ist zu lang.“ |
 

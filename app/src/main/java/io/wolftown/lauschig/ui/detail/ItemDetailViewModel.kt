@@ -29,6 +29,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -98,6 +99,12 @@ data class ItemDetailUiState(
     val chapters: List<ChapterRow> = emptyList(),
     /** A title of the device library: plays without a server, has no download. */
     val isLocal: Boolean = false,
+    /** Nothing has been read yet: neither the title nor "not available" can be shown. */
+    val opening: Boolean = false,
+    /** The chapters are being fetched from the server. */
+    val detailsLoading: Boolean = false,
+    /** Fetching the chapters failed; [ItemDetailViewModel.retry] tries again. */
+    val detailsFailed: Boolean = false,
 )
 
 /** Detail screen data from Room; the network is only used for one background [loadDetails] when details are missing. */
@@ -129,7 +136,8 @@ class ItemDetailViewModel(
 
     @Volatile private var serverId: String? = null
     @Volatile private var chapterStarts: List<Double> = emptyList()
-    private var load = Load.IDLE
+    private val load = MutableStateFlow(Load.IDLE)
+    private val retries = MutableStateFlow(0)
 
     private val online: Flow<Boolean> = connection.map { it is ConnectionState.Online }.distinctUntilChanged()
     /** A device title lives on the device library's pseudo server and never needs the account. */
@@ -137,18 +145,18 @@ class ItemDetailViewModel(
     private val account = if (isLocal) flowOf(DeviceLibrary.SERVER_ID) else accountStore.account.map { it?.serverId }.distinctUntilChanged()
 
     init {
-        // One attempt per screen instance; only a failed attempt is retried, and only when the inputs change (e.g. offline -> online).
+        // One attempt per screen instance; only a failed attempt is retried, and only when the inputs change (e.g. offline -> online) or on [retry].
         viewModelScope.launch {
             account.flatMapLatest { sid ->
-                if (sid == null) flowOf(Triple(null, false, false))
-                else combine(online, itemDao.observeItem(sid, itemId).map { it?.item?.detailsLoaded }.distinctUntilChanged()) { on, loaded ->
-                    Triple(sid, on, loaded == false)
+                if (sid == null) flowOf(LoadInputs(null, online = false, missing = false, retry = 0))
+                else combine(online, itemDao.observeItem(sid, itemId).map { it?.item?.detailsLoaded }.distinctUntilChanged(), retries) { on, loaded, retry ->
+                    LoadInputs(sid, on, loaded == false, retry)
                 }
             }.distinctUntilChanged().collect { (sid, on, missing) ->
-                if (sid != null && on && missing && !isLocal && (load == Load.IDLE || load == Load.FAILED)) {
-                    load = Load.RUNNING
+                if (sid != null && on && missing && !isLocal && (load.value == Load.IDLE || load.value == Load.FAILED)) {
+                    load.value = Load.RUNNING
                     launch {
-                        load = try {
+                        load.value = try {
                             loadDetails(sid, itemId); Load.DONE
                         } catch (e: CancellationException) {
                             throw e
@@ -167,14 +175,14 @@ class ItemDetailViewModel(
         .flatMapLatest { sid ->
             serverId = sid
             if (sid == null) flowOf(ItemDetailUiState())
-            else combine(itemDao.observeItem(sid, itemId), downloads.observe(sid, itemId), playerSlice, online) { d, dl, p, on ->
-                if (d == null) ItemDetailUiState(itemId = itemId, online = on) else build(d, dl, p, on)
+            else combine(itemDao.observeItem(sid, itemId), downloads.observe(sid, itemId), playerSlice, online, load) { d, dl, p, on, load ->
+                if (d == null) ItemDetailUiState(itemId = itemId, online = on) else build(d, dl, p, on, load)
             }
         }
         .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ItemDetailUiState(itemId = itemId))
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ItemDetailUiState(itemId = itemId, opening = true))
 
-    private fun build(d: ItemWithDetails, dl: DownloadProgress?, p: PlayerSlice, online: Boolean): ItemDetailUiState {
+    private fun build(d: ItemWithDetails, dl: DownloadProgress?, p: PlayerSlice, online: Boolean, load: Load): ItemDetailUiState {
         val item = d.item
         val progress = d.progress
         val downloaded = dl?.state == DownloadState.COMPLETE
@@ -229,6 +237,8 @@ class ItemDetailViewModel(
             online = online,
             chapters = rows,
             isLocal = isLocal,
+            detailsLoading = online && !isLocal && !item.detailsLoaded && (load == Load.IDLE || load == Load.RUNNING),
+            detailsFailed = online && !isLocal && !item.detailsLoaded && load == Load.FAILED,
         )
     }
 
@@ -259,6 +269,11 @@ class ItemDetailViewModel(
         code == "storage_full" -> R.string.download_error_storage_full
         code == "http_404" -> R.string.download_error_not_found
         else -> R.string.download_error_generic
+    }
+
+    /** Fetches the chapters again after a failure. */
+    fun retry() {
+        retries.value++
     }
 
     /** Hauptknopf: "Listen again" restarts at 0, otherwise the saved progress is used. */
@@ -299,6 +314,9 @@ class ItemDetailViewModel(
         viewModelScope.launch { block(sid) }
     }
 }
+
+/** What decides whether the details are fetched; a new [retry] number asks again. */
+private data class LoadInputs(val sid: String?, val online: Boolean, val missing: Boolean, val retry: Int)
 
 private data class PlayerSlice(val isThis: Boolean, val chapterIndex: Int, val positionSec: Double)
 

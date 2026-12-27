@@ -52,6 +52,8 @@ import io.wolftown.lauschig.ui.nav.Library
 import io.wolftown.lauschig.ui.nav.Logbook
 import io.wolftown.lauschig.ui.logbook.LogbookRoute
 import io.wolftown.lauschig.ui.nav.Search
+import io.wolftown.lauschig.ui.nav.back
+import io.wolftown.lauschig.ui.nav.open
 import io.wolftown.lauschig.ui.podcast.ItemDetailEntry
 import kotlinx.serialization.Serializable
 
@@ -166,9 +168,9 @@ fun ListDetailPane(
         }
         list(
             PaneOpener(
-                openItem = { outer.navigate(ItemDetail(it)) },
-                openBrowse = { k, n -> outer.navigate(Browse(k, n)) },
-                openCollection = { outer.navigate(Collection(it)) },
+                openItem = { outer.open(host, ItemDetail(it)) },
+                openBrowse = { k, n -> outer.open(host, Browse(k, n)) },
+                openCollection = { outer.open(host, Collection(it)) },
             ),
         )
         return
@@ -243,23 +245,23 @@ fun AdoptOuterPageIntoPane(outer: NavHostController, twoPane: Boolean = remember
 
 /** The app's pages inside the detail pane; everything they open stays in the pane. */
 fun NavGraphBuilder.appPaneGraph(pane: NavHostController) {
-    composable<ItemDetail> {
+    composable<ItemDetail> { page ->
         ItemDetailEntry(
-            onBack = { pane.popBackStack() },
-            onOpenItem = { pane.navigate(ItemDetail(it)) },
-            onOpenBrowse = { kind, name -> pane.navigate(Browse(kind, name)) },
-            onOpenLogbook = { pane.navigate(Logbook(it)) },
+            onBack = { pane.back(page) },
+            onOpenItem = { pane.open(page, ItemDetail(it)) },
+            onOpenBrowse = { kind, name -> pane.open(page, Browse(kind, name)) },
+            onOpenLogbook = { pane.open(page, Logbook(it)) },
         )
     }
-    composable<Logbook> { LogbookRoute(onBack = { pane.popBackStack() }) }
-    composable<Browse> {
+    composable<Logbook> { page -> LogbookRoute(onBack = { pane.back(page) }) }
+    composable<Browse> { page ->
         BrowseRoute(
-            onBack = { pane.popBackStack() },
-            onOpenItem = { pane.navigate(ItemDetail(it)) },
-            onOpenBrowse = { kind, name -> pane.navigate(Browse(kind, name)) },
+            onBack = { pane.back(page) },
+            onOpenItem = { pane.open(page, ItemDetail(it)) },
+            onOpenBrowse = { kind, name -> pane.open(page, Browse(kind, name)) },
         )
     }
-    composable<Collection> { CollectionRoute(onBack = { pane.popBackStack() }, onOpenItem = { pane.navigate(ItemDetail(it)) }) }
+    composable<Collection> { page -> CollectionRoute(onBack = { pane.back(page) }, onOpenItem = { pane.open(page, ItemDetail(it)) }) }
 }
 
 @Composable

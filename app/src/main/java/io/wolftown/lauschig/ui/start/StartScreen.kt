@@ -64,6 +64,7 @@ import io.wolftown.lauschig.ui.common.CoverTile
 import io.wolftown.lauschig.ui.common.EmptyState
 import io.wolftown.lauschig.ui.common.ItemActionsSheet
 import io.wolftown.lauschig.ui.common.ItemSummary
+import io.wolftown.lauschig.ui.common.LibraryRefreshViewModel
 import io.wolftown.lauschig.ui.common.LoadingState
 import io.wolftown.lauschig.ui.common.LocalOfflineDimming
 import io.wolftown.lauschig.ui.common.LocalServerBaseUrl
@@ -73,6 +74,7 @@ import io.wolftown.lauschig.ui.common.SeeAllButton
 import io.wolftown.lauschig.ui.common.StatePage
 import io.wolftown.lauschig.ui.common.UNAVAILABLE_ALPHA
 import io.wolftown.lauschig.ui.common.coverModel
+import io.wolftown.lauschig.ui.common.rememberMenuItem
 import io.wolftown.lauschig.ui.extras.listenedText
 import io.wolftown.lauschig.ui.review.YearReviewCard
 import io.wolftown.lauschig.ui.review.YearReviewCardViewModel
@@ -103,6 +105,8 @@ fun StartRoute(
     modifier: Modifier = Modifier,
     onOpenSettings: () -> Unit = {},
     onOpenLibrary: () -> Unit = {},
+    /** "See all" of "Continue listening". */
+    onOpenInProgress: () -> Unit = onOpenLibrary,
     onOpenDiscover: () -> Unit = {},
     onOpenStats: () -> Unit = {},
     /** Where the notice of a new achievement shows (the app's host); null: none. */
@@ -116,11 +120,13 @@ fun StartRoute(
     viewModel: StartViewModel = hiltViewModel(),
     notices: AchievementNoticeViewModel = hiltViewModel(),
     reviewCard: YearReviewCardViewModel = hiltViewModel(),
+    library: LibraryRefreshViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val playingId by viewModel.playingId.collectAsStateWithLifecycle()
     val stats by viewModel.statsCard.collectAsStateWithLifecycle()
     val review by reviewCard.card.collectAsStateWithLifecycle()
+    val firstLoad by library.firstLoad.collectAsStateWithLifecycle()
     // "This week" may have moved on while the screen was away (midnight, Monday, another zone).
     LifecycleResumeEffect(viewModel, reviewCard) {
         viewModel.onResume()
@@ -131,7 +137,7 @@ fun StartRoute(
         val notice by notices.notice.collectAsStateWithLifecycle()
         AchievementNoticeSnackbar(notice, snackbarHost, onShown = notices::shown, onOpen = onOpenAchievements)
     }
-    var menuFor by remember { mutableStateOf<ItemSummary?>(null) }
+    var menuFor by rememberMenuItem()
     // An episode tile opens its podcast.
     val onOpen: (String) -> Unit = { onOpenItem(PlayableKey.parse(it).libraryItemId) }
     Column(modifier.fillMaxSize()) {
@@ -144,9 +150,10 @@ fun StartRoute(
         }
         StartScreen(
             state, onOpen = onOpen, onPlay = viewModel::play, onMenu = { menuFor = it }, onOpenLibrary = onOpenLibrary,
-            onOpenDiscover = onOpenDiscover, modifier = Modifier.weight(1f), playingId = playingId, onPlayPause = viewModel::playOrPause,
+            onOpenInProgress = onOpenInProgress, onOpenDiscover = onOpenDiscover, modifier = Modifier.weight(1f), playingId = playingId, onPlayPause = viewModel::playOrPause,
             stats = stats, onOpenStats = onOpenStats,
             review = review.year, onOpenReview = onOpenReview, onHideReview = reviewCard::hide,
+            firstLoad = firstLoad && !LocalOfflineDimming.current,
         )
     }
     menuFor?.let { ItemActionsSheet(it, onDismiss = { menuFor = null }, onOpenDetails = onOpen) }
@@ -167,6 +174,8 @@ fun StartScreen(
     modifier: Modifier = Modifier,
     onMenu: (ItemSummary) -> Unit = {},
     onOpenLibrary: () -> Unit = {},
+    /** "See all" of "Continue listening". */
+    onOpenInProgress: () -> Unit = onOpenLibrary,
     onOpenDiscover: () -> Unit = {},
     playingId: String? = null,
     onPlayPause: (itemId: String) -> Unit = onPlay,
@@ -176,11 +185,15 @@ fun StartScreen(
     review: Int? = null,
     onOpenReview: (year: Int) -> Unit = {},
     onHideReview: (year: Int) -> Unit = {},
+    /** The library is being fetched for the first time: with nothing to show yet, the page says so. */
+    firstLoad: Boolean = false,
 ) {
     if (state.continueItems.isEmpty() && state.nextInSeries.isEmpty() && state.recentlyAdded.isEmpty() && state.downloaded.isEmpty() && state.newEpisodes.isEmpty()) {
         StatePage(modifier) { padding ->
             if (state.loading) {
                 LoadingState(verticalPadding = padding)
+            } else if (firstLoad) {
+                LoadingState(verticalPadding = padding, text = stringResource(R.string.library_first_load))
             } else {
                 EmptyState(
                     Icons.Rounded.Headphones, stringResource(R.string.start_empty),
@@ -197,7 +210,7 @@ fun StartScreen(
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Spacing.l)) {
         val hero = state.continueItems.firstOrNull()
         if (hero != null) {
-            item(key = "h-continue", contentType = "header") { StartSectionHeader(R.string.start_continue, onOpenLibrary, "seeAll-continue") }
+            item(key = "h-continue", contentType = "header") { StartSectionHeader(R.string.start_continue, onOpenInProgress, "seeAll-continue") }
             item(key = "hero", contentType = "hero") {
                 ContinueHero(
                     hero, playing = hero.id == playingId, onOpen = onOpen, onPlayPause = onPlayPause, onMenu = onMenu,
