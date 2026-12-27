@@ -52,9 +52,9 @@ sealed interface PrimaryAction {
 @Immutable
 sealed interface DownloadUi {
     data object None : DownloadUi
-    data object Queued : DownloadUi
+    data class Queued(val hasPartialData: Boolean = false) : DownloadUi
     /** Queued, and only Wi-Fi is missing. */
-    data object WaitingForWifi : DownloadUi
+    data class WaitingForWifi(val hasPartialData: Boolean = false) : DownloadUi
     data class Running(val percent: Int, val hasPartialData: Boolean) : DownloadUi
     data class Paused(val hasPartialData: Boolean) : DownloadUi
     data class Complete(val bytes: Long) : DownloadUi
@@ -257,7 +257,7 @@ class ItemDetailViewModel(
 
     private fun DownloadProgress?.toUi(d: ItemWithDetails): DownloadUi = when (this?.state) {
         null -> DownloadUi.None
-        DownloadState.QUEUED -> if (waitsForWifi) DownloadUi.WaitingForWifi else DownloadUi.Queued
+        DownloadState.QUEUED -> if (waitsForWifi) DownloadUi.WaitingForWifi(bytesDone > 0) else DownloadUi.Queued(bytesDone > 0)
         DownloadState.RUNNING -> DownloadUi.Running(if (bytesTotal > 0) (bytesDone * 100 / bytesTotal).toInt().coerceIn(0, 100) else 0, bytesDone > 0)
         DownloadState.PAUSED -> DownloadUi.Paused(bytesDone > 0)
         DownloadState.COMPLETE -> DownloadUi.Complete(bytesTotal)

@@ -40,7 +40,7 @@ import io.wolftown.lauschig.ui.detail.rememberNotificationPermissionOnce
 fun ProgressMenuButton(itemId: String, modifier: Modifier = Modifier, viewModel: ItemActionsViewModel = hiltViewModel(), onEnqueue: (() -> Unit)? = null) {
     val download by remember(itemId) { viewModel.downloadState(itemId) }.collectAsStateWithLifecycle(QuickDownload.None)
     val progress by remember(itemId) { viewModel.progressState(itemId) }.collectAsStateWithLifecycle(null)
-    var open by remember { mutableStateOf(false) }
+    var open by rememberSaveable { mutableStateOf(false) }
     val offline = LocalOfflineDimming.current
     Box(modifier) {
         IconButton(onClick = { open = true }, modifier = Modifier.testTag("progressMenu")) {

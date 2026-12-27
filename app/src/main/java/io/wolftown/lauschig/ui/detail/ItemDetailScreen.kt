@@ -394,7 +394,7 @@ private fun QuickBar(state: ItemDetailUiState, onOpenBrowse: (BrowseKind, String
         }
         if (narrators.isNotEmpty()) {
             val names = narrators.joinToString(", ")
-            var pick by remember { mutableStateOf(false) }
+            var pick by rememberSaveable { mutableStateOf(false) }
             // A device title's people lead nowhere (entity pages list the server's catalog).
             val open = when {
                 state.isLocal -> null
@@ -544,7 +544,7 @@ private fun PlayAndDownload(state: ItemDetailUiState, onPrimary: () -> Unit, onD
     }
     if (confirmCancel && queued) {
         WaitingDownloadDialog(
-            waitsForWifi = state.download == DownloadUi.WaitingForWifi,
+            waitsForWifi = state.download is DownloadUi.WaitingForWifi,
             onMobile = { confirmCancel = false; if (download.waiting()) onMobile() },
             onCancel = { confirmCancel = false; if (download.waiting()) onDelete() },
             onDismiss = { confirmCancel = false },
@@ -599,11 +599,11 @@ private fun DownloadCompanion(
         DownloadUi.None -> Companion(stringResource(R.string.detail_download), stringResource(R.string.detail_download), onDownload, canStart) {
             Icon(Icons.Rounded.Download, null)
         }
-        DownloadUi.Queued -> Companion(stringResource(R.string.detail_download_queued), stringResource(R.string.detail_download_cancel), onConfirmCancel) {
+        is DownloadUi.Queued -> Companion(stringResource(R.string.detail_download_queued), stringResource(R.string.detail_download_cancel), onConfirmCancel) {
             CircularProgressIndicator(Modifier.size(40.dp), strokeWidth = 3.dp)
             Icon(Icons.Rounded.Downloading, null, Modifier.size(20.dp))
         }
-        DownloadUi.WaitingForWifi -> Companion(stringResource(R.string.download_waits_for_wifi), stringResource(R.string.download_waiting_options), onConfirmCancel) {
+        is DownloadUi.WaitingForWifi -> Companion(stringResource(R.string.download_waits_for_wifi), stringResource(R.string.download_waiting_options), onConfirmCancel) {
             Icon(Icons.Rounded.Schedule, null)
         }
         is DownloadUi.Running -> Companion(stringResource(R.string.detail_downloading, d.percent), stringResource(R.string.detail_download_pause_action), onPause) {
@@ -630,16 +630,16 @@ private fun DownloadStatus(d: DownloadUi, canStart: Boolean, onPause: () -> Unit
     Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         when (d) {
             DownloadUi.None -> Unit
-            DownloadUi.Queued -> {
+            is DownloadUi.Queued -> {
                 Text(stringResource(R.string.detail_download_queued), style = MaterialTheme.typography.bodyMedium)
                 LinearProgressIndicator(Modifier.fillMaxWidth())
-                TextButton(onClick = onDelete) { Text(stringResource(R.string.detail_download_cancel)) }
+                TextButton(onClick = { if (d.hasPartialData) onConfirmDelete() else onDelete() }) { Text(stringResource(R.string.detail_download_cancel)) }
             }
-            DownloadUi.WaitingForWifi -> {
+            is DownloadUi.WaitingForWifi -> {
                 Text(stringResource(R.string.download_waits_for_wifi), style = MaterialTheme.typography.bodyMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (canStart) TextButton(onClick = onMobile) { Text(stringResource(R.string.download_over_mobile_now)) }
-                    TextButton(onClick = onDelete) { Text(stringResource(R.string.detail_download_cancel)) }
+                    TextButton(onClick = { if (d.hasPartialData) onConfirmDelete() else onDelete() }) { Text(stringResource(R.string.detail_download_cancel)) }
                 }
             }
             is DownloadUi.Running -> {
@@ -675,7 +675,7 @@ private fun DownloadStatus(d: DownloadUi, canStart: Boolean, onPause: () -> Unit
 }
 
 /** Queued, whatever for. */
-private fun DownloadUi.waiting() = this == DownloadUi.Queued || this == DownloadUi.WaitingForWifi
+private fun DownloadUi.waiting() = this is DownloadUi.Queued || this is DownloadUi.WaitingForWifi
 
 private fun DownloadUi.needsServer() = this is DownloadUi.None || this is DownloadUi.Paused || this is DownloadUi.Failed
 

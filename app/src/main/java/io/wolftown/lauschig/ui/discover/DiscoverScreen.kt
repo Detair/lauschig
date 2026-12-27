@@ -62,6 +62,7 @@ import io.wolftown.lauschig.ui.common.LocalOfflineDimming
 import io.wolftown.lauschig.ui.common.LocalServerBaseUrl
 import io.wolftown.lauschig.ui.common.PullToRefreshPage
 import io.wolftown.lauschig.ui.common.SectionTitle
+import io.wolftown.lauschig.ui.common.StatePage
 import io.wolftown.lauschig.ui.common.coverModel
 import io.wolftown.lauschig.ui.common.full
 import io.wolftown.lauschig.ui.common.header
@@ -109,6 +110,17 @@ fun DiscoverScreen(
 ) = PullToRefreshPage(refreshing, onRefresh, modifier.fillMaxSize()) {
     var genresExpanded by rememberSaveable { mutableStateOf(false) }
     var tagsExpanded by rememberSaveable { mutableStateOf(false) }
+    val nothing = state.recent.isEmpty() && state.series.isEmpty() && state.genres.isEmpty() && state.tags.isEmpty() && state.authors.isEmpty() && state.all.isEmpty()
+    // On its way: in the middle of the page, as in the library.
+    if (state.loading || (nothing && firstLoad && !state.hiddenByFilter)) {
+        Column(Modifier.fillMaxSize().padding(horizontal = Spacing.gutter).padding(top = Spacing.s)) {
+            KindFilterChips(state.availableKinds, state.selectedKinds, onKinds, Modifier.padding(horizontal = 0.dp))
+            StatePage(Modifier.weight(1f)) { padding ->
+                LoadingState(verticalPadding = padding, text = if (state.loading) null else stringResource(R.string.library_first_load))
+            }
+        }
+        return@PullToRefreshPage
+    }
     LazyVerticalGrid(
         columns = GridCells.Adaptive(120.dp),
         contentPadding = PaddingValues(start = Spacing.gutter, end = Spacing.gutter, top = Spacing.s, bottom = Spacing.l),
@@ -117,17 +129,10 @@ fun DiscoverScreen(
         modifier = Modifier.fillMaxSize(),
     ) {
         full("kinds") { KindFilterChips(state.availableKinds, state.selectedKinds, onKinds, Modifier.padding(horizontal = 0.dp)) }
-        if (state.loading) {
-            full("loading") { LoadingState() }
-        } else if (state.recent.isEmpty() && state.series.isEmpty() && state.genres.isEmpty() && state.tags.isEmpty() &&
-            state.authors.isEmpty() && state.all.isEmpty() && state.hiddenByFilter
-        ) {
+        if (nothing && state.hiddenByFilter) {
             full("empty") { FilterEmptyState(onReset = { onKinds(emptySet()) }, Modifier.testTag("discoverEmpty")) }
-        } else if (state.recent.isEmpty() && state.series.isEmpty() && state.genres.isEmpty() && state.tags.isEmpty() &&
-            state.authors.isEmpty() && state.all.isEmpty()
-        ) {
-            if (firstLoad) full("firstLoad") { LoadingState(text = stringResource(R.string.library_first_load)) }
-            else full("empty") {
+        } else if (nothing) {
+            full("empty") {
                 EmptyState(
                     Icons.Rounded.Explore, stringResource(R.string.discover_empty), Modifier.testTag("discoverEmpty"),
                     supporting = stringResource(R.string.discover_empty_hint),
@@ -206,7 +211,7 @@ private fun DiscoverSort.label() = when (this) {
 
 @Composable
 private fun AllTitlesHeader(sort: DiscoverSort, onSort: (DiscoverSort) -> Unit) {
-    var open by remember { mutableStateOf(false) }
+    var open by rememberSaveable { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
         SectionTitle(stringResource(R.string.discover_all))
         Box {
