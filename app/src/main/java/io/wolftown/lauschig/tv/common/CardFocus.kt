@@ -63,11 +63,12 @@ internal fun rememberCardFocus(keys: List<String>, requester: FocusRequester, br
     if (memory.holdsFocus && memory.key != null && memory.key !in indexOfKey) memory.lostFocus.set = true
     LaunchedEffect(keys) {
         if (keys.isEmpty()) return@LaunchedEffect
-        val lost = memory.lostFocus.take()
         // A lazy list drops the card that went, and moves the others, when it lays itself out: look after that.
         withFrameNanos { }
         bringIntoReach(target)
-        if (lost) requester.requestFocusWhenPlaced()
+        // Taken off only once the focus has arrived: cards that change on the way start this over.
+        if (memory.lostFocus.set) requester.requestFocusWhenPlaced()
+        memory.lostFocus.set = false
     }
     return CardFocus(target, requester, memory)
 }

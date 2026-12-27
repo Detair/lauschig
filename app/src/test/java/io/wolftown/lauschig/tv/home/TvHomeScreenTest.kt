@@ -324,4 +324,42 @@ class TvHomeScreenTest {
         rule.setContent { TvTheme { TvHomeScreen(StartUiState(), emptyList(), false, {}, {}, {}, reconnect = ReconnectState.Done(online = false)) } }
         rule.onNodeWithContentDescription(context.getString(R.string.tv_settings_reconnect_offline)).assertExists()
     }
+
+    /**
+     * Back from the player: the page shows its rows of before, and a moment later the title just heard brings a new row on top.
+     * The focus was still on its way then; it must arrive all the same.
+     */
+    @Test fun comingBack_whileANewRowAppears_theFocusArrives() {
+        val before = StartUiState(recentlyAdded = listOf(tvItem("r1"), tvItem("r2")))
+        for (frames in 0..6) {
+            assertFocusAfterANewRow(before, frames)
+        }
+    }
+
+    private var homeState by mutableStateOf(StartUiState())
+    private var homeShown by mutableStateOf(true)
+    private var homeSet = false
+
+    private fun assertFocusAfterANewRow(before: StartUiState, frames: Int) {
+        homeState = before
+        if (!homeSet) {
+            homeSet = true
+            rule.setContent {
+                val pages = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+                TvTheme { if (homeShown) pages.SaveableStateProvider("home") { TvHomeScreen(homeState, emptyList(), true, {}, {}, {}) } }
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag(cardTag("r1")).assertIsFocused()
+        homeShown = false
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        homeShown = true
+        repeat(frames) { rule.mainClock.advanceTimeByFrame() }
+        homeState = before.copy(continueItems = listOf(tvItem("c1")), nextInSeries = listOf(tvItem("n1")))
+        rule.mainClock.advanceTimeByFrame()
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        rule.onNodeWithTag(cardTag("r1")).assertIsFocused()
+    }
 }

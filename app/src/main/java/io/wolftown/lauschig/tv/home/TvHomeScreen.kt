@@ -209,12 +209,14 @@ private fun HomeRows(rows: List<HomeRow>) {
         // A lazy list drops the row that went when it lays itself out, and the focus with it: ask after that.
         if (pending.refocus != null) withFrameNanos { }
         val key = pending.refocus ?: focusedRow?.takeIf { it in keys } ?: keys.first()
+        // Rows that arrive while the person is in the rail wait there: right comes back into them.
+        if (!railHasFocus()) {
+            columnState.bringIntoReach(keys.indexOf(key))
+            requesters.of(key).requestFocusWhenPlaced()
+        }
+        // Only now: rows that change on the way here start this over, and the focus must still arrive.
         pending.entered = true
         pending.refocus = null
-        // Rows that arrive while the person is in the rail wait there: right comes back into them.
-        if (railHasFocus()) return@LaunchedEffect
-        columnState.bringIntoReach(keys.indexOf(key))
-        requesters.of(key).requestFocusWhenPlaced()
     }
     LazyColumn(
         Modifier.fillMaxSize().onFocusChanged { inside = it.hasFocus },

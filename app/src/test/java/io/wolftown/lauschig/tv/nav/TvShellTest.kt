@@ -8,6 +8,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.isFocused
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
@@ -45,8 +46,10 @@ class TvShellTest {
     private val chosen = mutableListOf<TvSection>()
 
     private var playerOpened = 0
+    private lateinit var focusManager: androidx.compose.ui.focus.FocusManager
 
     private fun show(current: TvSection = TvSection.Home, onPlayer: (() -> Unit)? = null) = rule.setContent {
+        focusManager = androidx.compose.ui.platform.LocalFocusManager.current
         TvTheme {
             TvShell(current, onSection = { chosen += it }, onPlayer = onPlayer) {
                 Column {
@@ -144,5 +147,17 @@ class TvShellTest {
     @Test fun withNothingLoaded_thereIsNoNowPlaying() {
         show()
         rule.onNodeWithTag(TAG_RAIL_PLAYER).assertDoesNotExist()
+    }
+
+    /** Whatever made it go: with the focus nowhere no arrow key works, as the rail lets none in by itself. */
+    @Test fun aFocusThatGotLost_comesBackIntoThePage() {
+        show()
+        rule.onNodeWithTag("second").requestFocus()
+        rule.runOnUiThread { focusManager.clearFocus(force = true) }
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(500)
+        rule.waitForIdle()
+        rule.onNode(isFocused()).assertExists()
+        rule.onNodeWithText(context.getString(TvSection.Home.label)).assertIsNotDisplayed()
     }
 }

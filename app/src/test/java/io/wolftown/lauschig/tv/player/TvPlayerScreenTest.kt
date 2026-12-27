@@ -71,6 +71,7 @@ class TvPlayerScreenTest {
     private var screenOffMinutes by mutableIntStateOf(5)
     private val calls = mutableListOf<String>()
     private var finished by mutableStateOf(false)
+    private var nextVolumeRead by mutableStateOf(true)
     private var nextVolume by mutableStateOf<String?>("Weiter mit Band 2")
 
     /** Keys that no element of the page took: they go on to the activity, and from there to the media session. */
@@ -100,6 +101,7 @@ class TvPlayerScreenTest {
                 onBack = { calls += "back" },
                 atEnd = isAtEnd(state, finished),
                 nextVolume = nextVolume,
+                nextVolumeRead = nextVolumeRead,
                 onNextVolume = { calls += "next" },
                 onAgain = { calls += "again" },
             )
@@ -650,5 +652,28 @@ class TvPlayerScreenTest {
         state = playing.copy(itemId = "b2")
         settle()
         rule.onNodeWithTag(TAG_STAGE).assertIsFocused()
+    }
+
+    /** The page opens on a finished book while the next volume is still looked up: the focus waits for it. */
+    @Test fun atTheEnd_theButtonsWaitForTheNextVolume() {
+        state = ended
+        nextVolume = null
+        nextVolumeRead = false
+        show()
+        rule.onNodeWithTag(TAG_AGAIN).assertDoesNotExist()
+        nextVolume = "Weiter mit Band 2"
+        nextVolumeRead = true
+        rule.waitForIdle()
+        rule.onNodeWithTag(TAG_NEXT_VOLUME).assertIsFocused()
+    }
+
+    /** Another title did not start and this one stayed: the message names the other one. */
+    @Test fun anErrorAboutAnotherTitle_namesIt() {
+        state = playing.copy(isPlaying = false, error = R.string.error_item_not_playable, errorTitle = "The Other")
+        show()
+        val why = context.getString(R.string.error_item_not_playable)
+        rule.onNodeWithText(context.getString(R.string.tv_player_other_title_error, "The Other", why)).assertExists()
+        state = state.copy(errorTitle = null)
+        rule.onNodeWithText(why).assertExists()
     }
 }

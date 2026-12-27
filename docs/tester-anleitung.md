@@ -160,7 +160,8 @@ Bitte jede Zeile kurz beantworten. Stand 2026-12-27: Diese Punkte laufen in auto
 | E6 | Ein Buch einer Serie bis zum Ende hören. Erwartet: „Fertig gehört“ mit „Weiter mit Band …“ und „Nochmal hören“. Beide Knöpfe ausprobieren. | |
 | E7 | Während ein Titel geladen ist, den Player mit Zurück verlassen und in der Startseite nach links gehen. Erwartet: „Läuft gerade“ oben in der Leiste führt zurück in den Player. | |
 | E8 | Auf dem zweiten Gerät weiter hinten weiterhören, dann am Fernseher die Titelseite öffnen. Erwartet: „Auf einem anderen Gerät weitergehört.“ mit „Zurück zu …“, und der Knopf setzt die Stelle zurück. | |
-| E9 | Den Server vom Fernseher trennen. Erwartet: Startseite, Bibliothek und Serie sagen oben, dass der Server fehlt. „Erneut versuchen“ zeigt „Prüfe alle Adressen …“ und dann das Ergebnis. | |
+| E9 | Den Server beenden, während Lauschig am Fernseher offen ist, und eine Minute warten. Erwartet: Startseite, Bibliothek und Serie sagen oben, dass der Server fehlt. „Erneut versuchen“ zeigt „Prüfe alle Adressen …“ und dann das Ergebnis. | |
 | E10 | Auf einer Titelseite die Serienzeile öffnen, dann Zurück. Erwartet: Der Fokus steht wieder auf der Serienzeile. | |
 | E11 | In „Weiterhören“ weit nach rechts gehen, einen Titel starten, zurück zur Startseite. Erwartet: Der Fokus ist zu sehen und nicht verloren. | |
+| E12 | Auf einer Titelseite mit Serie „Weiterhören“ drücken, kurz hören, Zurück. Erwartet: Der Fokus steht auf „Weiterhören“. | |
 | | Gerät und Android-Version | |

@@ -9,6 +9,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dagger.hilt.android.AndroidEntryPoint
+import io.wolftown.lauschig.connection.AddressResolver
 import io.wolftown.lauschig.MainActivity
 import io.wolftown.lauschig.MainViewModel
 import io.wolftown.lauschig.R
@@ -30,6 +31,7 @@ class TvActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
     @Inject lateinit var voicePlayer: VoicePlayer
     @Inject lateinit var session: TvSession
+    @Inject lateinit var addresses: AddressResolver
 
     /** A request to show a page (the media session's "open the player"); TvRoot takes it once and clears it. */
     private val openRequest = MutableStateFlow<String?>(null)
@@ -77,10 +79,12 @@ class TvActivity : ComponentActivity() {
     override fun onStart() {
         session.shown()
         super.onStart()
+        addresses.watched(true)
     }
 
     override fun onStop() {
         super.onStop()
+        addresses.watched(false)
         session.hidden()
     }
 

@@ -1290,6 +1290,7 @@
     <string name="tv_play_locked">First choose in Lauschig who is listening.</string>
     <string name="tv_offline_hint">The server cannot be reached. Titles play again once it can.</string>
     <string name="tv_now_playing">Now playing</string>
+    <string name="tv_player_other_title_error">“%1$s” does not start. %2$s</string>
     <string name="tv_position_jump">Continued on another device.</string>
     <string name="tv_position_jump_back">Go back to %1$s</string>
     <string name="tv_pin_delete">Delete</string>

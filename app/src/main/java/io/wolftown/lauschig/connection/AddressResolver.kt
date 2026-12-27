@@ -61,6 +61,8 @@ class AddressResolver(
     private val confirmDelay: Duration = 2.seconds,
     /** Re-check while online, for a server with two addresses only (see [states]). */
     private val onlineRecheck: Duration = 120.seconds,
+    /** The same for a server with one address, while a screen is [watched]. */
+    private val watchedRecheck: Duration = 30.seconds,
     /** [requestFailed] starts at most one re-check in this time. */
     private val failureRecheckPause: Duration = 60.seconds,
     /** Every probe and decision, for the Verbindungsstatus window. */
@@ -71,6 +73,9 @@ class AddressResolver(
 ) {
     /** Bumped by [recheck]: the running [states] loops start over with a fresh probe. */
     private val rechecks = MutableStateFlow(0)
+
+    /** How many screens want to know when the server goes, see [watched]. */
+    private val watchers = MutableStateFlow(0)
 
     /** When [requestFailed] last started a re-check ([clock]); null before the first. */
     private val lastFailureRecheck = java.util.concurrent.atomic.AtomicReference<Long?>(null)
@@ -132,6 +137,12 @@ class AddressResolver(
     }
 
     /**
+     * A screen that shows whether the server is there came ([on]) or went. While one is up, a server with a single address is
+     * re-checked too, and at once when the screen comes back: the TV has no page that asks the server by itself.
+     */
+    fun watched(on: Boolean) = watchers.update { (it + if (on) 1 else -1).coerceAtLeast(0) }
+
+    /**
      * "Neu verbinden": probes every configured address at once (the local one also outside the home Wi-Fi, so the
      * window shows which one answers), then [recheck]s, so the shared connection state follows right away.
      */
@@ -161,7 +172,8 @@ class AddressResolver(
      * after the same confirmations, so a busy link does not move a running stream back and forth. A network change,
      * [recheck] and [requestFailed] decide at once: there the local address is gone for a reason, and waiting would
      * keep the app on a dead address. A server with one address has nowhere else to go, so it is not polled; its
-     * requests fail on their own and work again when the server does.
+     * requests fail on their own and work again when the server does. Only while a screen is [watched] is it asked every
+     * [watchedRecheck], with the same confirmations.
      */
     fun states(a: ServerAddresses): Flow<ConnectionState> = channelFlow {
         var last: ConnectionState? = null
@@ -182,9 +194,12 @@ class AddressResolver(
                 periodic = true
                 if (!connected) break
                 if (state is ConnectionState.Online) {
-                    if (a.local == null || a.public == null) break
                     wait = firstOfflineRecheck
-                    delay(onlineRecheck)
+                    when {
+                        a.local != null && a.public != null -> delay(onlineRecheck)
+                        watchers.value > 0 -> delay(watchedRecheck)
+                        else -> watchers.first { it > 0 }
+                    }
                 } else {
                     delay(wait)
                     wait = (wait * 2).coerceAtMost(offlineRecheck)
