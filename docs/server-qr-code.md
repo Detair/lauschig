@@ -1,6 +1,6 @@
 # Serveradressen als QR-Code
 
-Stand: 2026-11-15
+Stand: 2026-12-28
 
 Ein angemeldetes Gerät zeigt die Adressen seines Audiobookshelf-Servers als QR-Code. Ein neues Gerät scannt ihn bei der Einrichtung, statt die Adressen zu tippen. Diese Seite beschreibt, was im Code steht, damit man ihn auch mit einem anderen Werkzeug erzeugen kann.
 
