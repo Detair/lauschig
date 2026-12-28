@@ -1,6 +1,6 @@
 # Privacy Policy / Datenschutzerklärung — Lauschig
 
-Last updated / Stand: 2026-12-27
+Last updated / Stand: 2026-12-28
 
 Für die Versionen bis 0.5.2 gilt die [Fassung vom 2026-11-06](https://github.com/Detair/lauschig/blob/v0.5.2/docs/privacy-policy.md). / For versions up to 0.5.2 the [version of 2026-11-06](https://github.com/Detair/lauschig/blob/v0.5.2/docs/privacy-policy.md) applies.
 
