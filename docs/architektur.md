@@ -1,6 +1,6 @@
 # Architektur
 
-Stand: 2026-12-28 · `main` nach Version 0.9.0 (bis PR #84), Datenbank-Version 13
+Stand: 2026-12-28 · `main` nach Version 0.9.0 (bis PR #88), Datenbank-Version 13
 
 Lauschig ist eine Android-App für Audiobookshelf (ABS). Diese Seite zeigt, aus welchen Teilen sie besteht und wie sie zusammenarbeiten. Sie ist für alle, die am Code arbeiten.
 
@@ -44,6 +44,9 @@ Alle unter `io.wolftown.lauschig`.
 | `net` | HTTP-Clients, Anmeldung je Anfrage, Regeln für `http://` und Zertifikate |
 | `account` | Konten, Profile, PIN, Anmelden, Abmelden, verschlüsselte Tokens |
 | `settings` | gespeicherte Einstellungen und ihre Seiten, Reihenfolge der Reiter |
+| `db` | bindet die Datenbank aus `:core:database` ein |
+| `catalog` | Suche, Serien, Autoren, Genres und Tags aus den gespeicherten Titeln |
+| `history` | Logbuch: fasst die Hörsitzungen von Gerät und Server zusammen |
 | `covers` | Cover laden, ablegen und an fremde Oberflächen weitergeben |
 | `search` | die zuletzt gesuchten Wörter |
 | `device` | Eigenschaften des Geräts: Ist es ein Fernseher? |
@@ -52,6 +55,7 @@ Alle unter `io.wolftown.lauschig`.
 | `local` | Titel aus Ordnern auf dem Gerät |
 | `external` | fehlende Bände einer Serie aus dem Audible-Katalog, nur nach Zustimmung |
 | `stats` | Statistik, Erfolge, Jahresrückblick; auf dem Gerät berechnet |
+| `whatsnew` | „Was ist neu“ nach einem Update |
 | `links` | Links aus der ABS-Weboberfläche, geteilte Links |
 | `admin` | kleines Menü für ABS-Admins |
 | `diagnostics` | Diagnose-Log mit Maskierung |
