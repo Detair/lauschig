@@ -70,6 +70,14 @@ class CarSafePlayer(
     override fun seekToNextMediaItem() = step(forward = true)
     override fun seekForward() = step(forward = true)
 
+    /**
+     * Media3 answers "play" at the end with a jump to the start of the current item, which is the last file of a book with
+     * several: there it goes to the start of the book.
+     */
+    override fun seekToDefaultPosition() {
+        if (player.playbackState == Player.STATE_ENDED) player.seekTo(0, 0L) else super.seekToDefaultPosition()
+    }
+
     override fun getAvailableCommands(): Player.Commands = widen(super.getAvailableCommands())
 
     override fun isCommandAvailable(command: Int): Boolean =

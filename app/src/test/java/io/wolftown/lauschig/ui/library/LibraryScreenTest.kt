@@ -1,6 +1,14 @@
 package io.wolftown.lauschig.ui.library
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.height
@@ -130,4 +138,46 @@ class LibraryScreenTest {
         rule.setContent { LauschigTheme { LibraryScreen(LibraryUiState(items = listOf(book("a")), loaded = true), {}, {}, {}) } }
         rule.onNodeWithText("Tags").assertDoesNotExist()
     }
+
+    @Test fun firstLibraryOnItsWay_saysSo_insteadOfNothingHere() {
+        rule.mainClock.autoAdvance = false
+        rule.setContent { LauschigTheme { LibraryScreen(LibraryUiState(loaded = true), {}, {}, {}, firstLoad = true) } }
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.onNodeWithText("Loading your library…").assertIsDisplayed()
+        rule.onNodeWithText("Nothing here yet").assertDoesNotExist()
+    }
+
+    /** "Try again" on the page that could not be loaded: the page itself shows that it loads, the pull's ring stays away. */
+    @Test fun aRetriedFirstLoad_showsOneRing_notTwo() {
+        rule.mainClock.autoAdvance = false
+        var firstLoad by mutableStateOf(true)
+        rule.setContent {
+            LauschigTheme { LibraryScreen(LibraryUiState(loaded = true), {}, {}, {}, onRefresh = {}, refreshing = true, firstLoad = firstLoad) }
+        }
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.onNodeWithText("Loading your library…").assertIsDisplayed()
+        rule.onAllNodes(RING, useUnmergedTree = true).assertCountEquals(1)
+        firstLoad = false // a refresh of a page that says nothing about it: now it is the pull's ring
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.onAllNodes(RING, useUnmergedTree = true).assertCountEquals(1)
+    }
+
+    @Test fun firstLibraryThatCouldNotBeLoaded_saysSo_andOffersARetry() {
+        var retried = 0
+        rule.setContent { LauschigTheme { LibraryScreen(LibraryUiState(loaded = true), {}, {}, {}, onRefresh = { retried++ }, firstLoadFailed = true) } }
+        rule.onNodeWithText("Your library could not be loaded").assertIsDisplayed()
+        rule.onNodeWithText("Nothing here yet").assertDoesNotExist()
+        rule.onNodeWithTag("retryLoad").performClick()
+        assertEquals(1, retried)
+    }
+
+    @Test fun pullingTheTitlesDown_refreshes() {
+        var refreshed = 0
+        rule.setContent { LauschigTheme { LibraryScreen(LibraryUiState(items = listOf(book("1")), loaded = true), {}, {}, {}, onRefresh = { refreshed++ }) } }
+        rule.onNodeWithTag("pullToRefresh").performTouchInput { swipeDown() }
+        rule.runOnIdle { assertEquals(1, refreshed) }
+    }
 }
+
+/** Any turning ring, the page's or the pull's. */
+private val RING = SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)

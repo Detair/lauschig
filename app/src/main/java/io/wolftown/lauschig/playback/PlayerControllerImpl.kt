@@ -1,5 +1,6 @@
 package io.wolftown.lauschig.playback
 
+import io.wolftown.lauschig.absapi.withTrailingSlash
 import io.wolftown.lauschig.account.AccountStore
 import io.wolftown.lauschig.cast.CastActivity
 import io.wolftown.lauschig.cast.CastState
@@ -10,6 +11,7 @@ import io.wolftown.lauschig.connection.CONNECTION_ANSWER_WAIT_MS
 import io.wolftown.lauschig.connection.ConnectionState
 import io.wolftown.lauschig.connection.awaitOnlineAnswer
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import io.wolftown.lauschig.db.dao.AudioFileDao
 import io.wolftown.lauschig.db.dao.EpisodeDao
 import io.wolftown.lauschig.db.dao.ItemDao
@@ -18,6 +20,7 @@ import io.wolftown.lauschig.download.DownloadFiles
 import io.wolftown.lauschig.download.PlayDownloadStarter
 import io.wolftown.lauschig.local.DeviceLibrary
 import io.wolftown.lauschig.net.ApiProvider
+import io.wolftown.lauschig.scope.MainScope
 import io.wolftown.lauschig.settings.PlaybackSettings
 import io.wolftown.lauschig.sync.LibrarySync
 import io.wolftown.lauschig.sync.ProgressSync
@@ -26,7 +29,6 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,16 +37,13 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -76,8 +75,8 @@ class PlayerControllerImpl(
      * Ms to jump back when a title is loaded at its saved position after a pause of the given length (the service
      * may have been stopped meanwhile, so its own resume rewind cannot see that pause); see [rewindMs].
      */
-    private val rewindAfterPause: suspend (pauseMs: Long) -> Long = { 0 },
-    private val clock: () -> Long = System::currentTimeMillis,
+    rewindAfterPause: suspend (pauseMs: Long) -> Long = { 0 },
+    clock: () -> Long = System::currentTimeMillis,
     /** The online server's base URL as it changes (null while offline); a streamed queue follows it. */
     private val onlineBase: Flow<HttpUrl?> = emptyFlow(),
     /** The seek steps of the settings (back, forward seconds); shown as [PlayerUiState.seekBackSec] / `seekForwardSec`. */
@@ -105,8 +104,9 @@ class PlayerControllerImpl(
         playbackSettings: PlaybackSettings,
         accounts: AccountStore,
         cast: CastState,
+        @MainScope scope: CoroutineScope,
     ) : this(
-        scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+        scope = scope,
         facade = facade,
         factory = factory,
         loadItem = { serverId, itemId -> loadPlayable(itemDao, episodeDao, serverId, itemId) },
@@ -141,7 +141,12 @@ class PlayerControllerImpl(
         val items: List<MediaItem>,
     ) {
         val chapterEnds: List<Double> = item.chapters.map { it.endSec }
+
+        /** [reloadReplacedFiles] has asked the server for this title. */
+        var reloaded = false
     }
+
+    private val resolver = TitleResolver(loadItem, factory, onlineBaseUrl, loadDetails, io, rewindAfterPause, clock)
 
     /** The scope's dispatcher (main in the app): [stop] runs there like every other call. */
     private val mainContext = scope.coroutineContext.minusKey(Job)
@@ -190,10 +195,13 @@ class PlayerControllerImpl(
             starting = false
             // A phone that lost its network also loses its stream once a dropped cast's title is back here: why it stopped is the reason it has,
             // until the next press.
-            _state.update { it.copy(isPlaying = false, isLoading = false, error = it.error?.takeIf(CAST_LOST::contains) ?: R.string.error_playback_failed) }
+            _state.update { it.copy(isPlaying = false, isLoading = false, error = it.error?.takeIf(CAST_LOST::contains) ?: R.string.error_playback_failed, errorTitle = null) }
             // A stream that ran dry at an old address (home LAN, now in the car): move to the new one. It plays on only
             // because ExoPlayer still wants to (playWhenReady survives the error); nothing here ever starts playback.
-            if (code in IO_ERRORS && facade.streamBase() != null) applyPendingBase()
+            if (code in IO_ERRORS && facade.streamBase() != null) {
+                applyPendingBase()
+                if (code == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS) reloadReplacedFiles()
+            }
         }
         facade.setOnDisconnected {
             // The service is gone; forget the loaded item so the next play() rebuilds the queue.
@@ -209,7 +217,7 @@ class PlayerControllerImpl(
         scope.launch {
             outputMessages.collect { message ->
                 lostReasonSettled = false
-                _state.update { it.copy(error = message) }
+                _state.update { it.copy(error = message, errorTitle = null) }
                 // It waits here, paused, whatever the play of this start asked: nothing is starting any more.
                 if (message == R.string.cast_suspended_title_here) {
                     starting = false
@@ -238,7 +246,7 @@ class PlayerControllerImpl(
             }
             // A page that outlived a profile switch: its title would stream with the next account's token. A device title is anyone's.
             if (!DeviceLibrary.isLocal(serverId, itemId) && !isSignedIn(serverId)) return@launch
-            var item = loadItem(serverId, itemId) ?: return@launch
+            val item = loadItem(serverId, itemId) ?: return@launch
             // Feedback right away: details, connection and buffering can take a few seconds when streaming.
             val previous = current
             if (previous != null) {
@@ -251,64 +259,46 @@ class PlayerControllerImpl(
             starting = true
             last = serverId to itemId
             _state.value = freshState(itemId, item.item.title, isLoading = true)
-            /** Start failed: the previous title (if any) stays loaded, the error is shown. */
+            val failed = item.item.title
+            /** Start failed: the previous title (if any) stays loaded, the error is shown and names the one that failed. */
             fun fail(error: Int) {
                 starting = false
                 current = previous
                 if (previous == null) _state.update { it.copy(isLoading = false, error = error) }
-                else { refresh(); watchDownloads(previous); _state.update { it.copy(error = error) } }
+                else { refresh(); watchDownloads(previous); _state.update { it.copy(error = error, errorTitle = failed) } }
             }
-            // A device title never touches a server: no base URL, no details, no download on play.
-            val deviceTitle = DeviceLibrary.isLocal(serverId, itemId)
-            val allLocal = withContext(io) { factory.isFullyLocal(item) }
-            if (deviceTitle && !allLocal) {
-                fail(R.string.error_local_unavailable)
-                return@launch
-            }
-            val base = if (allLocal) null else onlineBaseUrl()
-            if (item.audioFiles.isEmpty()) {
-                // The library list carries no audio files; they arrive with the details, which may not be loaded yet.
-                if (base == null) {
-                    fail(R.string.error_not_downloaded_offline)
-                    return@launch
-                }
-                item = try {
-                    loadDetails(serverId, itemId)
-                    loadItem(serverId, itemId)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Log.w(TAG, "loading details for playback failed", e)
-                    null
-                }?.takeIf { it.audioFiles.isNotEmpty() } ?: run {
-                    fail(R.string.error_item_not_playable)
+            val plan = when (val r = resolver.resolve(item, rewind = true, startSec)) {
+                is TitleResolver.Result.Ready -> r.plan
+                is TitleResolver.Result.Failed -> {
+                    fail(r.reason.text())
                     return@launch
                 }
             }
-            val items = try {
-                withContext(io) { factory.build(item, base) }
-            } catch (e: PlaybackUnavailableException) {
-                // A device title can only get here if its documents vanished since the check above.
-                fail(if (deviceTitle) R.string.error_local_unavailable else R.string.error_not_downloaded_offline)
-                return@launch
-            }
-            val mapper = TimelineMapper(item.audioFiles)
-            val start = startSec ?: item.progress?.takeUnless { it.isFinished }?.let { p ->
-                if (p.currentTimeSec <= 0) 0.0
-                else (p.currentTimeSec - rewindAfterPause(clock() - p.lastUpdate) / 1000.0).coerceAtLeast(0.0)
-            } ?: 0.0
-            val (index, offsetMs) = mapper.toFile(start)
             val coverPath = withContext(io) { coverFile(serverId, itemId)?.takeIf { it.isFile }?.path }
-            val started = Current(item, mapper, coverPath, streaming = !allLocal, base, items)
+            val started = Current(plan.item, TimelineMapper(plan.item.audioFiles), coverPath, plan.streaming, plan.base, plan.items)
             current = started
-            _state.value = freshState(itemId, item.item.title, isStreaming = !allLocal, isLoading = true)
-            facade.setMediaItems(items, index, offsetMs)
+            _state.value = freshState(itemId, plan.item.item.title, isStreaming = plan.streaming, isLoading = true)
+            try {
+                facade.setMediaItems(plan.items, plan.index, plan.offsetMs)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "the playback service did not take the title", e)
+                fail(R.string.error_playback_failed)
+                return@launch
+            }
             facade.play()
             refresh()
             watchDownloads(started)
             // A receiver loads from the server by itself: nothing here to download for it.
-            if (!allLocal && !deviceTitle && output == null) onStreamStarted(serverId, itemId)
+            if (plan.streaming && output == null) onStreamStarted(serverId, itemId)
         }
+    }
+
+    private fun ServiceTitleStarter.Failure.text(): Int = when (this) {
+        ServiceTitleStarter.Failure.LOCAL_UNAVAILABLE -> R.string.error_local_unavailable
+        ServiceTitleStarter.Failure.OFFLINE -> R.string.error_not_downloaded_offline
+        ServiceTitleStarter.Failure.NOT_FOUND, ServiceTitleStarter.Failure.NOT_PLAYABLE -> R.string.error_item_not_playable
     }
 
     /**
@@ -344,14 +334,14 @@ class PlayerControllerImpl(
      */
     private suspend fun onOnlineBase(base: HttpUrl) {
         val c = current ?: return
-        val actual = facade.streamBase()?.toHttpUrlOrNull()
+        val actual = facade.streamBase()
         if (actual == null) {
             // Nothing streams in the player right now: a Cast receiver's queue, or all local. This collector will not offer the
             // address again, so it is noted; the title's own files move when they are back ([refresh]).
             pendingBase = base
             return
         }
-        if (actual == base) {
+        if (actual == base.withTrailingSlash()) {
             pendingBase = null
             return
         }
@@ -373,8 +363,8 @@ class PlayerControllerImpl(
     /** An address noted while nothing streamed: the title's streamed files are in the player again (a cast ended). */
     private fun applyNotedBase() {
         val noted = pendingBase ?: return
-        val actual = facade.streamBase()?.toHttpUrlOrNull() ?: return
-        if (actual == noted) pendingBase = null else applyPendingBase()
+        val actual = facade.streamBase() ?: return
+        if (actual == noted.withTrailingSlash()) pendingBase = null else applyPendingBase()
     }
 
     private suspend fun rebase(c: Current, base: HttpUrl) {
@@ -402,7 +392,7 @@ class PlayerControllerImpl(
             if (current === c && facade.hasMedia()) {
                 facade.pause(); refresh()
                 val error = if (DeviceLibrary.isLocal(fresh.item.serverId, fresh.item.id)) R.string.error_local_unavailable else R.string.error_not_downloaded_offline
-                _state.update { it.copy(error = error) }
+                _state.update { it.copy(error = error, errorTitle = null) }
             }
             return false
         }
@@ -422,6 +412,47 @@ class PlayerControllerImpl(
         }
         refresh()
         return true
+    }
+
+    /**
+     * The server refused a file: it may have been replaced there, and has another id now. The details are read again (once
+     * per loaded title); if the files are others, the queue is built anew at the same place. As with every new source,
+     * whether it plays on is up to the player (playWhenReady is kept): nothing here starts playback.
+     */
+    private fun reloadReplacedFiles() {
+        val c = current ?: return
+        val key = c.item.item
+        if (c.reloaded || !c.streaming || DeviceLibrary.isLocal(key.serverId, key.id)) return
+        c.reloaded = true
+        scope.launch {
+            val fresh = try {
+                loadDetails(key.serverId, key.id)
+                loadItem(key.serverId, key.id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "loading details after a refused stream failed", e)
+                null
+            } ?: return@launch
+            val base = facade.streamBase() ?: return@launch
+            if (current !== c || fresh.audioFiles.isEmpty() || fresh.audioFiles.map { it.index to it.ino } == c.item.audioFiles.map { it.index to it.ino }) return@launch
+            val items = try {
+                withContext(io) { factory.build(fresh, base) }
+            } catch (e: PlaybackUnavailableException) {
+                return@launch
+            }
+            if (current !== c || !facade.hasMedia()) return@launch
+            Log.i(TAG, "the files of the title were replaced on the server: loading the new ones")
+            val snap = facade.snapshot()
+            val mapper = TimelineMapper(fresh.audioFiles)
+            val (index, offsetMs) = mapper.toFile(c.mapper.toGlobal(snap.mediaIndex, snap.positionMs))
+            val next = Current(fresh, mapper, c.coverPath, c.streaming, base, items).apply { reloaded = true }
+            current = next
+            facade.setMediaItems(items, index, offsetMs)
+            _state.update { it.copy(error = null, errorTitle = null) }
+            refresh()
+            watchDownloads(next)
+        }
     }
 
     private fun isStream(item: MediaItem) = item.localConfiguration?.uri?.scheme.let { it == "http" || it == "https" }
@@ -493,12 +524,19 @@ class PlayerControllerImpl(
         seekGlobal(c, globalSec)
     }
 
-    override fun seekToAndPlay(globalSec: Double) {
+    /** Plays the loaded title from [globalSec]. */
+    private fun seekToAndPlay(globalSec: Double) {
         val c = current ?: return
         playJob?.cancel()
         seekGlobal(c, globalSec)
         facade.play()
         refresh()
+    }
+
+    override fun playAt(serverId: String, itemId: String, startSec: Double) {
+        val c = current
+        val held = c != null && c.item.item.serverId == serverId && c.item.item.id == itemId && facade.currentKey() == (serverId to itemId)
+        if (held) seekToAndPlay(startSec) else play(serverId, itemId, startSec)
     }
 
     override fun seekToChapter(index: Int) {
@@ -624,6 +662,7 @@ class PlayerControllerImpl(
                 isLoading = loading,
                 streamLoad = if (loading && c.streaming) load else null,
                 error = errorAfter(snap, it.error),
+                errorTitle = if (snap.isPlaying) null else it.errorTitle,
             )
         }
         if (snap.isPlaying || starting) startPolling() else { pollJob?.cancel(); pollJob = null }

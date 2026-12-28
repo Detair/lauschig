@@ -17,10 +17,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -33,12 +33,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -50,9 +49,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.wolftown.lauschig.R
@@ -71,6 +71,7 @@ import io.wolftown.lauschig.ui.common.CoverArt
 import io.wolftown.lauschig.ui.common.EmptyState
 import io.wolftown.lauschig.ui.common.LoadingState
 import io.wolftown.lauschig.ui.common.LocalServerBaseUrl
+import io.wolftown.lauschig.ui.common.PageHeader
 import io.wolftown.lauschig.ui.common.SectionHeader
 import io.wolftown.lauschig.ui.common.SeeAllButton
 import io.wolftown.lauschig.ui.common.StatePage
@@ -90,6 +91,8 @@ fun StatsRoute(
     onOpenItem: (itemId: String) -> Unit,
     onOpenAchievements: () -> Unit = {},
     onOpenReview: (year: Int) -> Unit = {},
+    /** The listening log, unfiltered. */
+    onOpenLogbook: () -> Unit = {},
     viewModel: StatsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -101,6 +104,7 @@ fun StatsRoute(
     StatsScreen(
         state, onBack, onPeriod = viewModel::setPeriod, onPrevious = viewModel::previous, onNext = viewModel::next,
         onOpenItem = onOpenItem, onLoadNow = viewModel::loadHistoryNow, onOpenAchievements = onOpenAchievements, onOpenReview = onOpenReview,
+        onOpenLogbook = onOpenLogbook,
     )
 }
 
@@ -126,11 +130,15 @@ fun StatsScreen(
     onOpenAchievements: () -> Unit = {},
     /** „Jahresrückblick 2026 ansehen“ in „Jahr“ for a year with a review ([StatsUiState.reviewYear]). */
     onOpenReview: (year: Int) -> Unit = {},
+    /** „Logbuch“ in the header: the listening log, unfiltered. */
+    onOpenLogbook: () -> Unit = {},
 ) {
     Column(modifier.fillMaxSize().testTag("statsScreen")) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.detail_back)) }
-            Text(stringResource(R.string.stats_title), style = MaterialTheme.typography.titleLarge)
+        PageHeader(stringResource(R.string.stats_title), onBack) {
+            TextButton(onClick = onOpenLogbook, modifier = Modifier.padding(end = Spacing.xs).testTag("statsLogbook")) {
+                Icon(Icons.Rounded.History, contentDescription = null, modifier = Modifier.size(18.dp))
+                Text(stringResource(R.string.logbook_title), modifier = Modifier.padding(start = Spacing.s))
+            }
         }
         val summary = state.summary
         if (!state.hasData || summary == null) {

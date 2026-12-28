@@ -1,6 +1,5 @@
 package io.wolftown.lauschig.ui.common
 
-import io.wolftown.lauschig.local.DeviceLibrary
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,9 +29,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.wolftown.lauschig.R
+import io.wolftown.lauschig.local.DeviceLibrary
 import io.wolftown.lauschig.ui.detail.rememberNotificationPermissionOnce
 
 /** "⋮" menu with the progress actions of [itemId] (detail screen, player); [onEnqueue] adds "Play next" on top. */
@@ -40,8 +40,7 @@ import io.wolftown.lauschig.ui.detail.rememberNotificationPermissionOnce
 fun ProgressMenuButton(itemId: String, modifier: Modifier = Modifier, viewModel: ItemActionsViewModel = hiltViewModel(), onEnqueue: (() -> Unit)? = null) {
     val download by remember(itemId) { viewModel.downloadState(itemId) }.collectAsStateWithLifecycle(QuickDownload.None)
     val progress by remember(itemId) { viewModel.progressState(itemId) }.collectAsStateWithLifecycle(null)
-    val host = rememberProgressActionHost(itemId, viewModel)
-    var open by remember { mutableStateOf(false) }
+    var open by rememberSaveable { mutableStateOf(false) }
     val offline = LocalOfflineDimming.current
     Box(modifier) {
         IconButton(onClick = { open = true }, modifier = Modifier.testTag("progressMenu")) {
@@ -60,7 +59,7 @@ fun ProgressMenuButton(itemId: String, modifier: Modifier = Modifier, viewModel:
                 DropdownMenuItem(
                     text = { Text(stringResource(entry.label(progress))) },
                     leadingIcon = { Icon(entry.icon, contentDescription = null) },
-                    onClick = { open = false; host.run(entry) },
+                    onClick = { open = false; viewModel.run(entry, itemId) },
                 )
             }
         }

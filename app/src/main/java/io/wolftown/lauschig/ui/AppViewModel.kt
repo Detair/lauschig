@@ -14,9 +14,11 @@ import io.wolftown.lauschig.sync.PositionJumpBus
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 
 @HiltViewModel
@@ -36,6 +38,15 @@ class AppViewModel @Inject constructor(
     val downloadPrompt: StateFlow<DownloadPrompt?> =
         combine(prompts.prompt, accountStore.account.map { it?.serverId }) { prompt, sid -> prompt?.takeIf { it.serverId == sid } }
             .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /**
+     * For a request from outside to open the player (a widget tap, the now-playing card): the service may hold a title the app
+     * has not seen yet, so this waits for it a moment. True if a title is loaded.
+     */
+    suspend fun awaitLoadedTitle(): Boolean {
+        player.adoptFromService()
+        return withTimeoutOrNull(PLAYER_OPEN_WAIT_MS) { player.state.first { it.itemId != null } } != null
+    }
 
     fun answerMetered(prompt: DownloadPrompt.Metered, now: Boolean, remember: Boolean) {
         viewModelScope.launch { starter.answerMetered(prompt, now, remember) }
@@ -62,4 +73,9 @@ class AppViewModel @Inject constructor(
     val needsReauth: StateFlow<Boolean> =
         combine(accountStore.account, accountStore.needsReauth) { account, flag -> account != null && flag }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    private companion object {
+        /** How long a request to open the player waits for the service's title before it is let go. */
+        const val PLAYER_OPEN_WAIT_MS = 2_000L
+    }
 }

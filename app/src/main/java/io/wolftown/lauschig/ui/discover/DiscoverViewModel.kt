@@ -1,10 +1,5 @@
 package io.wolftown.lauschig.ui.discover
 
-import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.dropWhile
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -12,6 +7,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import io.wolftown.lauschig.account.AccountStore
 import io.wolftown.lauschig.catalog.Catalog
 import io.wolftown.lauschig.catalog.Facet
+import io.wolftown.lauschig.covers.CoverPathCache
 import io.wolftown.lauschig.db.dao.CatalogDao
 import io.wolftown.lauschig.db.dao.DownloadDao
 import io.wolftown.lauschig.db.dao.ItemDao
@@ -19,9 +15,7 @@ import io.wolftown.lauschig.db.dao.LibraryDao
 import io.wolftown.lauschig.db.dao.ProgressDao
 import io.wolftown.lauschig.db.entities.ItemEntity
 import io.wolftown.lauschig.db.entities.LibraryKind
-import io.wolftown.lauschig.sync.SyncTrigger
 import io.wolftown.lauschig.ui.browse.AuthorInfoCache
-import io.wolftown.lauschig.ui.common.CoverPathCache
 import io.wolftown.lauschig.ui.common.ItemSummary
 import io.wolftown.lauschig.ui.common.KindFilterState
 import io.wolftown.lauschig.ui.common.kindFilterState
@@ -85,19 +79,15 @@ class DiscoverViewModel(
     private val catalog: Catalog,
     /** Where the grouping, sorting and tile mapping run; tests pass a test dispatcher. */
     private val dispatcher: CoroutineDispatcher,
-    /** Starts a library sync now (the empty page's "Refresh library"). */
-    private val requestSync: () -> Unit = {},
-    /** Whether such a sync is waiting or running. */
-    private val syncRunning: Flow<Boolean> = flowOf(false),
 ) : ViewModel() {
 
     @Inject constructor(
         accountStore: AccountStore, catalogDao: CatalogDao, itemDao: ItemDao, libraryDao: LibraryDao, progressDao: ProgressDao,
         downloadDao: DownloadDao, covers: CoverPathCache, prefs: FilterPreferences, discoverPrefs: DiscoverPreferences,
-        authorInfo: AuthorInfoCache, catalog: Catalog, sync: SyncTrigger,
+        authorInfo: AuthorInfoCache, catalog: Catalog,
     ) : this(
         accountStore, catalogDao, itemDao, libraryDao, progressDao, downloadDao, covers, prefs, discoverPrefs, authorInfo, catalog,
-        Dispatchers.Default, sync::syncNow, sync.nowRunning(),
+        Dispatchers.Default,
     )
 
     private val serverId: Flow<String?> = accountStore.account.map { it?.serverId }.distinctUntilChanged()
@@ -112,31 +102,6 @@ class DiscoverViewModel(
 
     fun setKinds(kinds: Set<LibraryKind>) {
         viewModelScope.launch { prefs.setKinds(SCREEN, kinds) }
-    }
-
-    /**
-     * A library sync is waiting or running, whoever started it: also the first one after a sign-in, when the library is still
-     * empty only because nothing has arrived yet.
-     */
-    val syncing: StateFlow<Boolean> = syncRunning.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
-
-    private val _refreshing = MutableStateFlow(false)
-
-    /** A refresh started here is under way: until the sync has run (or [REFRESH_TIMEOUT_MS], e.g. offline). */
-    val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
-
-    /** Starts a library sync unless one is already waiting or running (it is not restarted), and shows it. */
-    fun refreshLibrary() {
-        if (_refreshing.value) return
-        _refreshing.value = true
-        viewModelScope.launch {
-            try {
-                if (!syncRunning.first()) requestSync()
-                withTimeoutOrNull(REFRESH_TIMEOUT_MS) { syncRunning.dropWhile { !it }.first { !it } }
-            } finally {
-                _refreshing.value = false
-            }
-        }
     }
 
     fun setSort(sort: DiscoverSort) {
@@ -219,6 +184,5 @@ class DiscoverViewModel(
     companion object {
         const val SCREEN = "discover"
         const val ROW_LIMIT = 20
-        const val REFRESH_TIMEOUT_MS = 60_000L
     }
 }

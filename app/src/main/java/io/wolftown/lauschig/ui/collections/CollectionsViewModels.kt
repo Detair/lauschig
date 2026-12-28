@@ -6,8 +6,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
+import io.wolftown.lauschig.R
 import io.wolftown.lauschig.account.AccountStore
 import io.wolftown.lauschig.connection.ConnectionState
+import io.wolftown.lauschig.covers.CoverPathCache
 import io.wolftown.lauschig.db.dao.CollectionDao
 import io.wolftown.lauschig.db.dao.CollectionWithCount
 import io.wolftown.lauschig.db.dao.DownloadDao
@@ -23,10 +25,11 @@ import io.wolftown.lauschig.net.ApiProvider
 import io.wolftown.lauschig.playback.PlayableKey
 import io.wolftown.lauschig.playback.PlayerController
 import io.wolftown.lauschig.sync.CollectionSync
-import io.wolftown.lauschig.ui.common.CoverPathCache
+import io.wolftown.lauschig.ui.common.AppMessages
 import io.wolftown.lauschig.ui.common.ItemSummary
 import io.wolftown.lauschig.ui.common.toSummary
 import io.wolftown.lauschig.ui.nav.Collection
+import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -43,7 +46,6 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 /** The two Library tabs "Collections" / "Playlists" from the Room cache; refreshed once per screen when online. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -151,6 +153,7 @@ class CollectionViewModel @Inject constructor(
     private val covers: CoverPathCache,
     private val player: PlayerController,
     private val queue: QueueDao,
+    private val messages: AppMessages,
 ) : ViewModel() {
     private val id = savedState.toRoute<Collection>().id
     private val serverId: StateFlow<String?> = accountStore.account.map { it?.serverId }.distinctUntilChanged()
@@ -171,13 +174,14 @@ class CollectionViewModel @Inject constructor(
     }
 
     fun play(key: String) = withServer { player.play(it, key) }
-    fun enqueue(key: String) = withServer { queue.add(it, key, System.currentTimeMillis()) }
 
-    /** Plays the first title and replaces the queue with the rest, in list order. */
+    /** Plays the first title and replaces the queue with the rest, in list order; what was queued before can come back ("Undo"). */
     fun playAll(playable: (CollectionEntryUi) -> Boolean) = withServer { sid ->
         val keys = state.value.entries.filter(playable).map { it.key }
         val first = keys.firstOrNull() ?: return@withServer
+        val before = queue.entries(sid).map { it.itemKey }
         queue.replace(sid, keys.drop(1), System.currentTimeMillis())
+        if (before.isNotEmpty()) messages.show(R.string.queue_replaced) { queue.replace(sid, before, System.currentTimeMillis()) }
         player.play(sid, first)
     }
 

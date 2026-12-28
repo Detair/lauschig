@@ -68,6 +68,8 @@ data class PlayerScreenState(
     val downloadThrottled: Boolean = false,
     val chapters: List<ChapterRow> = emptyList(),
     val error: Int? = null,
+    /** The title [error] is about, when it is not this one (see `PlayerUiState`). */
+    val errorTitle: String? = null,
     /** The quieter line under the title (see [PlayerMeta]); null while unknown. */
     val author: String? = null,
     val seriesName: String? = null,
@@ -81,6 +83,8 @@ data class PlayerScreenState(
     val castDevice: String? = null,
     /** What it is doing, for the line under the title. */
     val castActivity: CastActivity = CastActivity.CONNECTED,
+    /** Nothing has been read yet: "nothing loaded" cannot be said. */
+    val opening: Boolean = false,
 )
 
 /** Maps the controller state to the player screen and exposes the player actions. */
@@ -168,6 +172,7 @@ class PlayerViewModel(
                 ChapterRow(i, c.title, len, cur, if (cur) inChapter.coerceAtMost(len) else null)
             },
             error = p.error,
+            errorTitle = p.errorTitle,
             author = m?.author,
             seriesName = m?.seriesName,
             seriesSequence = m?.seriesSequence,
@@ -177,7 +182,7 @@ class PlayerViewModel(
             castDevice = p.outputName,
             castActivity = p.outputActivity,
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PlayerScreenState())
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PlayerScreenState(opening = true))
 
     fun togglePlayPause() = player.togglePlayPause()
     fun seekBy(deltaSec: Int) = player.seekBy(deltaSec)

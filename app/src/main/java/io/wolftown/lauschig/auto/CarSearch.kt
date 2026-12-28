@@ -44,7 +44,7 @@ class CarSearch(private val library: CarLibrary) {
      */
     suspend fun resolve(query: String, hints: SearchHints, ctx: CarContext, last: suspend () -> CarNode.Title?): CarNode.Title? {
         if (ctx.account == null) return null // signed out: voice plays nothing (neither in the car nor in the app)
-        val q = query.trim().ifEmpty { listOfNotNull(hints.title ?: hints.album, hints.artist).joinToString(" ") }
+        val q = spokenWords(query, hints)
         if (q.isBlank()) {
             // The last title, even if it cannot stream right now: the start then says so ("not downloaded") instead of
             // silently playing another book.
@@ -139,3 +139,7 @@ class CarSearch(private val library: CarLibrary) {
         }
     }
 }
+
+/** What a voice request looks for: the query, else what the Assistant understood of it. Blank for just "play". */
+internal fun spokenWords(query: String, hints: SearchHints): String =
+    query.trim().ifEmpty { listOfNotNull(hints.title ?: hints.album, hints.artist).joinToString(" ") }

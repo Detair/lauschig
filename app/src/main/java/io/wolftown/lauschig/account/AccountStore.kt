@@ -1,5 +1,6 @@
 package io.wolftown.lauschig.account
 
+import io.wolftown.lauschig.connection.ServerAddresses
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 
@@ -18,8 +19,6 @@ interface AccountStore {
 
     /** The active account's server id with its tokens, read together: a switch in between cannot mix two accounts. */
     suspend fun credentials(): Credentials?
-    suspend fun accessToken(): String? = credentials()?.accessToken
-    suspend fun refreshToken(): String? = credentials()?.refreshToken
 
     /**
      * Replaces both tokens of [serverId] and clears its re-auth flag – the active account, or a saved one if it was set
@@ -28,15 +27,20 @@ interface AccountStore {
      */
     suspend fun updateTokens(serverId: String, access: String, refresh: String)
 
+    /**
+     * Gives [serverId] (active or saved) other addresses with what the user agreed to for them; its id, tokens and re-auth flag
+     * stay. False, changing nothing, if it is neither: a change that lands after a sign-out never brings an account back.
+     */
+    suspend fun updateAddresses(serverId: String, addresses: ServerAddresses, allowCleartext: Set<String>, allowInsecureTls: Set<String>): Boolean
+
     /** Flags that [serverId] (active or saved) should sign in again. Never removes an account or any data. */
     suspend fun markNeedsReauth(serverId: String)
 
     /**
-     * Removes the active account and its tokens and records [keepDownloads]; saved accounts stay.
-     * NOTE: this does not delete downloaded files or Room data; that is the job of a later task
-     * (sign-out flow), which reads the recorded flag.
+     * Removes the active account and its tokens; saved accounts stay. Its downloads and Room data are the sign-out's
+     * ([SignOut]), and whether they are kept is in [KeptAccountStore].
      */
-    suspend fun clear(keepDownloads: Boolean)
+    suspend fun clear()
 
     /** Accounts set aside that stay signed in, without tokens, in the order they were set aside. Never the active one. */
     val saved: Flow<List<Account>>

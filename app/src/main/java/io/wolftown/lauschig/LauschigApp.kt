@@ -12,22 +12,25 @@ import io.wolftown.lauschig.cleanup.CleanupReminderWorker
 import io.wolftown.lauschig.cleanup.FinishedDownloadCleaner
 import io.wolftown.lauschig.cleanup.FinishedQuestions
 import io.wolftown.lauschig.cleanup.FinishedDownloadsWorker
+import io.wolftown.lauschig.covers.deleteLegacyCoverCaches
+import io.wolftown.lauschig.covers.newCoverImageLoader
 import io.wolftown.lauschig.diagnostics.DiagnosticLog
 import io.wolftown.lauschig.diagnostics.DiagnosticReport
 import io.wolftown.lauschig.diagnostics.DiagnosticSecrets
+import io.wolftown.lauschig.diagnostics.Log
 import io.wolftown.lauschig.local.LocalFolders
 import io.wolftown.lauschig.net.ApiProvider
 import io.wolftown.lauschig.playback.AutoResumer
 import io.wolftown.lauschig.playback.NextVolumePrefetcher
+import io.wolftown.lauschig.scope.ApplicationScope
+import io.wolftown.lauschig.scope.MainScope
 import io.wolftown.lauschig.sync.SyncScheduler
-import io.wolftown.lauschig.ui.common.deleteLegacyCoverCaches
-import io.wolftown.lauschig.ui.common.newCoverImageLoader
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
 import io.wolftown.lauschig.widget.WidgetAccountWatcher
 import java.io.File
 import javax.inject.Inject
@@ -52,18 +55,22 @@ class LauschigApp : Application(), Configuration.Provider, SingletonImageLoader.
     @Inject lateinit var switchedDownloads: io.wolftown.lauschig.download.SwitchedDownloads
     @Inject lateinit var castSessions: io.wolftown.lauschig.cast.CastSessions
 
+    @Inject lateinit var tvDownloads: io.wolftown.lauschig.download.TvDownloads
+    @Inject @ApplicationScope lateinit var appScope: CoroutineScope
+    @Inject @MainScope lateinit var mainScope: CoroutineScope
+
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder().setWorkerFactory(workerFactory).build()
 
     /** The only image loader: cover requests go through the cleartext-guarded client, without a token. */
-    override fun newImageLoader(context: PlatformContext): ImageLoader = newCoverImageLoader(this, apiProvider)
+    override fun newImageLoader(context: PlatformContext): ImageLoader = newCoverImageLoader(this, apiProvider, appScope)
 
     override fun onCreate() {
         // Before anything else: a crash during start is in the diagnostic log too.
         DiagnosticLog.installCrashHandler()
         super.onCreate()
         // Off the main thread; nothing here awaits network I/O.
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val scope = appScope
         // The user's own hosts and names are masked in the diagnostic log; its entries survive the process.
         diagnosticSecrets.start(scope)
         scope.launch(Dispatchers.IO) {
@@ -89,53 +96,24 @@ class LauschigApp : Application(), Configuration.Provider, SingletonImageLoader.
             }
         }
         // A purge that failed during a sign-out is finished; downloads nobody can reach any more go.
+        scope.launch { orLog("account data cleanup failed") { accountDataJanitor.run() } }
         scope.launch {
-            try {
-                accountDataJanitor.run()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                io.wolftown.lauschig.diagnostics.Log.w("LauschigApp", "account data cleanup failed", e)
-            }
+            orLog("downloads of the television not removed") { tvDownloads.removeAll() }
         }
         // The player state is main-thread bound; the prefetcher only reads it.
-        prefetcher.start(CoroutineScope(SupervisorJob() + Dispatchers.Main))
+        prefetcher.start(mainScope + Dispatchers.Main)
         // Registers its audio-device callback only while the setting is on.
-        autoResumer.start(CoroutineScope(SupervisorJob() + Dispatchers.Main))
+        autoResumer.start(mainScope + Dispatchers.Main)
         CleanupReminderWorker.schedule(this)
         scope.launch {
             // The automatic clean-up became a setting per account: the old device-wide value is the signed-in account's.
-            try {
-                downloadSettings.migrateAutoDelete(accountStore.account.first()?.serverId)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                io.wolftown.lauschig.diagnostics.Log.w("LauschigApp", "auto-delete setting not moved to the account", e)
-            }
+            orLog("auto-delete setting not moved to the account") { downloadSettings.migrateAutoDelete(accountStore.account.first()?.serverId) }
             // The answer about the Audible catalog as well: one person's yes is nobody else's.
-            try {
-                appSettings.migrateMissingVolumes(accountStore.account.first()?.serverId)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                io.wolftown.lauschig.diagnostics.Log.w("LauschigApp", "Audible answer not moved to the account", e)
-            }
+            orLog("Audible answer not moved to the account") { appSettings.migrateMissingVolumes(accountStore.account.first()?.serverId) }
             // The same for the RMAB connection and the recent searches, one per device before profiles.
-            try {
-                accountState.migrate(accountStore.account.first()?.serverId)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                io.wolftown.lauschig.diagnostics.Log.w("LauschigApp", "account state not moved to the account", e)
-            }
+            orLog("account state not moved to the account") { accountState.migrate(accountStore.account.first()?.serverId) }
             // A process that died in the middle of a profile switch: the downloads it paused go on.
-            try {
-                accountStore.account.first()?.serverId?.let { switchedDownloads.resume(it) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                io.wolftown.lauschig.diagnostics.Log.w("LauschigApp", "downloads paused by a switch did not go on", e)
-            }
+            orLog("downloads paused by a switch did not go on") { accountStore.account.first()?.serverId?.let { switchedDownloads.resume(it) } }
             // A "Download löschen?" question a killed process left open counts as "Behalten" – settled before the
             // clean-up looks at anything.
             finishedQuestions.settleLeftovers()
@@ -143,6 +121,17 @@ class LauschigApp : Application(), Configuration.Provider, SingletonImageLoader.
             finishedDownloads.start(scope)
         }
         FinishedDownloadsWorker.schedule(this)
+    }
+
+    /** A step that fails is logged; the ones after it still run. */
+    private suspend fun orLog(failure: String, step: suspend () -> Unit) {
+        try {
+            step()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("LauschigApp", failure, e)
+        }
     }
 
     private companion object {

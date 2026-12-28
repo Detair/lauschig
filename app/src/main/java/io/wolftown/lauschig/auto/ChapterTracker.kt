@@ -5,8 +5,10 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import io.wolftown.lauschig.db.dao.ItemWithDetails
 import io.wolftown.lauschig.db.entities.ChapterEntity
-import io.wolftown.lauschig.playback.MediaItemFactory
+import io.wolftown.lauschig.playback.playableKey
 import io.wolftown.lauschig.playback.TimelineMapper
+import io.wolftown.lauschig.playback.fileLengthsMs
+import io.wolftown.lauschig.playback.queueTimeline
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -29,6 +31,8 @@ class ChapterTracker(
     private val tickMs: Long = 2_000,
 ) : Player.Listener {
     private var key: Pair<String, String>? = null
+    /** The files [mapper] was made for; the same title may be started again with others. */
+    private var lengthsMs: List<Long> = emptyList()
     private var chapters: List<ChapterEntity> = emptyList()
     private var mapper: TimelineMapper? = null
     private var loadJob: Job? = null
@@ -72,15 +76,14 @@ class ChapterTracker(
 
     private fun positionSec(): Double? = mapper?.toGlobal(player.currentMediaItemIndex, player.currentPosition)
 
-    private fun currentKey(): Pair<String, String>? {
-        val extras = player.currentMediaItem?.mediaMetadata?.extras ?: return null
-        return (extras.getString(MediaItemFactory.EXTRA_SERVER_ID) ?: return null) to (extras.getString(MediaItemFactory.EXTRA_ITEM_ID) ?: return null)
-    }
+    private fun currentKey(): Pair<String, String>? = player.currentMediaItem?.playableKey()
 
     private fun titleChanged() {
         val k = currentKey()
-        if (k == key) return
+        val lengths = player.fileLengthsMs()
+        if (k == key && (k == null || lengths == lengthsMs)) return
         key = k
+        lengthsMs = lengths
         chapters = emptyList()
         mapper = null
         loadJob?.cancel()
@@ -89,9 +92,9 @@ class ChapterTracker(
         loadJob = scope.launch {
             try {
                 val item = loadItem(k.first, k.second) ?: return@launch
-                if (key != k) return@launch
+                if (key != k || lengthsMs != lengths) return@launch
                 chapters = item.chapters.sortedBy { it.startSec }
-                mapper = TimelineMapper(item.audioFiles)
+                mapper = queueTimeline(item.audioFiles, lengths)
                 onTitle(hasChapters)
                 publish()
             } catch (e: CancellationException) {

@@ -11,7 +11,6 @@ import io.wolftown.lauschig.db.LauschigDatabase
 import io.wolftown.lauschig.db.entities.ItemEntity
 import io.wolftown.lauschig.db.entities.LibraryEntity
 import io.wolftown.lauschig.net.FakeAccountStore
-import io.wolftown.lauschig.ui.nav.ItemDetail
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first

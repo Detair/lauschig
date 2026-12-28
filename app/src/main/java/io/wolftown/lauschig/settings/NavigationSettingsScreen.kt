@@ -10,7 +10,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.Icon
@@ -31,19 +30,19 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.wolftown.lauschig.R
-import io.wolftown.lauschig.ui.TopLevelTab
-import io.wolftown.lauschig.ui.nav.TabLayout
+import io.wolftown.lauschig.ui.common.PageHeader
+import io.wolftown.lauschig.ui.common.SettingsSection
+import javax.inject.Inject
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 @HiltViewModel
 class NavigationSettingsViewModel @Inject constructor(private val ui: UiSettings) : ViewModel() {
@@ -83,19 +82,16 @@ fun NavigationSettingsRoute(onBack: () -> Unit, viewModel: NavigationSettingsVie
 @Composable
 fun NavigationSettingsScreen(layout: TabLayout, onBack: () -> Unit, actions: NavigationSettingsActions, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).testTag("navigationSettings")) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.detail_back)) }
-            Text(stringResource(R.string.nav_settings_title), style = MaterialTheme.typography.titleLarge)
-        }
+        PageHeader(stringResource(R.string.nav_settings_title), onBack)
         Text(
             stringResource(R.string.nav_settings_hint),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         )
-        Section(R.string.nav_settings_tabs)
+        SettingsSection(R.string.nav_settings_tabs)
         layout.order.forEach { tab -> TabRow(tab, layout, actions) }
-        Section(R.string.nav_settings_start)
+        SettingsSection(R.string.nav_settings_start)
         Column(Modifier.selectableGroup()) {
             layout.visible.forEach { tab ->
                 ListItem(

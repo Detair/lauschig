@@ -8,20 +8,19 @@ import io.wolftown.lauschig.R
 import io.wolftown.lauschig.account.Account
 import io.wolftown.lauschig.connection.ConnectionState
 import io.wolftown.lauschig.connection.ServerAddresses
+import io.wolftown.lauschig.covers.CoverPathCache
 import io.wolftown.lauschig.db.LauschigDatabase
 import io.wolftown.lauschig.db.entities.*
 import io.wolftown.lauschig.download.DownloadFiles
 import io.wolftown.lauschig.download.DownloadManager
 import io.wolftown.lauschig.download.DownloadProgress
+import io.wolftown.lauschig.download.IdleDownloads
 import io.wolftown.lauschig.net.FakeAccountStore
-import io.wolftown.lauschig.playback.PlayerController
+import io.wolftown.lauschig.playback.IdlePlayer
 import io.wolftown.lauschig.playback.PlayerUiState
-import io.wolftown.lauschig.ui.common.CoverPathCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -45,24 +44,17 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-private class FakePlayer : PlayerController {
-    override val state = MutableStateFlow(PlayerUiState())
+private class FakePlayer : IdlePlayer() {
     val plays = mutableListOf<Triple<String, String, Double?>>()
-    val chapterSeeks = mutableListOf<Int>()
+    val startedAt = mutableListOf<Triple<String, String, Double>>()
     override fun play(serverId: String, itemId: String, startSec: Double?) { plays += Triple(serverId, itemId, startSec) }
-    override fun togglePlayPause() {}
-    override fun pause() {}
-    override fun seekBy(deltaSec: Int) {}
-    override fun seekTo(globalSec: Double) {}
-    override fun seekToChapter(index: Int) { chapterSeeks += index }
-    override fun setSpeed(speed: Float) {}
+    override fun playAt(serverId: String, itemId: String, startSec: Double) { startedAt += Triple(serverId, itemId, startSec) }
 }
 
-private class FakeDownloads : DownloadManager {
+private class FakeDownloads : IdleDownloads() {
     val calls = mutableListOf<String>()
     override suspend fun enqueue(serverId: String, itemId: String, network: androidx.work.NetworkType?) { calls += "enqueue" }
     override suspend fun cancel(serverId: String, itemId: String, deleteFiles: Boolean) { calls += "cancel:$deleteFiles" }
-    override fun observe(serverId: String, itemId: String): Flow<DownloadProgress?> = MutableStateFlow(null)
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -213,18 +205,19 @@ class ItemDetailViewModelTest {
         assertFalse(s.online)
     }
 
-    @Test fun chapterTap_seeksToChapterStart() = runTest {
+    /** Loaded, paused or only shown (back on a profile, after the service stopped): the chosen chapter plays. */
+    @Test fun chapterTap_playsFromTheChapterStart_whateverThePlayerShows() = runTest {
         seed()
         val v = vm()
         v.await { it.chapters.size == 3 }
-        // Not loaded in the player: starts playback at the chapter start.
         v.onChapter(1)
-        assertEquals(Triple(sid, "b1", 100.0), player.plays.last())
-        // Loaded in the player: seeks within the player.
-        player.state.value = PlayerUiState(itemId = "b1", chapterIndex = 0, positionSec = 5.0)
+        assertEquals(Triple(sid, "b1", 100.0), player.startedAt.last())
+        player.state.value = PlayerUiState(itemId = "b1", chapterIndex = 0, positionSec = 5.0, isPlaying = false)
         v.onChapter(2)
-        assertEquals(listOf(2), player.chapterSeeks)
-        assertEquals(1, player.plays.size)
+        assertEquals(Triple(sid, "b1", 200.0), player.startedAt.last())
+        assertEquals(2, player.startedAt.size)
+        v.onChapter(7) // no such chapter
+        assertEquals(2, player.startedAt.size)
     }
 
     @Test fun currentChapter_fromPlayerOtherwiseFromProgress() = runTest {
@@ -256,5 +249,34 @@ class ItemDetailViewModelTest {
         val v = viewModels.own(ItemDetailViewModel("b1", store, db.itemDao(), d, player, connection, { _, _ -> }, CoverPathCache(DownloadFiles(tmp.newFolder("x"), db.audioFileDao())) { false }))
         assertEquals(DownloadUi.Failed(R.string.download_error_storage_full), v.await { it.found }.download)
         assertNotNull(v)
+    }
+
+    @Test fun aFailedFetch_isShown_andRetryFetchesAgain() = runTest {
+        seed(loaded = false)
+        loadFails = true
+        val v = vm()
+        assertTrue("nothing read yet: not \"not available\"", v.state.value.opening)
+        val failed = v.await { it.detailsFailed }
+        assertTrue(failed.found && !failed.detailsLoading && !failed.opening)
+        loadFails = false
+        v.retry()
+        awaitLoads(2)
+        v.await { !it.detailsFailed }
+        assertEquals(2, loadCalls.size)
+    }
+
+    @Test fun aWaitingDownload_knowsWhetherSomethingIsLoaded() = runTest {
+        seed(download = DownloadEntity(sid, "b1", DownloadState.QUEUED, 1))
+        val progress = MutableStateFlow<DownloadProgress?>(DownloadProgress(DownloadState.QUEUED, 0, 10))
+        val d = object : DownloadManager by downloads {
+            override fun observe(serverId: String, itemId: String) = progress
+        }
+        val store = FakeAccountStore().also { it.acc.value = Account(sid, "u", "user", false, ServerAddresses(null, "https://abs.example.org".toHttpUrl()), emptySet()) }
+        val v = viewModels.own(ItemDetailViewModel("b1", store, db.itemDao(), d, player, connection, { _, _ -> }, CoverPathCache(DownloadFiles(tmp.newFolder("w"), db.audioFileDao())) { false }))
+        v.await { it.download == DownloadUi.Queued(hasPartialData = false) }
+        progress.value = DownloadProgress(DownloadState.QUEUED, 4, 10)
+        v.await { it.download == DownloadUi.Queued(hasPartialData = true) }
+        progress.value = DownloadProgress(DownloadState.QUEUED, 4, 10, waitsForWifi = true)
+        v.await { it.download == DownloadUi.WaitingForWifi(hasPartialData = true) }
     }
 }

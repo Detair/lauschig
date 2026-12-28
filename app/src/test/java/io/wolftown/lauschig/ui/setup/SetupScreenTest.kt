@@ -1,5 +1,9 @@
 package io.wolftown.lauschig.ui.setup
 
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.assert
 import android.view.View
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
@@ -22,6 +26,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsNotSelected
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -37,6 +43,47 @@ class SetupScreenTest {
         LauschigTheme {
             SetupScreen(state, {}, {}, {}, {}, {}, {}, {}, {}, {}, onBack = { backs++ })
         }
+    }
+
+    @Test fun bothAddresses_haveTheirSchemeChoice_withTheDefaults_andReportAChange() {
+        val picked = mutableListOf<String>()
+        rule.setContent {
+            LauschigTheme {
+                SetupScreen(
+                    SetupUiState(), {}, {}, {}, {}, {}, {}, {}, {}, {},
+                    onLocalScheme = { picked += "local:" + it.name }, onPublicScheme = { picked += "public:" + it.name },
+                )
+            }
+        }
+        rule.onNodeWithTag("setupLocalScheme").assertExists()
+        rule.onNodeWithTag("setupPublicScheme").assertExists()
+        rule.onNodeWithTag("setupLocalScheme_http").assertIsSelected()
+        rule.onNodeWithTag("setupLocalScheme_https").assertIsNotSelected()
+        rule.onNodeWithTag("setupPublicScheme_https").assertIsSelected()
+        rule.onNodeWithTag("setupLocalScheme_https").performClick()
+        rule.onNodeWithTag("setupPublicScheme_http").performClick()
+        assertEquals(listOf("local:HTTPS", "public:HTTP"), picked)
+    }
+
+    @Test fun theCertificateSwitch_showsWithAnHttpsAddress_andWarnsWhileOn() {
+        var state by mutableStateOf(SetupUiState(local = "192.168.1.5:13378"))
+        val switched = mutableListOf<Boolean>()
+        rule.setContent {
+            LauschigTheme { SetupScreen(state, {}, {}, {}, {}, {}, {}, {}, {}, {}, onInsecureTls = { switched += it }) }
+        }
+        rule.onNodeWithTag("setupInsecureTls").assertDoesNotExist()
+        state = state.copy(public = "abs.example.org")
+        rule.onNodeWithTag("setupInsecureTls").assertExists()
+        rule.onNodeWithTag("setupInsecureTlsWarning").assertDoesNotExist()
+        rule.onNodeWithTag("setupInsecureTls").performClick()
+        assertEquals(listOf(true), switched)
+        state = state.copy(insecureTls = true)
+        rule.onNodeWithTag("setupInsecureTlsWarning").assertExists()
+    }
+
+    @Test fun theCertificateSwitch_isFixedOnTheWayOfAForgottenPin() {
+        show(SetupUiState(public = "abs.example.org", insecureTls = true, unlockServerId = "aaaaaaaaaaaaaaaa"))
+        rule.onNodeWithTag("setupInsecureTls").assertIsNotEnabled()
     }
 
     @Test fun theFirstForm_asAlways_withoutAWayBack() {
@@ -111,12 +158,14 @@ class SetupScreenTest {
 
     /** Task 3.6. */
     @Test fun aForgottenPin_saysWhoAndWhatHappens_withAWayBack_andTheAddressesAreFixed() {
-        show(SetupUiState(unlockServerId = "aaaaaaaaaaaaaaaa", unlockName = "kind", username = "kind", public = "https://abs.example.org"))
+        show(SetupUiState(unlockServerId = "aaaaaaaaaaaaaaaa", unlockName = "kind", username = "kind", public = "abs.example.org"))
         rule.onNodeWithText("Remove the protection").assertExists()
         rule.onNodeWithText("Sign in as kind. The protection of this profile is then removed and you switch to it.").assertExists()
         rule.onNodeWithTag("setupLocal").assertIsNotEnabled()
         rule.onNodeWithTag("setupPublic").assertIsNotEnabled()
-        rule.onNodeWithTag("ssidCheckbox").assertIsNotEnabled()
+        listOf("setupLocalScheme_http", "setupLocalScheme_https", "setupPublicScheme_http", "setupPublicScheme_https")
+            .forEach { rule.onNodeWithTag(it).assertIsNotEnabled() }
+        rule.onNodeWithTag("ssidCheckbox").assertIsNotEnabled() // no local address
         rule.onNodeWithContentDescription("Back").performClick()
         assertEquals(1, backs)
     }
@@ -215,7 +264,7 @@ class SetupScreenTest {
     }
 
     @Test fun onTheWayOfAForgottenPin_thereIsNoScanButton() {
-        showForScan(SetupUiState(unlockServerId = "aaaaaaaaaaaaaaaa", unlockName = "kind", public = "https://abs.example.org"))
+        showForScan(SetupUiState(unlockServerId = "aaaaaaaaaaaaaaaa", unlockName = "kind", public = "abs.example.org"))
         rule.onNodeWithTag("setupScreen").assertExists()
         rule.onNodeWithTag("scanQr").assertDoesNotExist()
     }
@@ -227,7 +276,7 @@ class SetupScreenTest {
     }
 
     @Test fun afterAScan_theFormAsksToCheckTheAddresses() {
-        showForScan(SetupUiState(public = "https://abs.example.org", scanNote = SetupScanNote.Filled))
+        showForScan(SetupUiState(public = "abs.example.org", scanNote = SetupScanNote.Filled))
         rule.onNodeWithContentDescription("Addresses taken from the QR code. Check them before you sign in.").assertExists()
     }
 
@@ -253,5 +302,86 @@ class SetupScreenTest {
     @Test fun withoutAScan_thereIsNoNote() {
         showForScan(SetupUiState())
         assertFalse(SemanticsProperties.ContentDescription in rule.onNodeWithTag("scanNote").fetchSemanticsNode().config)
+    }
+
+    @Test fun theServerLine_saysWhatIsWrong_andOffersACheck() {
+        var state by mutableStateOf(SetupUiState(local = "192.168.1.5:13378", serverCheck = ServerCheck.UNCONFIRMED))
+        var checks = 0
+        rule.setContent { LauschigTheme { SetupScreen(state, {}, {}, {}, {}, {}, {}, {}, {}, {}, onCheckServer = { checks++ }) } }
+        rule.onNodeWithTag("checkServer").performScrollTo().performClick()
+        assertEquals(1, checks)
+        state = state.copy(serverCheck = ServerCheck.FOUND_UNENCRYPTED)
+        rule.onNodeWithTag("checkServer").assertDoesNotExist()
+        rule.onNodeWithText("Server found. The connection is not encrypted.", useUnmergedTree = true).assertExists()
+    }
+
+    @Test fun theWifiBinding_isOneNamedCheckbox_andIsAdvisedForHttp() {
+        var state by mutableStateOf(SetupUiState(local = "192.168.1.5:13378"))
+        val picked = mutableListOf<Boolean>()
+        rule.setContent { LauschigTheme { SetupScreen(state, {}, {}, {}, {}, { picked += it }, {}, {}, {}, {}) } }
+        rule.onNodeWithTag("ssidCheckbox").assert(hasText("Only use the address at home on these Wi-Fi networks")).performScrollTo().performClick()
+        assertEquals(listOf(true), picked)
+        rule.onNodeWithTag("ssidAdvised").assertExists()
+        state = state.copy(ssidBinding = true, currentSsid = "HomeNet")
+        rule.onNodeWithTag("ssidAdvised").assertDoesNotExist()
+        rule.onNodeWithText("Wi-Fi: HomeNet").assertExists()
+    }
+
+    @Test fun aRefusedLocation_leadsToTheAppSettings() {
+        var opened = 0
+        rule.setContent {
+            LauschigTheme {
+                SetupScreen(SetupUiState(local = "nas.lan", ssidHint = SsidHint.ONLY_APPROXIMATE), {}, {}, {}, {}, {}, {}, {}, {}, {}, onAppSettings = { opened++ })
+            }
+        }
+        rule.onNodeWithTag("ssidSettings").performScrollTo().performClick()
+        assertEquals(1, opened)
+    }
+
+    @Test fun aForgottenPin_theWifiBindingCanBeChanged_andTheSettingsAreInReach() {
+        val picked = mutableListOf<Boolean>()
+        var opened = 0
+        val state = SetupUiState(unlockServerId = "aaaaaaaaaaaaaaaa", local = "nas.lan", ssidBinding = true, error = SetupError.LOCAL_WIFI_UNKNOWN)
+        rule.setContent { LauschigTheme { SetupScreen(state, {}, {}, {}, {}, { picked += it }, {}, {}, {}, {}, onAppSettings = { opened++ }) } }
+        rule.onNodeWithTag("ssidCheckbox").performScrollTo().performClick()
+        assertEquals(listOf(false), picked)
+        rule.onNodeWithTag("wifiSettings").performScrollTo().performClick()
+        assertEquals(1, opened)
+    }
+
+    @Test fun theKeyboardsDone_inThePassword_signsIn() {
+        var logins = 0
+        rule.setContent { LauschigTheme { SetupScreen(SetupUiState(password = "x"), {}, {}, {}, {}, {}, { logins++ }, {}, {}, {}) } }
+        rule.onNodeWithTag("setupPassword").performScrollTo().performImeAction()
+        assertEquals(1, logins)
+    }
+
+    @Test fun changingTheAddresses_asksForNothingElse_withAWayBack() {
+        show(SetupUiState(changesAddresses = true, public = "abs.example.org", ssoAvailable = true))
+        rule.onNodeWithText("Change server address").assertExists()
+        rule.onNodeWithTag("setupPublic").assertExists()
+        rule.onNodeWithTag("setupUsername").assertDoesNotExist()
+        rule.onNodeWithTag("setupPassword").assertDoesNotExist()
+        rule.onNodeWithTag("ssoButton").assertDoesNotExist()
+        rule.onNodeWithText("Save").assertExists()
+        rule.onNodeWithContentDescription("Back").performClick()
+        assertEquals(1, backs)
+    }
+
+    @Test fun changingTheAddresses_refusedSession_leadsToTheSignIn_andUncheckedOnesAreAsked() {
+        var state by mutableStateOf(SetupUiState(changesAddresses = true, public = "abs.example.org", error = SetupError.UNREACHABLE))
+        val calls = mutableListOf<String>()
+        rule.setContent {
+            LauschigTheme {
+                SetupScreen(state, {}, {}, {}, {}, {}, {}, {}, {}, {}, onConfirmUnchecked = { calls += "save" }, onSignInInstead = { calls += "signIn" })
+            }
+        }
+        rule.onNodeWithTag("signInInstead").assertDoesNotExist()
+        state = state.copy(error = SetupError.SESSION_REFUSED)
+        rule.onNodeWithTag("signInInstead").performScrollTo().performClick()
+        state = state.copy(error = null, uncheckedPrompt = listOf("https://neu.example.org/"))
+        rule.onNodeWithText("https://neu.example.org/", substring = true).assertExists()
+        rule.onNodeWithTag("uncheckedConfirm").performClick()
+        assertEquals(listOf("signIn", "save"), calls)
     }
 }

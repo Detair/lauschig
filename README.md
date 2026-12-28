@@ -32,7 +32,7 @@ local database as the source of truth and uses the network only in the backgroun
 
 ## Status
 
-Version 0.7.0, in daily use on our own devices; not on Google Play yet (a closed test is planned). Test builds are on the
+Version 0.9.0, in daily use on our own devices; not on Google Play yet (a closed test is planned). Test builds are on the
 [Releases](https://github.com/Detair/lauschig/releases) page as signed APKs. What works:
 
 - Offline first: library, downloads, progress and listening sessions live on the device and sync in the background.
@@ -52,10 +52,34 @@ Version 0.7.0, in daily use on our own devices; not on Google Play yet (a closed
   diagnostic log you can share – with passwords, tokens and server addresses masked.
 - New in 0.6.0: a signed-in device shows its server addresses as a QR code and a new device scans it during setup.
   The code holds the addresses only, never an account ([format](docs/server-qr-code.md)).
+- Own servers with a self-signed certificate: "Accept certificate errors" in the sign-in form switches the certificate
+  check off for that account's https addresses (`host:port`) that need it and nothing else: each is checked strictly
+  first, and one with a valid certificate stays checked, as do other hosts, redirects and third-party images. Off by default; the form warns while it is on, the connection status page shows it, and neither
+  the server QR code nor the TV handover carries it ([spec](docs/superpowers/specs/2026-11-28-adresse-tls-logbuch-design.md), German).
 - New in 0.7.0: a first test version for Google TV and Android TV, with its own interface for the remote: typed
   setup, "Who is listening?" with an optional PIN, start page, library, search and a player with chapters, speed,
   sleep timer and "screen off". It has only run in the emulator so far; testers find a checklist in the
   [tester guide](docs/tester-anleitung.md) (German).
+- New in 0.8.0: set up a TV with the phone. The TV shows a QR code, the phone scans it and hands the TV a sign-in of
+  its own, encrypted and only over the local network, and the TV asks before it uses it. Your password goes only to
+  your server, never to the TV ([how it works](docs/tv-einrichtung-mit-dem-handy.md), German). Checked on two
+  emulators, not yet on real devices.
+- New in 0.9.0: a listening log with everything you heard, on this device and on others, and a way back to the start
+  of an entry; the sign-in form takes http or https as a choice and shows an example address; and an account with a
+  local and a public address is re-checked while online, so the app moves to the other address when one fails or
+  comes back. These have run in tests and partly on one tablet, not yet in daily use.
+- Next version: pull down on the start page, the library and Discover to sync; the first load of a library, a failed
+  load and "nothing here" look different, with a retry where one helps; filters, open menus and expanded search results
+  survive turning the device; a voice request without a match opens the search with your words; and the hint about
+  another device names the title and never starts playback by itself. Covered by automated tests, not yet tried on real
+  devices.
+- Next version, on the TV: "Who is listening?" comes again after 15 minutes away without playback when a profile has a
+  PIN, and the play key waits for the answer; "Now playing" in the side rail leads back to the player; the end of a book
+  offers the next volume; and pages say when the server is missing and what became of "Try again". Covered by automated
+  tests, not yet tried on a real TV.
+- Next version: "Change server address" when your server has moved or got another address. The account stays the same, with
+  its downloads, listening progress and changes not uploaded yet; the app first checks that your server answers there.
+  Covered by automated tests, not yet tried on real devices.
 
 The design spec and the phase plans (mostly German) live in [`docs/superpowers/specs/`](docs/superpowers/specs/) and [`docs/superpowers/plans/`](docs/superpowers/plans/).
 
@@ -65,6 +89,8 @@ Kotlin, Jetpack Compose, Hilt, Room, Media3, WorkManager. Android 9+ (minSdk 28)
 
 Modules: `:app` (UI, playback, sync, downloads), `:core:database` (Room entities, DAOs and the exported schemas),
 `:core:model` (plain Kotlin keys every layer shares) and `:abs-api` (the Audiobookshelf API).
+
+How the parts work together: [architecture](docs/architektur.md) (German, with diagrams). All documentation: [index](docs/README.md).
 
 ## Build
 

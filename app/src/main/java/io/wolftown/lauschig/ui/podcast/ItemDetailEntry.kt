@@ -4,7 +4,7 @@ import io.wolftown.lauschig.local.DeviceLibrary
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -64,11 +64,13 @@ fun ItemDetailEntry(
     modifier: Modifier = Modifier,
     onOpenItem: (itemId: String) -> Unit = {},
     onOpenBrowse: (BrowseKind, String) -> Unit = { _, _ -> },
+    /** The listening log page filtered to a title (its playable key). */
+    onOpenLogbook: (key: String) -> Unit = {},
     kind: ItemKindViewModel = hiltViewModel(),
 ) {
     when (kind.isPodcast.collectAsStateWithLifecycle().value) {
         null -> Unit
         true -> PodcastRoute(onBack, modifier)
-        false -> ItemDetailRoute(onBack, modifier, onOpenItem, onOpenBrowse)
+        false -> ItemDetailRoute(onBack, modifier, onOpenItem, onOpenBrowse, onOpenLogbook)
     }
 }

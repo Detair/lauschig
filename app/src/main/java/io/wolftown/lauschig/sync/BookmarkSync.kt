@@ -2,7 +2,7 @@ package io.wolftown.lauschig.sync
 
 import io.wolftown.lauschig.local.DeviceLibrary
 import io.wolftown.lauschig.absapi.me.BookmarkBody
-import io.wolftown.lauschig.absapi.me.BookmarkDto
+import io.wolftown.lauschig.bookmarks.ServerBookmark
 import io.wolftown.lauschig.absapi.me.MeApi
 import io.wolftown.lauschig.absapi.me.bookmarkTimePath
 import io.wolftown.lauschig.bookmarks.BookmarkRules
@@ -82,10 +82,10 @@ class BookmarkSync(
     }
 
     /** `/api/me/bookmarks`, or the list inside `/api/me` on servers without that route. Null = unknown, no merge. */
-    private suspend fun fetchAll(api: MeApi): List<BookmarkDto>? = try {
+    private suspend fun fetchAll(api: MeApi): List<ServerBookmark>? = try {
         api.bookmarks().bookmarks
     } catch (e: HttpException) {
         if (e.code() != 404) throw e
         api.me().bookmarks
-    }
+    }?.map { ServerBookmark(it.libraryItemId, it.time, it.title, it.createdAt) }
 }

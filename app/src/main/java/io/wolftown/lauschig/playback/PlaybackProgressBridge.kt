@@ -21,6 +21,10 @@ import kotlinx.coroutines.withContext
  * When the queue is replaced (another title), ExoPlayer has already swapped the timeline before the pause /
  * transition callbacks run. The old title is therefore saved from the discontinuity's old position, and its
  * position lambda refuses to read a queue that belongs to another title (the tracker then keeps its last value).
+ *
+ * A seek while the player means to play (`playWhenReady`; ExoPlayer is buffering already when it reports the seek) reaches
+ * the tracker as [ProgressTracker.onSeekWhilePlaying], in book-wide seconds, ahead of the pause and checkpoint the seek's
+ * buffering brings: the listening log ends its entry where the jump started.
  */
 class PlaybackProgressBridge(
     private val player: Player,
@@ -30,14 +34,14 @@ class PlaybackProgressBridge(
 ) : Player.Listener {
     private data class Key(val serverId: String, val itemId: String)
 
-    private class Ctx(val serverId: String, val itemId: String, val duration: Double, val mapper: TimelineMapper) {
+    private class Ctx(val serverId: String, val itemId: String, val duration: Double, val mapper: TimelineMapper, val lengthsMs: List<Long>) {
         val key = Key(serverId, itemId)
     }
 
-    private fun MediaItem.key(): Key? {
-        val extras = mediaMetadata.extras ?: return null
-        return Key(extras.getString(MediaItemFactory.EXTRA_SERVER_ID) ?: return null, extras.getString(MediaItemFactory.EXTRA_ITEM_ID) ?: return null)
-    }
+    /** The player holds the title of [c] with the files its timeline was made for. */
+    private fun holds(c: Ctx) = player.currentMediaItem?.key() == c.key && player.fileLengthsMs() == c.lengthsMs
+
+    private fun MediaItem.key(): Key? = playableKey()?.let { (serverId, itemId) -> Key(serverId, itemId) }
 
     private val queue = Channel<suspend () -> Unit>(Channel.UNLIMITED)
     private var ctx: Ctx? = null
@@ -71,6 +75,21 @@ class PlaybackProgressBridge(
     // PositionInfo.mediaItem is the only way to identify the item of a queue that has already been replaced.
     @OptIn(UnstableApi::class)
     override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+        if (reason == Player.DISCONTINUITY_REASON_SEEK && player.playWhenReady) {
+            val from = oldPosition.mediaItem?.key()
+            if (from != null && from == newPosition.mediaItem?.key()) {
+                val fromIndex = oldPosition.mediaItemIndex
+                val fromMs = oldPosition.positionMs
+                val toIndex = newPosition.mediaItemIndex
+                val toMs = newPosition.positionMs
+                queue.trySend {
+                    val c = ctx
+                    if (c != null && c.key == from) {
+                        tracker.onSeekWhilePlaying(c.serverId, c.itemId, c.mapper.toGlobal(fromIndex, fromMs), c.mapper.toGlobal(toIndex, toMs))
+                    }
+                }
+            }
+        }
         if (reason == Player.DISCONTINUITY_REASON_SEEK && !player.isPlaying) {
             // Only persist a paused seek for the title being tracked, never for a title whose queue was replaced.
             val seeked = newPosition.mediaItem?.key()
@@ -93,13 +112,18 @@ class PlaybackProgressBridge(
         if (player.isPlaying && itemId != ctx?.itemId) queue.trySend { startTracking() }
     }
 
+    /** The sleep timer stopped the playback; in line behind the events before it. */
+    fun markSleepTimer() {
+        queue.trySend { tracker.markSleepTimer() }
+    }
+
     /**
      * Current book-wide position, or null if nothing was tracked or the queue holds another title.
      * Call BEFORE releasing the player.
      */
     fun currentGlobalSec(): Double? {
         val c = ctx ?: return null
-        if (player.currentMediaItem?.key() != c.key) return null
+        if (!holds(c)) return null
         return c.mapper.toGlobal(player.currentMediaItemIndex, player.currentPosition)
     }
 
@@ -115,12 +139,13 @@ class PlaybackProgressBridge(
     private suspend fun startTracking() {
         val key = player.currentMediaItem?.key() ?: return
         var c = ctx
-        if (c == null || c.key != key) {
+        if (c == null || !holds(c)) {
             val item = loadItem(key.serverId, key.itemId) ?: return
             // The queue may have changed again while loading; the next event tracks the new one.
             if (player.currentMediaItem?.key() != key) return
-            val mapper = TimelineMapper(item.audioFiles)
-            c = Ctx(key.serverId, key.itemId, mapper.totalSec.takeIf { it > 0 } ?: item.item.durationSec, mapper).also { ctx = it }
+            val lengths = player.fileLengthsMs()
+            val mapper = queueTimeline(item.audioFiles, lengths)
+            c = Ctx(key.serverId, key.itemId, mapper.totalSec.takeIf { it > 0 } ?: item.item.durationSec, mapper, lengths).also { ctx = it }
         }
         val mapper = c.mapper
         // The title sat paused here while its position was moved (another device, through sync): continue there. The app's
@@ -136,8 +161,8 @@ class PlaybackProgressBridge(
             }
         }
         tracker.onPlaying(key.serverId, key.itemId, c.duration) {
-            // Never map another title's queue onto this title's timeline; the tracker falls back to its last position.
-            check(player.currentMediaItem?.key() == key) { "queue holds another title" }
+            // Never map another queue onto this timeline; the tracker falls back to its last position.
+            check(holds(c)) { "queue holds another title or other files" }
             mapper.toGlobal(player.currentMediaItemIndex, player.currentPosition)
         }
     }

@@ -1,14 +1,13 @@
 package io.wolftown.lauschig.ui.detail
 
 import android.text.format.Formatter
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -25,7 +24,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.CollectionsBookmark
@@ -35,22 +33,20 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -87,28 +83,36 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.wolftown.lauschig.R
 import io.wolftown.lauschig.admin.ItemAdminMenu
 import io.wolftown.lauschig.catalog.Catalog
-import io.wolftown.lauschig.db.entities.BookmarkEntity
-import io.wolftown.lauschig.history.History
 import io.wolftown.lauschig.ui.adaptive.LocalReadableGutter
 import io.wolftown.lauschig.ui.common.CoverArt
 import io.wolftown.lauschig.ui.common.CoverShapes
+import io.wolftown.lauschig.ui.common.DeleteDownloadDialog
 import io.wolftown.lauschig.ui.common.FinishedCard
+import io.wolftown.lauschig.ui.common.LoadFailedHint
+import io.wolftown.lauschig.ui.common.LoadingState
 import io.wolftown.lauschig.ui.common.LocalBackdropReach
 import io.wolftown.lauschig.ui.common.LocalOfflineDimming
 import io.wolftown.lauschig.ui.common.LocalServerBaseUrl
 import io.wolftown.lauschig.ui.common.OfflineIcon
+import io.wolftown.lauschig.ui.common.PageHeader
+import io.wolftown.lauschig.ui.common.PageTitle
 import io.wolftown.lauschig.ui.common.ProgressMenuButton
+import io.wolftown.lauschig.ui.common.SectionTitle
+import io.wolftown.lauschig.ui.common.WaitingDownloadDialog
 import io.wolftown.lauschig.ui.common.coverModel
 import io.wolftown.lauschig.ui.extras.BookmarkNoteDialog
+import io.wolftown.lauschig.ui.extras.DETAIL_SECTION_PADDING
 import io.wolftown.lauschig.ui.extras.TitleExtrasViewModel
 import io.wolftown.lauschig.ui.extras.listenedText
 import io.wolftown.lauschig.ui.extras.titleExtrasSections
+import io.wolftown.lauschig.ui.logbook.LogbookEntrySheet
 import io.wolftown.lauschig.ui.nav.BrowseKind
+import io.wolftown.lauschig.ui.theme.Spacing
 import io.wolftown.lauschig.ui.theme.animateCoverTint
 
 @Composable
@@ -117,19 +121,21 @@ fun ItemDetailRoute(
     modifier: Modifier = Modifier,
     onOpenItem: (itemId: String) -> Unit = {},
     onOpenBrowse: (BrowseKind, String) -> Unit = { _, _ -> },
+    /** The listening log page, filtered to this title (its key). */
+    onOpenLogbook: (key: String) -> Unit = {},
     viewModel: ItemDetailViewModel = hiltViewModel(),
     extrasViewModel: TitleExtrasViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val askNotifications = rememberNotificationPermissionOnce()
     val key = state.itemId
-    LaunchedEffect(key) { if (key.isNotEmpty()) extrasViewModel.refreshHistory(key) }
+    LaunchedEffect(key) { if (key.isNotEmpty()) extrasViewModel.refreshLogbook(key) }
     val bookmarks by remember(key) { extrasViewModel.bookmarks(key) }.collectAsStateWithLifecycle(emptyList())
-    val history by remember(key) { extrasViewModel.history(key) }.collectAsStateWithLifecycle(History(emptyList(), 0.0))
+    val logbook by remember(key) { extrasViewModel.logbook(key.ifEmpty { null }) }.collectAsStateWithLifecycle(emptyList())
     val online by extrasViewModel.online.collectAsStateWithLifecycle(true)
-    var allHistory by rememberSaveable { mutableStateOf(false) }
-    var editing by remember { mutableStateOf<BookmarkEntity?>(null) }
-    val context = LocalContext.current
+    // By their keys: an open sheet or dialog survives a rotation.
+    var openEntry by rememberSaveable { mutableStateOf<String?>(null) }
+    var editing by rememberSaveable { mutableStateOf<Double?>(null) }
     ItemDetailScreen(
         state, onBack, viewModel::onPrimary, { viewModel.download(); askNotifications() }, viewModel::pauseDownload,
         viewModel::deleteDownload, viewModel::onChapter, modifier,
@@ -137,27 +143,29 @@ fun ItemDetailRoute(
             // Admins: rescan / re-match this title on the server (hidden for everyone else and for device titles).
             if (state.found) ItemAdminMenu(state.title)
             if (state.found) {
-                ProgressMenuButton(state.itemId, onEnqueue = {
-                    extrasViewModel.enqueue(key)
-                    Toast.makeText(context, R.string.queue_added, Toast.LENGTH_SHORT).show()
-                })
+                ProgressMenuButton(state.itemId, onEnqueue = { extrasViewModel.enqueue(key) })
             }
         },
         finished = { if (state.found) FinishedCard(state.itemId, onOpenItem, Modifier.padding(top = 16.dp)) },
         onOpenBrowse = onOpenBrowse,
+        onMobile = viewModel::downloadOverMobile,
+        onRetry = viewModel::retry,
         extras = {
             titleExtrasSections(
-                key, bookmarks, history, allHistory, online,
-                onShowAllHistory = { allHistory = true },
+                key, bookmarks, logbook, online,
+                onShowLogbook = { onOpenLogbook(key) },
+                onOpenEntry = { openEntry = it.entry.id },
+                onJumpEntry = extrasViewModel::jumpFromLog,
                 onJump = { extrasViewModel.jumpTo(key, it) },
-                onEditBookmark = { editing = it },
+                onEditBookmark = { editing = it.timeSec },
                 onDeleteBookmark = extrasViewModel::deleteBookmark,
             )
         },
     )
-    editing?.let { row ->
+    bookmarks.firstOrNull { it.timeSec == editing }?.let { row ->
         BookmarkNoteDialog(stringResource(R.string.bookmark_edit_title), row.note, onSave = { extrasViewModel.editBookmark(row, it); editing = null }, onDismiss = { editing = null })
     }
+    logbook.firstOrNull { it.entry.id == openEntry }?.let { item -> LogbookEntrySheet(item, onJump = { extrasViewModel.jumpFromLog(item, it) }, onDismiss = { openEntry = null }) }
 }
 
 /** Below this height the cover moves beside the texts (see [headerBesideCover]). */
@@ -199,7 +207,11 @@ fun ItemDetailScreen(
     topActions: @Composable () -> Unit = {},
     finished: @Composable () -> Unit = {},
     onOpenBrowse: (BrowseKind, String) -> Unit = { _, _ -> },
-    /** Bookmarks and listening history sections (see `titleExtrasSections`). */
+    /** Loads a download that waits for Wi-Fi over mobile data. */
+    onMobile: () -> Unit = {},
+    /** Fetches the chapters again after a failure. */
+    onRetry: () -> Unit = {},
+    /** Bookmarks and listening log sections (see `titleExtrasSections`). */
     extras: LazyListScope.() -> Unit = {},
 ) {
     val settledOffline = LocalOfflineDimming.current
@@ -226,11 +238,11 @@ fun ItemDetailScreen(
             state = listState,
         ) {
             item("back") {
-                Row(Modifier.fillMaxWidth().onSizeChanged { marks.backRowHeight = it.height }, verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.detail_back)) }
-                    Spacer(Modifier.weight(1f))
-                    topActions()
-                }
+                PageHeader(null, onBack, Modifier.onSizeChanged { marks.backRowHeight = it.height }) { topActions() }
+            }
+            if (state.opening) {
+                item("loading") { LoadingState() }
+                return@LazyColumn
             }
             if (!state.found) {
                 item("missing") {
@@ -238,18 +250,16 @@ fun ItemDetailScreen(
                 }
                 return@LazyColumn
             }
-            item("header") { Header(state, sideCover, marks, onPrimary, onDownload, onPause, onDeleteDownload, onOpenBrowse) }
+            item("header") { Header(state, sideCover, marks, onPrimary, onDownload, onPause, onDeleteDownload, onMobile, onOpenBrowse) }
             item("finished") { Box(Modifier.padding(horizontal = 16.dp)) { finished() } }
             extras()
             val chaptersOffline = state.chapters.isEmpty() && !state.detailsLoaded && settledOffline
             // A title without chapters (one file, e.g. a radio play) gets no heading over nothing.
-            if (state.chapters.isNotEmpty() || chaptersOffline) {
+            val chaptersLoading = state.chapters.isEmpty() && state.detailsLoading && !settledOffline
+            val chaptersFailed = state.chapters.isEmpty() && state.detailsFailed && !settledOffline
+            if (state.chapters.isNotEmpty() || chaptersOffline || chaptersLoading || chaptersFailed) {
                 item("chapters-title") {
-                    Text(
-                        stringResource(R.string.detail_chapters),
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 8.dp),
-                    )
+                    SectionTitle(stringResource(R.string.detail_chapters), Modifier.padding(DETAIL_SECTION_PADDING))
                 }
             }
             if (chaptersOffline) {
@@ -262,6 +272,8 @@ fun ItemDetailScreen(
                     )
                 }
             }
+            if (chaptersLoading) item("chapters-loading") { LoadingState(verticalPadding = Spacing.l) }
+            if (chaptersFailed) item("chapters-failed") { LoadFailedHint(stringResource(R.string.detail_chapters_failed), onRetry) }
             chapterItems(state.chapters, onChapter)
         }
     }
@@ -306,16 +318,16 @@ private fun DrawScope.drawHeaderTint(list: LazyListState, marks: HeaderMarks, ti
 
 /** [sideCover]: the cover's size when it sits beside the texts (see [headerBesideCover]); null puts it above them. */
 @Composable
-private fun Header(state: ItemDetailUiState, sideCover: Dp?, marks: HeaderMarks, onPrimary: () -> Unit, onDownload: () -> Unit, onPause: () -> Unit, onDelete: () -> Unit, onOpenBrowse: (BrowseKind, String) -> Unit) {
+private fun Header(state: ItemDetailUiState, sideCover: Dp?, marks: HeaderMarks, onPrimary: () -> Unit, onDownload: () -> Unit, onPause: () -> Unit, onDelete: () -> Unit, onMobile: () -> Unit, onOpenBrowse: (BrowseKind, String) -> Unit) {
     Column(Modifier.fillMaxWidth().onGloballyPositioned { marks.header = it }.padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         if (sideCover == null) {
             Cover(state)
-            HeaderTexts(state, titleTop = 16.dp, marks, onPrimary, onDownload, onPause, onDelete, onOpenBrowse)
+            HeaderTexts(state, titleTop = 16.dp, marks, onPrimary, onDownload, onPause, onDelete, onMobile, onOpenBrowse)
         } else {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Cover(state, sideCover)
                 // The primary action and the download controls stay with the title, so they are above the fold.
-                Column(Modifier.weight(1f)) { HeaderTexts(state, titleTop = 0.dp, marks, onPrimary, onDownload, onPause, onDelete, onOpenBrowse) }
+                Column(Modifier.weight(1f)) { HeaderTexts(state, titleTop = 0.dp, marks, onPrimary, onDownload, onPause, onDelete, onMobile, onOpenBrowse) }
             }
         }
         state.description?.let { Description(it) }
@@ -323,8 +335,8 @@ private fun Header(state: ItemDetailUiState, sideCover: Dp?, marks: HeaderMarks,
 }
 
 @Composable
-private fun HeaderTexts(state: ItemDetailUiState, titleTop: Dp, marks: HeaderMarks, onPrimary: () -> Unit, onDownload: () -> Unit, onPause: () -> Unit, onDelete: () -> Unit, onOpenBrowse: (BrowseKind, String) -> Unit) {
-    Text(
+private fun HeaderTexts(state: ItemDetailUiState, titleTop: Dp, marks: HeaderMarks, onPrimary: () -> Unit, onDownload: () -> Unit, onPause: () -> Unit, onDelete: () -> Unit, onMobile: () -> Unit, onOpenBrowse: (BrowseKind, String) -> Unit) {
+    PageTitle(
         state.title, style = MaterialTheme.typography.headlineSmall,
         modifier = Modifier.fillMaxWidth().padding(top = titleTop).onGloballyPositioned { title ->
             marks.header?.takeIf { it.isAttached }?.let { marks.titleTop = it.localPositionOf(title, Offset.Zero).y }
@@ -336,7 +348,7 @@ private fun HeaderTexts(state: ItemDetailUiState, titleTop: Dp, marks: HeaderMar
     SeriesLine(state, onOpenBrowse)
     QuickBar(state, onOpenBrowse)
     Chips(state, onOpenBrowse)
-    PlayAndDownload(state, onPrimary, onDownload, onPause, onDelete)
+    PlayAndDownload(state, onPrimary, onDownload, onPause, onDelete, onMobile)
 }
 
 /** [side]: the square's size beside the texts; null is the column's cover, as wide as the window up to 280 dp. */
@@ -380,7 +392,7 @@ private fun QuickBar(state: ItemDetailUiState, onOpenBrowse: (BrowseKind, String
         }
         if (narrators.isNotEmpty()) {
             val names = narrators.joinToString(", ")
-            var pick by remember { mutableStateOf(false) }
+            var pick by rememberSaveable { mutableStateOf(false) }
             // A device title's people lead nowhere (entity pages list the server's catalog).
             val open = when {
                 state.isLocal -> null
@@ -498,13 +510,13 @@ private fun Chip(text: String, enabled: Boolean = true, onClick: () -> Unit) {
  * download, only its hint.
  */
 @Composable
-private fun PlayAndDownload(state: ItemDetailUiState, onPrimary: () -> Unit, onDownload: () -> Unit, onPause: () -> Unit, onDelete: () -> Unit) {
+private fun PlayAndDownload(state: ItemDetailUiState, onPrimary: () -> Unit, onDownload: () -> Unit, onPause: () -> Unit, onDelete: () -> Unit, onMobile: () -> Unit) {
     var confirm by rememberSaveable { mutableStateOf(false) }
     // The round button on a waiting download: right beside Play, so a stray thumb must not cancel it unasked.
     var confirmCancel by rememberSaveable { mutableStateOf(false) }
     // That question belongs to the waiting download: once it runs, finishes or is gone, the question is closed (and a
     // confirm arriving late cancels nothing – never a finished download without its own question).
-    val queued = state.download == DownloadUi.Queued
+    val queued = state.download.waiting()
     val download by rememberUpdatedState(state.download)
     LaunchedEffect(queued) { if (!queued) confirmCancel = false }
     val settledOffline = LocalOfflineDimming.current
@@ -523,28 +535,17 @@ private fun PlayAndDownload(state: ItemDetailUiState, onPrimary: () -> Unit, onD
     if (state.isLocal) {
         Row(Modifier.fillMaxWidth().padding(top = 8.dp).testTag("localSource")) { Hint(stringResource(R.string.detail_local_source)) }
     } else {
-        DownloadStatus(state.download, canStart, onPause, onDelete, onConfirmDelete = { confirm = true })
+        DownloadStatus(state.download, canStart, onPause, onDelete, onMobile, onConfirmDelete = { confirm = true })
     }
     if (confirm) {
-        AlertDialog(
-            onDismissRequest = { confirm = false },
-            title = { Text(stringResource(R.string.detail_delete_title)) },
-            text = { Text(stringResource(R.string.detail_delete_message)) },
-            confirmButton = { TextButton(onClick = { confirm = false; onDelete() }) { Text(stringResource(R.string.detail_delete_confirm)) } },
-            dismissButton = { TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.detail_delete_dismiss)) } },
-        )
+        DeleteDownloadDialog(onConfirm = { confirm = false; onDelete() }, onDismiss = { confirm = false })
     }
     if (confirmCancel && queued) {
-        AlertDialog(
-            onDismissRequest = { confirmCancel = false },
-            title = { Text(stringResource(R.string.detail_queued_cancel_title)) },
-            text = { Text(stringResource(R.string.detail_queued_cancel_message)) },
-            confirmButton = {
-                TextButton(onClick = { confirmCancel = false; if (download == DownloadUi.Queued) onDelete() }) {
-                    Text(stringResource(R.string.detail_queued_cancel_confirm))
-                }
-            },
-            dismissButton = { TextButton(onClick = { confirmCancel = false }) { Text(stringResource(R.string.detail_queued_cancel_dismiss)) } },
+        WaitingDownloadDialog(
+            waitsForWifi = state.download is DownloadUi.WaitingForWifi,
+            onMobile = { confirmCancel = false; if (download.waiting()) onMobile() },
+            onCancel = { confirmCancel = false; if (download.waiting()) onDelete() },
+            onDismiss = { confirmCancel = false },
         )
     }
 }
@@ -596,9 +597,12 @@ private fun DownloadCompanion(
         DownloadUi.None -> Companion(stringResource(R.string.detail_download), stringResource(R.string.detail_download), onDownload, canStart) {
             Icon(Icons.Rounded.Download, null)
         }
-        DownloadUi.Queued -> Companion(stringResource(R.string.detail_download_queued), stringResource(R.string.detail_download_cancel), onConfirmCancel) {
+        is DownloadUi.Queued -> Companion(stringResource(R.string.detail_download_queued), stringResource(R.string.detail_download_cancel), onConfirmCancel) {
             CircularProgressIndicator(Modifier.size(40.dp), strokeWidth = 3.dp)
             Icon(Icons.Rounded.Downloading, null, Modifier.size(20.dp))
+        }
+        is DownloadUi.WaitingForWifi -> Companion(stringResource(R.string.download_waits_for_wifi), stringResource(R.string.download_waiting_options), onConfirmCancel) {
+            Icon(Icons.Rounded.Schedule, null)
         }
         is DownloadUi.Running -> Companion(stringResource(R.string.detail_downloading, d.percent), stringResource(R.string.detail_download_pause_action), onPause) {
             CircularProgressIndicator(progress = { d.percent / 100f }, modifier = Modifier.size(40.dp), strokeWidth = 3.dp)
@@ -618,16 +622,23 @@ private fun DownloadCompanion(
 
 /** What the download is doing, in words, with its finer controls (pause, cancel, delete, remove); nothing before it starts. */
 @Composable
-private fun DownloadStatus(d: DownloadUi, canStart: Boolean, onPause: () -> Unit, onDelete: () -> Unit, onConfirmDelete: () -> Unit) {
+private fun DownloadStatus(d: DownloadUi, canStart: Boolean, onPause: () -> Unit, onDelete: () -> Unit, onMobile: () -> Unit, onConfirmDelete: () -> Unit) {
     val offlineHint = !canStart && d.needsServer()
     if (d == DownloadUi.None && !offlineHint) return
     Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         when (d) {
             DownloadUi.None -> Unit
-            DownloadUi.Queued -> {
+            is DownloadUi.Queued -> {
                 Text(stringResource(R.string.detail_download_queued), style = MaterialTheme.typography.bodyMedium)
                 LinearProgressIndicator(Modifier.fillMaxWidth())
-                TextButton(onClick = onDelete) { Text(stringResource(R.string.detail_download_cancel)) }
+                TextButton(onClick = { if (d.hasPartialData) onConfirmDelete() else onDelete() }) { Text(stringResource(R.string.detail_download_cancel)) }
+            }
+            is DownloadUi.WaitingForWifi -> {
+                Text(stringResource(R.string.download_waits_for_wifi), style = MaterialTheme.typography.bodyMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (canStart) TextButton(onClick = onMobile) { Text(stringResource(R.string.download_over_mobile_now)) }
+                    TextButton(onClick = { if (d.hasPartialData) onConfirmDelete() else onDelete() }) { Text(stringResource(R.string.detail_download_cancel)) }
+                }
             }
             is DownloadUi.Running -> {
                 Text(stringResource(R.string.detail_downloading, d.percent), style = MaterialTheme.typography.bodyMedium)
@@ -660,6 +671,9 @@ private fun DownloadStatus(d: DownloadUi, canStart: Boolean, onPause: () -> Unit
         if (offlineHint) Hint(stringResource(R.string.detail_download_offline))
     }
 }
+
+/** Queued, whatever for. */
+private fun DownloadUi.waiting() = this is DownloadUi.Queued || this is DownloadUi.WaitingForWifi
 
 private fun DownloadUi.needsServer() = this is DownloadUi.None || this is DownloadUi.Paused || this is DownloadUi.Failed
 

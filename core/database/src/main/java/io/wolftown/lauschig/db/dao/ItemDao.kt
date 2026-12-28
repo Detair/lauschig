@@ -11,7 +11,6 @@ import io.wolftown.lauschig.db.entities.DownloadEntity
 import io.wolftown.lauschig.db.entities.ItemEntity
 import io.wolftown.lauschig.db.entities.LibraryKind
 import io.wolftown.lauschig.db.entities.ProgressEntity
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -67,26 +66,16 @@ abstract class ItemDao {
     abstract suspend fun seriesNameById(serverId: String, seriesId: String): String?
 
     /**
-     * The next volume of the same series (same name, case-insensitive) that is not finished yet: smallest sort key
-     * above [afterKey]. Volumes already heard are skipped.
+     * The next volume of the same series (same library, as in `Catalog.seriesGroups`, and same name, case-insensitive) that is
+     * not finished yet: smallest sort key above [afterKey]. Volumes already heard are skipped.
      */
     @Query(
-        """SELECT * FROM items i WHERE serverId = :serverId AND seriesName IS NOT NULL
+        """SELECT * FROM items i WHERE serverId = :serverId AND libraryId = :libraryId AND seriesName IS NOT NULL
              AND lower(trim(seriesName)) = lower(trim(:seriesName)) AND seriesSortKey > :afterKey
              AND NOT EXISTS (SELECT 1 FROM progress p WHERE p.serverId = i.serverId AND p.itemId = i.id AND p.isFinished = 1)
            ORDER BY seriesSortKey, title COLLATE NOCASE LIMIT 1""",
     )
-    abstract suspend fun nextInSeries(serverId: String, seriesName: String, afterKey: Double): ItemEntity?
-
-    /** Finished titles whose download is complete: candidates for the cleanup reminder. */
-    @Query(
-        """SELECT i.* FROM items i
-           JOIN progress p ON p.serverId = i.serverId AND p.itemId = i.id
-           JOIN downloads d ON d.serverId = i.serverId AND d.itemId = i.id
-           WHERE i.serverId = :serverId AND p.isFinished = 1 AND d.state = 'COMPLETE'
-           ORDER BY i.title COLLATE NOCASE""",
-    )
-    abstract fun observeFinishedDownloaded(serverId: String): Flow<List<ItemEntity>>
+    abstract suspend fun nextInSeries(serverId: String, libraryId: String, seriesName: String, afterKey: Double): ItemEntity?
 
     @Query("SELECT * FROM items WHERE serverId = :serverId AND id = :id")
     abstract fun observeItemRow(serverId: String, id: String): Flow<ItemEntity?>
@@ -111,7 +100,7 @@ abstract class ItemDao {
     @Query("DELETE FROM items WHERE serverId = :serverId AND id IN (:ids)")
     protected abstract suspend fun deleteChunk(serverId: String, ids: List<String>)
 
-    @Query("UPDATE items SET orphaned = :orphaned WHERE serverId = :serverId AND id IN (:ids)")
+    @Query("UPDATE items SET orphaned = :orphaned WHERE serverId = :serverId AND id IN (:ids) AND orphaned != :orphaned")
     protected abstract suspend fun setOrphanedChunk(serverId: String, ids: List<String>, orphaned: Boolean)
 
     // Chunked: API 28-29 SQLite allows at most 999 bound variables.

@@ -20,8 +20,8 @@ data class AddressRow(
     /** The app talks to this address right now. */
     val inUse: Boolean,
     val probe: ProbeRecord?,
-    /** Local address bound to home Wi-Fi names, and the device is not on one of them (the app does not try it). */
-    val onlyAtHome: Boolean,
+    /** Why the app does not use the local address in this network; null: it does (or may). */
+    val skipped: LocalAddressUse? = null,
 )
 
 /** "Neu verbinden": null = not pressed yet. */
@@ -48,6 +48,12 @@ data class ConnectionStatusUi(
     val reconnect: ReconnectState? = null,
     /** "Server-Adressen als QR-Code": the code of the account's server, or null without one. */
     val serverQr: ServerQrCode? = null,
+    /** The account has the certificate exception ("Zertifikatsfehler akzeptieren") for its https addresses. */
+    val insecureTls: Boolean = false,
+    /** The server is in the home network, and Android does not let the app in there ([LocalAddressRule.needsPermission]). */
+    val localNetworkBlocked: Boolean = false,
+    /** The local address is unencrypted and not bound to a Wi-Fi: binding it is recommended. */
+    val bindingAdvised: Boolean = false,
 )
 
 object ConnectionStatusMapper {
@@ -57,9 +63,10 @@ object ConnectionStatusMapper {
         checking: Boolean,
         log: ConnectionLogState,
         network: NetworkDescription?,
-        onHomeWifi: Boolean?,
+        localUse: LocalAddressUse?,
         sync: SyncInfo?,
         reconnect: ReconnectState?,
+        localNetworkBlocked: Boolean = false,
     ): ConnectionStatusUi {
         val online = connection as? ConnectionState.Online
         val state = when {
@@ -73,11 +80,11 @@ object ConnectionStatusMapper {
             a?.local?.let { url ->
                 AddressRow(
                     ConnectionState.Via.LOCAL, url, inUse = online?.baseUrl == url, probe = log.probes[url.toString()],
-                    onlyAtHome = a.homeSsids.isNotEmpty() && onHomeWifi != true,
+                    skipped = localUse.takeIf { it != LocalAddressUse.USED },
                 )
             },
             a?.public?.let { url ->
-                AddressRow(ConnectionState.Via.PUBLIC, url, inUse = online?.baseUrl == url, probe = log.probes[url.toString()], onlyAtHome = false)
+                AddressRow(ConnectionState.Via.PUBLIC, url, inUse = online?.baseUrl == url, probe = log.probes[url.toString()])
             },
         )
         return ConnectionStatusUi(
@@ -96,6 +103,9 @@ object ConnectionStatusMapper {
             sync = sync,
             reconnect = reconnect,
             serverQr = a?.let(ServerQr::code),
+            insecureTls = account?.allowInsecureTls?.isNotEmpty() == true,
+            localNetworkBlocked = localNetworkBlocked,
+            bindingAdvised = a?.local?.isHttps == false && a.homeSsids.isEmpty(),
         )
     }
 }
@@ -127,10 +137,11 @@ object ConnectionDiagnostics {
             if (ui.addresses.isEmpty()) appendLine("Addresses: none")
             ui.addresses.forEach { row ->
                 val label = if (row.via == ConnectionState.Via.LOCAL) "Local" else "Public"
-                val extra = listOfNotNull("in use".takeIf { row.inUse }, "only on home Wi-Fi, not there now".takeIf { row.onlyAtHome })
+                val extra = listOfNotNull("in use".takeIf { row.inUse }, row.skipped?.let(::skippedText))
                 appendLine("$label address: ${safe(row.url)}" + (if (extra.isEmpty()) "" else " (${extra.joinToString()})") + " – ${probe(row.probe)}")
             }
             if (ui.homeSsids.isNotEmpty()) appendLine("Home Wi-Fi: ${ui.homeSsids.sorted().joinToString()}")
+            if (ui.insecureTls) appendLine("Certificate check: off for this account's https addresses (certificate exception)")
             appendLine("Network: " + (ui.network?.let { n ->
                 n.transports.joinToString("+") { it.name.lowercase() } + (if (n.metered) ", metered" else ", not metered") +
                     (if (n.validated) ", internet validated" else ", internet not validated")
@@ -141,6 +152,15 @@ object ConnectionDiagnostics {
             appendLine("Socket: none (Lauschig syncs over HTTP only)")
             appendLine("Progress sync: " + (ui.sync?.let { "last ${at(it.lastSyncAt)}, waiting: ${it.dirtyProgress} progress, ${it.unsentSessions} sessions" } ?: "unknown"))
         }.trimEnd()
+    }
+
+    private fun skippedText(use: LocalAddressUse): String? = when (use) {
+        LocalAddressUse.USED -> null
+        LocalAddressUse.NOT_HOME_WIFI -> "only on home Wi-Fi, not there now"
+        LocalAddressUse.WIFI_UNKNOWN -> "only on home Wi-Fi, name of this Wi-Fi unknown"
+        LocalAddressUse.MOBILE_DATA -> "not tried over mobile data"
+        LocalAddressUse.NOT_ALLOWED -> "local network permission missing"
+        LocalAddressUse.OTHER_SERVER -> "another server answers here"
     }
 
     /** The address without user info, query or fragment. */

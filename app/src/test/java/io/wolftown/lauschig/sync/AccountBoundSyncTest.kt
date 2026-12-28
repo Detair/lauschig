@@ -14,17 +14,15 @@ import io.wolftown.lauschig.db.entities.BookmarkPending
 import io.wolftown.lauschig.db.entities.ItemEntity
 import io.wolftown.lauschig.db.entities.LibraryEntity
 import io.wolftown.lauschig.db.entities.LocalSessionEntity
-import io.wolftown.lauschig.download.DownloadManager
-import io.wolftown.lauschig.download.DownloadProgress
-import io.wolftown.lauschig.history.HistoryRepository
+import io.wolftown.lauschig.download.IdleDownloads
+import io.wolftown.lauschig.history.logbookRepository
 import io.wolftown.lauschig.net.AccountChangedException
 import io.wolftown.lauschig.net.ApiProvider
 import io.wolftown.lauschig.net.FakeAccountStore
 import io.wolftown.lauschig.net.TwoUsersServer
 import io.wolftown.lauschig.net.TwoUsersServer.Companion.BEARER_A
 import io.wolftown.lauschig.net.TwoUsersServer.Companion.BEARER_B
-import io.wolftown.lauschig.playback.PlayerController
-import io.wolftown.lauschig.playback.PlayerUiState
+import io.wolftown.lauschig.playback.IdlePlayer
 import io.wolftown.lauschig.playback.ProgressActions
 import io.wolftown.lauschig.settings.AutoDownloadMode
 import io.wolftown.lauschig.ui.browse.AuthorInfoCache
@@ -32,8 +30,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
@@ -97,7 +93,7 @@ class AccountBoundSyncTest {
     private fun librarySync() = LibrarySync(api::libraryApi, db.libraryDao(), db.itemDao(), db.chapterDao(), db.audioFileDao(), db.progressDao(), db.downloadDao(), db.episodeDao(), { it() })
     private fun collectionSync() = CollectionSync(api::libraryApi, db.libraryDao(), db.collectionDao(), db.episodeDao(), db.audioFileDao(), stamps) { it() }
     private fun listeningSync() = ListeningSessionSync(api::meApi, db.listeningSessionDao(), db.sessionDao(), stamps, { true }, scope = scope)
-    private fun history() = HistoryRepository(api::meApi, db.historyDao(), db.sessionDao())
+    private fun history() = db.logbookRepository(api::meApi)
 
     private fun assertNothingSent() = assertEquals(emptyList<TwoUsersServer.Seen>(), web.seen.toList())
 
@@ -154,7 +150,7 @@ class AccountBoundSyncTest {
         switchToB()
         history().refresh(a, "a-book")
         assertNothingSent()
-        assertEquals(0, history().observe(a, "a-book").first().entries.count { it.id == "a-history" || it.id == "b-history" })
+        assertEquals(0, history().observe(a, "a-book", since = 0).first().count { it.id == "a-history" || it.id == "b-history" })
     }
 
     @Test fun pullingProgress_ofTheLeftAccount_sendsNothing_writesNothing() = runBlocking {
@@ -238,11 +234,9 @@ class AccountBoundSyncTest {
 
     // The workers read the account once, then wait for the connection: the switch comes in that gap.
 
-    private val noDownloads = object : DownloadManager {
+    private val noDownloads = object : IdleDownloads() {
         val queued = mutableListOf<String>()
         override suspend fun enqueue(serverId: String, itemId: String, network: androidx.work.NetworkType?) { queued += "$serverId:$itemId" }
-        override suspend fun cancel(serverId: String, itemId: String, deleteFiles: Boolean) {}
-        override fun observe(serverId: String, itemId: String): Flow<DownloadProgress?> = flowOf(null)
     }
     private val bus = PositionJumpBus()
 
@@ -258,7 +252,7 @@ class AccountBoundSyncTest {
         SyncWorker(
             c, p, store, librarySync(), progressSync(), bus, gate,
             EpisodeAutoDownloader(flowOf(AutoDownloadMode.entries.first { it.count > 0 }), db.episodeDao(), db.progressDao(), db.downloadDao(), noDownloads, { emptySet() }, {}),
-            bookmarkSync(), collectionSync(), listeningSync(),
+            bookmarkSync(), collectionSync(), listeningSync(), io.wolftown.lauschig.download.noMissingCovers(db),
         )
     }
 
@@ -306,14 +300,7 @@ class AccountBoundSyncTest {
         assertEquals(emptyList<PositionJump>(), bus.pending.value)
     }
 
-    private object NoPlayer : PlayerController {
-        override val state = MutableStateFlow(PlayerUiState())
+    private object NoPlayer : IdlePlayer() {
         override fun play(serverId: String, itemId: String, startSec: Double?) { fail("nothing plays") }
-        override fun togglePlayPause() {}
-        override fun pause() {}
-        override fun seekBy(deltaSec: Int) {}
-        override fun seekTo(globalSec: Double) {}
-        override fun seekToChapter(index: Int) {}
-        override fun setSpeed(speed: Float) {}
     }
 }

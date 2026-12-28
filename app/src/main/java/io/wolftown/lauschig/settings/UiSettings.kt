@@ -11,14 +11,13 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
-import io.wolftown.lauschig.ui.nav.TabLayout
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
 
-private val Context.uiDataStore by preferencesDataStore(name = "ui_settings")
+private val Context.uiDataStore by preferencesDataStore(name = "ui_settings", corruptionHandler = emptyWhenDamaged("ui_settings"))
 
 /** Light, dark, or whatever the system uses. */
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
@@ -72,8 +71,6 @@ class UiSettings(private val store: DataStore<Preferences>) {
         TabLayout.of(prefs[TAB_ORDER]?.split(','), prefs[TABS_HIDDEN], prefs[START_TAB])
     }.distinctUntilChanged()
 
-    suspend fun setTabLayout(layout: TabLayout) = updateTabLayout { layout }
-
     /** Read-modify-write in one DataStore transaction, so quick taps never work on a stale layout. */
     suspend fun updateTabLayout(change: (TabLayout) -> TabLayout) {
         store.edit {
@@ -107,6 +104,13 @@ class UiSettings(private val store: DataStore<Preferences>) {
         store.edit { it[WELCOME_SEEN] = true }
     }
 
+    /** The question about the local network (Android 17+) was put once; from then on only where the user looks for it. */
+    val localNetworkAsked: Flow<Boolean> = store.data.map { it[LOCAL_NETWORK_ASKED] ?: false }.distinctUntilChanged()
+
+    suspend fun setLocalNetworkAsked() {
+        store.edit { it[LOCAL_NETWORK_ASKED] = true }
+    }
+
     suspend fun setTheme(mode: ThemeMode) {
         store.edit { it[THEME] = mode.name }
     }
@@ -131,6 +135,7 @@ class UiSettings(private val store: DataStore<Preferences>) {
 
     private companion object {
         val THEME = stringPreferencesKey("theme_mode")
+        val LOCAL_NETWORK_ASKED = booleanPreferencesKey("local_network_asked")
         val PURE_BLACK = booleanPreferencesKey("pure_black")
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
         val DARK_TONE = stringPreferencesKey("dark_tone")

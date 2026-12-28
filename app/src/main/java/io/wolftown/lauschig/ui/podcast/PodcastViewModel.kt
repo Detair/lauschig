@@ -9,6 +9,7 @@ import androidx.navigation.toRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.wolftown.lauschig.account.AccountStore
 import io.wolftown.lauschig.connection.ConnectionState
+import io.wolftown.lauschig.covers.CoverPathCache
 import io.wolftown.lauschig.db.dao.DownloadDao
 import io.wolftown.lauschig.db.dao.EpisodeDao
 import io.wolftown.lauschig.db.dao.ItemDao
@@ -18,7 +19,6 @@ import io.wolftown.lauschig.net.ApiProvider
 import io.wolftown.lauschig.playback.PlayableKey
 import io.wolftown.lauschig.playback.PlayerController
 import io.wolftown.lauschig.sync.LibrarySync
-import io.wolftown.lauschig.ui.common.CoverPathCache
 import io.wolftown.lauschig.ui.nav.ItemDetail
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -74,6 +74,10 @@ data class PodcastUiState(
     val incomplete: Boolean = false,
     /** The episodes are being fetched. */
     val loading: Boolean = false,
+    /** Fetching the episodes failed; [PodcastViewModel.retry] tries again. */
+    val loadFailed: Boolean = false,
+    /** Nothing has been read yet: neither the podcast nor "not available" can be shown. */
+    val opening: Boolean = false,
 )
 
 /** Podcast page data from Room; the network is only used for one background [loadEpisodes] when the episodes are missing. */
@@ -90,6 +94,8 @@ class PodcastViewModel(
     connection: Flow<ConnectionState>,
     private val loadEpisodes: suspend (serverId: String, itemId: String) -> Unit,
     private val covers: CoverPathCache,
+    /** Keeps the filter when Android ends the app in the background. */
+    private val savedState: SavedStateHandle = SavedStateHandle(),
 ) : ViewModel() {
 
     @Inject constructor(
@@ -105,40 +111,37 @@ class PodcastViewModel(
         covers: CoverPathCache,
     ) : this(
         savedState.toRoute<ItemDetail>().itemId, accountStore, itemDao, episodeDao, progressDao, downloadDao, player, api.connection,
-        sync::loadEpisodes, covers,
+        sync::loadEpisodes, covers, savedState,
     )
 
     private enum class Load { IDLE, RUNNING, DONE, FAILED }
 
     @Volatile private var serverId: String? = null
-    private var load = Load.IDLE
-    private val loading = MutableStateFlow(false)
-    private val filter = MutableStateFlow(EpisodeFilter.ALL)
+    private val load = MutableStateFlow(Load.IDLE)
+    private val retries = MutableStateFlow(0)
+    private val filter = MutableStateFlow(EpisodeFilter.entries.firstOrNull { it.name == savedState.get<String>(FILTER) } ?: EpisodeFilter.ALL)
 
     private val online: Flow<Boolean> = connection.map { it is ConnectionState.Online }.distinctUntilChanged()
     private val account = accountStore.account.map { it?.serverId }.distinctUntilChanged()
 
     init {
-        // One attempt per screen instance; only a failed attempt is retried, and only when the inputs change (e.g. offline -> online).
+        // One attempt per screen instance; only a failed attempt is retried, and only when the inputs change (e.g. offline -> online) or on [retry].
         viewModelScope.launch {
             account.flatMapLatest { sid ->
-                if (sid == null) flowOf(Triple(null, false, false))
-                else combine(online, itemDao.observeItemRow(sid, itemId).map { it?.detailsLoaded }.distinctUntilChanged()) { on, loaded ->
-                    Triple(sid, on, loaded == false)
+                if (sid == null) flowOf(LoadInputs(null, online = false, missing = false, retry = 0))
+                else combine(online, itemDao.observeItemRow(sid, itemId).map { it?.detailsLoaded }.distinctUntilChanged(), retries) { on, loaded, retry ->
+                    LoadInputs(sid, on, loaded == false, retry)
                 }
             }.distinctUntilChanged().collect { (sid, on, missing) ->
-                if (sid != null && on && missing && (load == Load.IDLE || load == Load.FAILED)) {
-                    load = Load.RUNNING
-                    loading.value = true
+                if (sid != null && on && missing && (load.value == Load.IDLE || load.value == Load.FAILED)) {
+                    load.value = Load.RUNNING
                     launch {
-                        load = try {
+                        load.value = try {
                             loadEpisodes(sid, itemId); Load.DONE
                         } catch (e: CancellationException) {
                             throw e
                         } catch (_: Exception) {
                             Load.FAILED
-                        } finally {
-                            loading.value = false
                         }
                     }
                 }
@@ -157,11 +160,11 @@ class PodcastViewModel(
                 val data = combine(
                     itemDao.observeItemRow(sid, itemId), episodeDao.observeForItem(sid, itemId), progress, downloadDao.observeCompleteIds(sid),
                 ) { item, episodes, byKey, complete -> Data(item, episodes, byKey, complete.toHashSet()) }
-                combine(data, filter, loading) { d, f, l -> build(sid, d, f, l) }
+                combine(data, filter, load, online) { d, f, l, on -> build(sid, d, f, l, on) }
             }
         }
         .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PodcastUiState(itemId = itemId))
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PodcastUiState(itemId = itemId, opening = true))
 
     private class Data(
         val item: io.wolftown.lauschig.db.entities.ItemEntity?,
@@ -170,7 +173,7 @@ class PodcastViewModel(
         val complete: Set<String>,
     )
 
-    private fun build(sid: String, d: Data, filter: EpisodeFilter, loading: Boolean): PodcastUiState {
+    private fun build(sid: String, d: Data, filter: EpisodeFilter, load: Load, online: Boolean): PodcastUiState {
         val item = d.item ?: return PodcastUiState(itemId = itemId, filter = filter)
         val rows = d.episodes.map { e ->
             val key = PlayableKey.episode(itemId, e.id)
@@ -202,7 +205,9 @@ class PodcastViewModel(
             episodes = shown,
             filter = filter,
             incomplete = !item.detailsLoaded || d.episodes.size < item.numEpisodes,
-            loading = loading,
+            // Also in the moment before the fetch starts.
+            loading = load == Load.RUNNING || (load == Load.IDLE && online && !item.detailsLoaded),
+            loadFailed = load == Load.FAILED && !item.detailsLoaded,
         )
     }
 
@@ -219,11 +224,24 @@ class PodcastViewModel(
         return descPlain
     }
 
+    /** Fetches the episodes again after a failure. */
+    fun retry() {
+        retries.value++
+    }
+
     fun setFilter(f: EpisodeFilter) {
         filter.value = f
+        savedState[FILTER] = f.name
     }
 
     fun play(key: String) {
         serverId?.let { player.play(it, key) }
+    }
+
+    /** What decides whether the episodes are fetched; a new [retry] number asks again. */
+    private data class LoadInputs(val sid: String?, val online: Boolean, val missing: Boolean, val retry: Int)
+
+    private companion object {
+        const val FILTER = "filter"
     }
 }

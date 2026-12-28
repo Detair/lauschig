@@ -57,9 +57,6 @@ enum class Achievement(val id: String, val tiers: List<Double>, val measure: Ach
     GENRES("genres", listOf(5.0), AchievementMeasure.GENRES),
     ;
 
-    /** Counts towards a threshold and shows its progress (all but the three single events). */
-    val tiered: Boolean get() = measure != AchievementMeasure.NONE
-
     /** More than one tier: the card says which one („Stufe 2 von 5“). */
     val leveled: Boolean get() = tiers.size > 1
 
@@ -346,7 +343,7 @@ object Achievements {
         val firstStart = HashMap<String, Long>()
         for (s in ordered) if (s.listenedSec > 0 && s.itemKey.isNotEmpty()) firstStart.putIfAbsent(s.itemKey, s.startedAt)
         val hit = finished.asSequence()
-            .filter { f -> f.finishedAt != null && f.day != null }
+            .filter { f -> !f.marked && f.finishedAt != null && f.day != null } // ticked off is not heard in one go
             .filter { f -> firstStart[f.itemId]?.let { f.finishedAt!! - it <= ONE_GO_MS } == true }
             .minByOrNull { it.finishedAt!! }
         return AchievementState(Achievement.ONE_GO, listOfNotNull(hit?.day), null)

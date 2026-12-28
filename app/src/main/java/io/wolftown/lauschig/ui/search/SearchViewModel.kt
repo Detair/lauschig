@@ -1,5 +1,6 @@
 package io.wolftown.lauschig.ui.search
 
+import androidx.lifecycle.SavedStateHandle
 import io.wolftown.lauschig.local.DeviceLibrary
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
@@ -10,6 +11,7 @@ import io.wolftown.lauschig.catalog.Catalog
 import io.wolftown.lauschig.catalog.Facet
 import io.wolftown.lauschig.catalog.Facets
 import io.wolftown.lauschig.catalog.SearchResult
+import io.wolftown.lauschig.covers.CoverPathCache
 import io.wolftown.lauschig.db.dao.CatalogDao
 import io.wolftown.lauschig.db.dao.DownloadDao
 import io.wolftown.lauschig.db.dao.ItemDao
@@ -17,7 +19,7 @@ import io.wolftown.lauschig.db.dao.LibraryDao
 import io.wolftown.lauschig.db.dao.ProgressDao
 import io.wolftown.lauschig.db.entities.ItemEntity
 import io.wolftown.lauschig.db.entities.LibraryKind
-import io.wolftown.lauschig.ui.common.CoverPathCache
+import io.wolftown.lauschig.search.RecentSearches
 import io.wolftown.lauschig.ui.common.KindFilterState
 import io.wolftown.lauschig.ui.common.ItemSummary
 import io.wolftown.lauschig.ui.common.kindFilterState
@@ -31,6 +33,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -44,7 +47,7 @@ import javax.inject.Inject
 
 @Immutable
 data class SearchUiState(
-    /** What is in the field right now (not debounced). */
+    /** What was in the field when this state was put together; the field itself shows [SearchViewModel.query]. */
     val query: String = "",
     val availableKinds: Set<LibraryKind> = emptySet(),
     val selectedKinds: Set<LibraryKind> = emptySet(),
@@ -86,19 +89,24 @@ class SearchViewModel(
     private val search: (List<ItemEntity>, Facets, String) -> SearchResult,
     /** Facet extraction over a catalog ([Catalog.facets]); runs once per catalog change, not per keystroke. A seam so tests can count it. */
     private val facets: (List<ItemEntity>) -> Facets,
+    /** Keeps the search term when Android ends the app in the background. */
+    private val savedState: SavedStateHandle = SavedStateHandle(),
 ) : ViewModel() {
 
     @Inject constructor(
         accountStore: AccountStore, catalogDao: CatalogDao, itemDao: ItemDao, libraryDao: LibraryDao, progressDao: ProgressDao,
         downloadDao: DownloadDao, covers: CoverPathCache, prefs: FilterPreferences, catalog: Catalog, recent: RecentSearches,
+        savedState: SavedStateHandle,
     ) : this(
         accountStore, catalogDao, itemDao, libraryDao, progressDao, downloadDao, covers, prefs, recent, Dispatchers.Default, catalog::search, catalog::facets,
+        savedState,
     )
 
-
-    private val query = MutableStateFlow("")
+    private val _query = MutableStateFlow(savedState.get<String>(QUERY).orEmpty())
+    /** What the search field shows: straight from the typing, never a round through the search behind it. */
+    val query: StateFlow<String> = _query.asStateFlow()
     private val serverId: Flow<String?> = accountStore.account.map { it?.serverId }.distinctUntilChanged()
-    private var focusPending = true
+    private var focusPending = _query.value.isEmpty()
 
     val state: StateFlow<SearchUiState> = combine(
         // Signed out (on the way to the sign-in): every query has been searched and found nothing, no endless "loading".
@@ -112,7 +120,8 @@ class SearchViewModel(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SearchUiState())
 
     fun setQuery(text: String) {
-        query.value = text
+        _query.value = text
+        savedState[QUERY] = text
     }
 
     /** IME search action or opening a result: remembers the current term. */
@@ -200,5 +209,6 @@ class SearchViewModel(
         private val EMPTY = SearchResult(emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
         const val SCREEN = "search"
         const val DEBOUNCE_MS = 200L
+        private const val QUERY = "query"
     }
 }

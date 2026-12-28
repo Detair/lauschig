@@ -10,18 +10,11 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-private class VolumePlayer : PlayerController {
-    override val state = MutableStateFlow(PlayerUiState(itemId = "b1", isPlaying = true, durationSec = 3600.0))
+private class VolumePlayer : IdlePlayer(PlayerUiState(itemId = "b1", isPlaying = true, durationSec = 3600.0)) {
     val volumes = mutableListOf<Float>()
     var pauses = 0
     var refreshes = 0
-    override fun play(serverId: String, itemId: String, startSec: Double?) {}
-    override fun togglePlayPause() {}
     override fun pause() { pauses++; state.value = state.value.copy(isPlaying = false) }
-    override fun seekBy(deltaSec: Int) {}
-    override fun seekTo(globalSec: Double) {}
-    override fun seekToChapter(index: Int) {}
-    override fun setSpeed(speed: Float) {}
     override fun setVolume(volume: Float) { volumes += volume }
     override fun refreshNow() { refreshes++ }
 }
@@ -158,6 +151,21 @@ class SleepTimerTest {
         assertEquals(1, player.pauses)
         assertEquals(1f, player.volumes.last(), 0f)
         assertNull(timer.state.value)
+    }
+
+    @Test fun onSleepStopped_followsTheTimersOwnPause_only() {
+        var stops = 0
+        timer.onSleepStopped = { stops++ }
+        timer.start(SleepMode.Minutes(1))
+        timer.step(55_000)
+        shakes.listening!!() // extending is no stop
+        assertEquals(0, stops)
+        timer.step(65_000)
+        assertEquals(1, player.pauses)
+        assertEquals(1, stops)
+        timer.start(SleepMode.Minutes(1))
+        timer.cancel()
+        assertEquals(1, stops)
     }
 
     @Test fun cancel_midFade_restoresVolume_andStopsListening() {

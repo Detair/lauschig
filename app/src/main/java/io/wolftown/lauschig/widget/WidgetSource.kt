@@ -13,7 +13,7 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import io.wolftown.lauschig.account.AccountStore
-import io.wolftown.lauschig.auto.CoverStore
+import io.wolftown.lauschig.covers.CoverStore
 import kotlinx.coroutines.flow.distinctUntilChanged
 import io.wolftown.lauschig.db.dao.EpisodeDao
 import io.wolftown.lauschig.db.dao.ItemDao

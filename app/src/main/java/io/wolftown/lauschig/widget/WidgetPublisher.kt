@@ -2,7 +2,7 @@ package io.wolftown.lauschig.widget
 
 import io.wolftown.lauschig.diagnostics.Log
 import androidx.media3.common.Player
-import io.wolftown.lauschig.auto.CoverUris
+import io.wolftown.lauschig.covers.CoverUris
 import io.wolftown.lauschig.playback.MediaItemFactory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope

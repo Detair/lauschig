@@ -42,8 +42,16 @@ abstract class LibraryDao {
     @Query("SELECT * FROM libraries WHERE serverId = :serverId ORDER BY displayOrder")
     abstract suspend fun getAll(serverId: String): List<LibraryEntity>
 
+    /** The user's choice for a library (settings); null goes back to the kind its name suggests. */
     @Query("UPDATE libraries SET kindOverride = :kind WHERE serverId = :serverId AND id = :id")
     abstract suspend fun setKindOverride(serverId: String, id: String, kind: LibraryKind?)
+
+    /** Removes a library that is gone from the server, unless titles of it are still kept (they need its kind and name). */
+    @Query(
+        """DELETE FROM libraries WHERE serverId = :serverId AND id = :id
+           AND NOT EXISTS (SELECT 1 FROM items i WHERE i.serverId = :serverId AND i.libraryId = :id)""",
+    )
+    abstract suspend fun deleteIfEmpty(serverId: String, id: String)
 }
 
 @Dao
@@ -74,22 +82,39 @@ abstract class AudioFileDao {
     protected abstract suspend fun deleteForItem(serverId: String, itemId: String)
 
     /**
-     * Replaces the file list with the server's, carrying over `localPath`/`completedBytes` from the existing
-     * row with the same `ino` (fallback: same index, only if either side's ino is blank). Vanished files are
-     * dropped. [setLocal] stays the only other writer of the local columns.
+     * Replaces the file list with the server's, carrying over `localPath`/`completedBytes` from the row of the same file
+     * ([carriedOver]). Vanished files are dropped. [setLocal] stays the only other writer of the local columns.
+     *
+     * True if downloaded files could not be matched and the title now misses files on the device: a download that was
+     * complete is not any more.
      */
     @Transaction
-    open suspend fun replaceFromServer(serverId: String, itemId: String, files: List<AudioFileEntity>) {
+    open suspend fun replaceFromServer(serverId: String, itemId: String, files: List<AudioFileEntity>): Boolean {
         val old = forItem(serverId, itemId)
-        val byIno = old.filter { it.ino.isNotBlank() }.associateBy { it.ino }
-        val byIndex = old.associateBy { it.index }
-        val merged = files.map { f ->
-            val prev = byIno[f.ino] ?: byIndex[f.index]?.takeIf { it.ino.isBlank() || f.ino.isBlank() }
-            if (prev == null) f.copy(localPath = null, completedBytes = 0)
-            else f.copy(localPath = prev.localPath, completedBytes = prev.completedBytes)
-        }
+        val merged = carriedOver(old, files)
         deleteForItem(serverId, itemId)
         insertAll(merged)
+        return old.any { it.localPath != null } && merged.any { it.localPath == null }
+    }
+
+    /**
+     * Which old row is the same file as a new one, surest match first; an old row is used once. File ids (`ino`) are inodes:
+     * a server that moved or was restored hands out new ones, possibly those another file of the title had before. So an id
+     * counts right away only together with the size; then the place, size and type; then the id alone (tags were rewritten).
+     */
+    private fun carriedOver(old: List<AudioFileEntity>, files: List<AudioFileEntity>): List<AudioFileEntity> {
+        val left = old.toMutableList()
+        val found = arrayOfNulls<AudioFileEntity>(files.size)
+        val rules = listOf<(AudioFileEntity, AudioFileEntity) -> Boolean>(
+            { o, f -> f.ino.isNotBlank() && o.ino == f.ino && o.sizeBytes == f.sizeBytes },
+            { o, f -> o.index == f.index && f.sizeBytes > 0 && o.sizeBytes == f.sizeBytes && o.ext.equals(f.ext, ignoreCase = true) },
+            { o, f -> f.ino.isNotBlank() && o.ino == f.ino },
+            { o, f -> o.index == f.index && (o.ino.isBlank() || f.ino.isBlank()) },
+        )
+        for (same in rules) files.forEachIndexed { i, f ->
+            if (found[i] == null) found[i] = left.firstOrNull { same(it, f) }?.also { left.remove(it) }
+        }
+        return files.mapIndexed { i, f -> f.copy(localPath = found[i]?.localPath, completedBytes = found[i]?.completedBytes ?: 0) }
     }
 
     @Query("SELECT * FROM audio_files WHERE serverId = :serverId AND itemId = :itemId ORDER BY `index`")
@@ -155,29 +180,51 @@ abstract class ProgressDao {
      * Newest-wins merge: a server row is applied only if its lastUpdate is strictly newer than the local one. That also
      * holds for a row without local changes: a server that went back to an older backup does not take the positions on
      * this device back with it.
+     *
+     * A title finished on both sides keeps the earlier [ProgressEntity.finishedAt]: the server stamps the day it was told,
+     * which is later than the day it was heard for a title finished offline.
      */
     @Transaction
     open suspend fun mergeFromServer(rows: List<ProgressEntity>): List<ProgressChange> {
         val changes = mutableListOf<ProgressChange>()
         for (row in rows) {
             val local = get(row.serverId, row.itemId)
-            if (local != null && row.lastUpdate <= local.lastUpdate) continue
-            put(row.copy(dirty = false))
+            val known = local?.takeIf { it.isFinished }?.finishedAt
+            if (local != null && row.lastUpdate <= local.lastUpdate) {
+                val date = row.finishedAt
+                if (local.isFinished && row.isFinished && known == null && date != null) setFinishedAt(row.serverId, row.itemId, date)
+                continue
+            }
+            val finishedAt = if (row.isFinished) listOfNotNull(known, row.finishedAt).minOrNull() else null
+            put(row.copy(dirty = false, finishedAt = finishedAt))
             if (local != null) changes += ProgressChange(row.itemId, local.currentTimeSec, row.currentTimeSec)
         }
         return changes
     }
 
+    @Query("UPDATE progress SET finishedAt = :finishedAt WHERE serverId = :serverId AND itemId = :itemId")
+    protected abstract suspend fun setFinishedAt(serverId: String, itemId: String, finishedAt: Long)
+
     /** Local (player) write; always marks the row dirty. [lastUpdate] is the phone's clock, see [stamp]. */
     @Transaction
     open suspend fun saveLocal(
         serverId: String, itemId: String, currentTimeSec: Double, durationSec: Double, isFinished: Boolean, lastUpdate: Long,
-    ) = put(ProgressEntity(serverId, itemId, currentTimeSec, durationSec, isFinished, stamp(serverId, itemId, lastUpdate), dirty = true))
+    ) = writeLocal(ProgressEntity(serverId, itemId, currentTimeSec, durationSec, isFinished, lastUpdate))
 
     /** Explicit user action (mark finished, start over, hide): written like a player save, so it syncs as newest. */
     @Transaction
-    open suspend fun saveUserAction(row: ProgressEntity) =
-        put(row.copy(dirty = true, lastUpdate = stamp(row.serverId, row.itemId, row.lastUpdate)))
+    open suspend fun saveUserAction(row: ProgressEntity) = writeLocal(row)
+
+    /** A title that becomes finished is finished now; one that already was keeps its date (also an unknown one). */
+    private suspend fun writeLocal(row: ProgressEntity) {
+        val old = get(row.serverId, row.itemId)
+        val finishedAt = when {
+            !row.isFinished -> null
+            old?.isFinished == true -> old.finishedAt
+            else -> row.finishedAt ?: row.lastUpdate
+        }
+        put(row.copy(dirty = true, lastUpdate = stamp(old, row.lastUpdate), finishedAt = finishedAt))
+    }
 
     /**
      * The stamp of a local write: the phone's clock ([now]), but always newer than the row it replaces. That row may carry
@@ -186,8 +233,7 @@ abstract class ProgressDao {
      * (A phone clock that runs ahead is not covered: a row pushed with a stamp from the "future" hides what another device
      * saves until the server's clock has caught up. That needs the two clocks compared, not a rule in this table.)
      */
-    private suspend fun stamp(serverId: String, itemId: String, now: Long): Long =
-        get(serverId, itemId)?.let { maxOf(now, it.lastUpdate + 1) } ?: now
+    private fun stamp(old: ProgressEntity?, now: Long): Long = old?.let { maxOf(now, it.lastUpdate + 1) } ?: now
 
     /** "Fetch from server": takes the server row as-is, even if the local one is newer. */
     open suspend fun replaceFromServer(row: ProgressEntity) = put(row.copy(dirty = false))
@@ -215,10 +261,6 @@ abstract class ProgressDao {
 
     @Query("SELECT * FROM progress WHERE serverId = :serverId")
     abstract fun observeAll(serverId: String): kotlinx.coroutines.flow.Flow<List<ProgressEntity>>
-
-    /** The most recently heard (or synced) title that is not finished: "the last title" for auto-resume and start. */
-    @Query("SELECT * FROM progress WHERE serverId = :serverId AND isFinished = 0 ORDER BY lastUpdate DESC LIMIT 1")
-    abstract suspend fun newestUnfinished(serverId: String): ProgressEntity?
 }
 
 @Dao
@@ -251,12 +293,13 @@ interface SessionDao {
     @Query("SELECT * FROM local_sessions WHERE serverId = :serverId AND synced = 0 ORDER BY startedAt")
     suspend fun unsynced(serverId: String): List<LocalSessionEntity>
 
-    @Query("UPDATE local_sessions SET synced = 1 WHERE id = :id")
-    suspend fun markSynced(id: String)
+    /** Sent as it was at [updatedAt]; a session that went on since stays unsynced. */
+    @Query("UPDATE local_sessions SET synced = 1 WHERE id = :id AND updatedAt = :updatedAt")
+    suspend fun markSynced(id: String, updatedAt: Long)
 
-    /** Every session of one playable recorded on this device (synced or not), for the history. */
-    @Query("SELECT * FROM local_sessions WHERE serverId = :serverId AND itemId = :itemKey")
-    fun observeForKey(serverId: String, itemKey: String): Flow<List<LocalSessionEntity>>
+    /** When the newest session of one playable the server does not have yet was last saved; null for none. */
+    @Query("SELECT MAX(updatedAt) FROM local_sessions WHERE serverId = :serverId AND itemId = :itemKey AND synced = 0")
+    suspend fun newestUnsynced(serverId: String, itemKey: String): Long?
 
     /** Ids of this device's sessions of one account that reached the server (uploaded under the same id). */
     @Query("SELECT id FROM local_sessions WHERE serverId = :serverId AND synced = 1")
@@ -269,6 +312,14 @@ interface SessionDao {
     /** This device's sessions of one account started at or after [since] (epoch ms). */
     @Query("SELECT * FROM local_sessions WHERE serverId = :serverId AND startedAt >= :since")
     fun observeSince(serverId: String, since: Long): Flow<List<LocalSessionEntity>>
+
+    /** This device's sessions of the servers [serverIds] (an account and the device library) started at or after [since]. */
+    @Query("SELECT * FROM local_sessions WHERE serverId IN (:serverIds) AND startedAt >= :since")
+    fun observeSinceIn(serverIds: List<String>, since: Long): Flow<List<LocalSessionEntity>>
+
+    /** This device's sessions of one playable started at or after [since] (epoch ms). */
+    @Query("SELECT * FROM local_sessions WHERE serverId = :serverId AND itemId = :itemKey AND startedAt >= :since")
+    fun observeForKeySince(serverId: String, itemKey: String, since: Long): Flow<List<LocalSessionEntity>>
 
     /** This device's sessions of one account started in [from, to) (epoch ms). */
     @Query("SELECT * FROM local_sessions WHERE serverId = :serverId AND startedAt >= :from AND startedAt < :to")
@@ -356,18 +407,19 @@ interface DownloadDao {
     @Query("SELECT itemId FROM downloads WHERE serverId = :serverId")
     suspend fun keys(serverId: String): List<String>
 
-    /** Keys of the waiting and running downloads of [serverId]. */
-    @Query("SELECT itemId FROM downloads WHERE serverId = :serverId AND state IN ('QUEUED', 'RUNNING')")
-    suspend fun activeKeys(serverId: String): List<String>
+    /** Every account with a download row. */
+    @Query("SELECT DISTINCT serverId FROM downloads")
+    suspend fun serverIds(): List<String>
 
-    @Query("SELECT * FROM downloads WHERE serverId = :serverId AND state IN (:states)")
-    suspend fun inStates(serverId: String, states: List<DownloadState>): List<DownloadEntity>
+    /** Keys of the waiting and running downloads of [serverId]. */
+    @Query(ACTIVE_KEYS)
+    suspend fun activeKeys(serverId: String): List<String>
 
     @Query("SELECT * FROM downloads WHERE serverId = :serverId AND itemId = :itemId")
     fun observe(serverId: String, itemId: String): Flow<DownloadEntity?>
 
     /** Items whose download is queued or running (for the "downloading" cover badge). */
-    @Query("SELECT itemId FROM downloads WHERE serverId = :serverId AND state IN ('QUEUED', 'RUNNING')")
+    @Query(ACTIVE_KEYS)
     fun observeActiveIds(serverId: String): Flow<List<String>>
 
     /** Keys (books and episodes) whose download is complete. */
@@ -384,6 +436,14 @@ interface DownloadDao {
     )
     suspend fun setStateIf(serverId: String, itemId: String, from: DownloadState, to: DownloadState, error: String?): Int
 
+    /** Notes a failed run: [failures] in a row without getting further than [bestBytes]. */
+    @Query("UPDATE downloads SET failures = :failures, bestBytes = :bestBytes WHERE serverId = :serverId AND itemId = :itemId")
+    suspend fun setFailures(serverId: String, itemId: String, failures: Int, bestBytes: Long)
+
     @Query("DELETE FROM downloads WHERE serverId = :serverId AND itemId = :itemId")
     suspend fun delete(serverId: String, itemId: String)
+
+    private companion object {
+        const val ACTIVE_KEYS = "SELECT itemId FROM downloads WHERE serverId = :serverId AND state IN ('QUEUED', 'RUNNING')"
+    }
 }

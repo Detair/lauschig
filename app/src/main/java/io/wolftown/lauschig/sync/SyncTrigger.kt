@@ -11,6 +11,9 @@ import dagger.hilt.components.SingletonComponent
 interface SyncTrigger {
     fun syncNow()
 
+    /** [syncNow], unless such a run is under way. One that only waits (to try again after a failure) starts over at once. */
+    suspend fun ensureNow() = syncNow()
+
     /** Pushes and pulls only the bookmarks (after a local bookmark change). */
     fun syncBookmarks() = syncNow()
 
@@ -20,8 +23,21 @@ interface SyncTrigger {
     /** A full sync in about a minute (after an admin started a library scan, which the server runs in the background). */
     fun syncLibrarySoon() = syncNow()
 
-    /** True while a [syncNow] run is waiting (for a network) or running; "Refresh library" shows it and starts none then. */
-    fun nowRunning(): Flow<Boolean> = flowOf(false)
+    /** How the [syncNow] run is doing; the pages of the library show it. */
+    fun nowSync(): Flow<NowSync> = flowOf(NowSync())
+}
+
+/** A [SyncTrigger.syncNow] run, which tries again by itself for as long as it fails, after longer and longer waits. */
+data class NowSync(
+    /** It has yet to succeed: it runs, or waits for a network or for its next try. */
+    val pending: Boolean = false,
+    /** It is working right now. */
+    val running: Boolean = false,
+    /** A try of it has failed (or was cut off) already. */
+    val failedBefore: Boolean = false,
+) {
+    /** The last try is over, well or badly, and no other has begun. */
+    val tried: Boolean get() = !running && (!pending || failedBefore)
 }
 
 @Module

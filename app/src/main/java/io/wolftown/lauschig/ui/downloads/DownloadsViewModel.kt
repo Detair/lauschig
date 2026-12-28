@@ -4,6 +4,8 @@ import androidx.annotation.StringRes
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.work.NetworkType
+import kotlinx.coroutines.flow.asStateFlow
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.wolftown.lauschig.R
 import io.wolftown.lauschig.account.AccountData
@@ -48,8 +50,11 @@ import javax.inject.Inject
 /** What one download is doing, as the page shows it. */
 @Immutable
 sealed interface EntryStatus {
-    /** [waitingForNetwork]: the worker found no connection; [retrying]: the last attempt failed and will be repeated. */
-    data class Queued(val waitingForNetwork: Boolean, val retrying: Boolean) : EntryStatus
+    /**
+     * [waitsForWifi]: only Wi-Fi is missing; [waitingForNetwork]: the worker found no connection; [retrying]: the last
+     * attempt failed and will be repeated.
+     */
+    data class Queued(val waitingForNetwork: Boolean, val retrying: Boolean, val waitsForWifi: Boolean = false) : EntryStatus
     data class Running(val percent: Int) : EntryStatus
     /** [forStream]: paused automatically so a playing stream keeps the connection (`stream_priority`). */
     data class Paused(val forStream: Boolean) : EntryStatus
@@ -87,6 +92,7 @@ data class DownloadsUiState(
     val finishedCount: Int = 0,
     val finishedBytes: Long = 0,
     val sort: DownloadSort = DownloadSort.ADDED,
+    /** The search [entries] are the result of; the field itself shows [DownloadsViewModel.query]. */
     val query: String = "",
 )
 
@@ -108,9 +114,11 @@ fun otherProfilesBytes(accounts: AccountStore, bytes: suspend (serverId: String)
         }
     }
 
-/** Maps a row to its status; the reasons are the worker's machine codes (see [DownloadWorker]). */
-fun entryStatus(row: DownloadEntryRow): EntryStatus = when (row.state) {
-    DownloadState.QUEUED -> EntryStatus.Queued(waitingForNetwork = row.error == OFFLINE, retrying = row.error != null && row.error != OFFLINE)
+/** Maps a row to its status; the reasons are the worker's machine codes (see [DownloadWorker]). [waitsForWifi]: [DownloadManager.waitsForWifi]. */
+fun entryStatus(row: DownloadEntryRow, waitsForWifi: Boolean = false): EntryStatus = when (row.state) {
+    DownloadState.QUEUED ->
+        if (waitsForWifi) EntryStatus.Queued(waitingForNetwork = false, retrying = false, waitsForWifi = true)
+        else EntryStatus.Queued(waitingForNetwork = row.error in WAITING, retrying = row.error != null && row.error !in WAITING)
     DownloadState.RUNNING -> EntryStatus.Running(if (row.bytesTotal > 0) (row.bytesDone * 100 / row.bytesTotal).toInt().coerceIn(0, 100) else 0)
     DownloadState.PAUSED -> EntryStatus.Paused(forStream = row.error == DownloadWorker.STREAM_PRIORITY)
     DownloadState.FAILED -> EntryStatus.Failed(
@@ -124,6 +132,7 @@ fun entryStatus(row: DownloadEntryRow): EntryStatus = when (row.state) {
 }
 
 private const val OFFLINE = "offline"
+private val WAITING = setOf(OFFLINE, DownloadWorker.WAITS_FOR_WIFI)
 private const val FREE_SPACE_REFRESH_MS = 30_000L
 
 /**
@@ -161,7 +170,9 @@ class DownloadsViewModel(
     )
 
     private val sort = MutableStateFlow(DownloadSort.ADDED)
-    private val query = MutableStateFlow("")
+    private val _query = MutableStateFlow("")
+    /** What the search field shows: straight from the typing, never a round through the database behind it. */
+    val query: StateFlow<String> = _query.asStateFlow()
     private val serverId = accountStore.account.map { it?.serverId }.distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
     // The page does not wait for the directories of earlier accounts: it starts with this account's own figures and the
@@ -169,16 +180,17 @@ class DownloadsViewModel(
     private val keptTotal: Flow<Long> = kept.map { list -> list.sumOf { it.bytes } }.onStart { emit(0L) }.catch { }
     private val othersTotal: Flow<Long> = others.onStart { emit(0L) }.catch { }
     private val notOwn: Flow<Pair<Long, Long>> = combine(keptTotal, othersTotal, ::Pair)
+    private val sorting: Flow<Pair<DownloadSort, String>> = combine(sort, _query, ::Pair)
     @Volatile private var rows: List<DownloadEntryRow> = emptyList()
 
     val state: StateFlow<DownloadsUiState> = serverId.flatMapLatest { sid ->
         if (sid == null) flowOf(DownloadsUiState(loaded = true))
-        else combine(dao.observeEntries(sid), sort, query, freeBytes(sid), notOwn) { all, so, q, (free, missing), (keptSum, othersSum) ->
+        else combine(dao.observeEntries(sid), sorting, waitingForWifi(sid), freeBytes(sid), notOwn) { all, (so, q), wifi, (free, missing), (keptSum, othersSum) ->
             rows = all
             val totals = DownloadList.totals(all)
             DownloadsUiState(
                 loaded = true,
-                entries = DownloadList.arrange(all, so, q).map { it.toUi() },
+                entries = DownloadList.arrange(all, so, q).map { it.toUi(waitsForWifi = it.itemKey in wifi) },
                 total = all.size,
                 usedBytes = totals.usedBytes + keptSum,
                 keptBytes = keptSum,
@@ -193,6 +205,14 @@ class DownloadsViewModel(
         }
     }.flowOn(dispatcher).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DownloadsUiState())
 
+    /** The keys of the queued downloads that wait for Wi-Fi only. */
+    private fun waitingForWifi(sid: String): Flow<Set<String>> =
+        dao.observeEntries(sid).map { all -> all.filter { it.state == DownloadState.QUEUED }.map { it.itemKey } }.distinctUntilChanged()
+            .flatMapLatest { keys ->
+                if (keys.isEmpty()) flowOf(emptySet())
+                else combine(keys.map { key -> downloads.waitsForWifi(sid, key) }) { waits -> keys.filterIndexedTo(HashSet()) { i, _ -> waits[i] } }
+            }
+
     /**
      * Free space, read when the set of downloads or their states change (one finished, one deleted) and otherwise every
      * [FREE_SPACE_REFRESH_MS]; never on a progress tick (a running download updates its row about once a second).
@@ -201,16 +221,18 @@ class DownloadsViewModel(
         dao.observeEntries(sid).map { all -> all.mapTo(HashSet()) { it.itemKey to it.state } }.distinctUntilChanged()
             .flatMapLatest { flow { while (true) { emit(freeSpace() to cardMissing()); delay(FREE_SPACE_REFRESH_MS) } } }
 
-    private fun DownloadEntryRow.toUi() =
-        DownloadEntryUi(itemKey, DownloadList.displayTitle(this), subtitle?.takeIf { it.isNotBlank() }, entryStatus(this), bytesDone, bytesTotal, isFinished)
+    private fun DownloadEntryRow.toUi(waitsForWifi: Boolean) =
+        DownloadEntryUi(itemKey, DownloadList.displayTitle(this), subtitle?.takeIf { it.isNotBlank() }, entryStatus(this, waitsForWifi), bytesDone, bytesTotal, isFinished)
 
     fun setSort(s: DownloadSort) { sort.value = s }
-    fun setQuery(q: String) { query.value = q }
+    fun setQuery(q: String) { _query.value = q }
 
     /** Keeps the partial data (PAUSED). */
     fun pause(key: String) = withServer { downloads.cancel(it, key, deleteFiles = false) }
     /** Resume a paused or retry a failed download; the normal network rule applies. */
     fun resume(key: String) = withServer { downloads.enqueue(it, key) }
+    /** Loads a download that waits for Wi-Fi over whatever network there is, now. */
+    fun downloadOverMobile(key: String) = withServer { downloads.enqueue(it, key, NetworkType.CONNECTED) }
     /** Cancel (partial data goes) or delete a finished download; progress stays. */
     fun remove(key: String) = withServer { downloads.cancel(it, key, deleteFiles = true) }
 

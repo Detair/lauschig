@@ -1,11 +1,10 @@
 package io.wolftown.lauschig.account
 
 import io.wolftown.lauschig.diagnostics.Log
+import io.wolftown.lauschig.scope.ApplicationScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -52,8 +51,8 @@ private suspend fun size(serverId: String, bytes: suspend (String) -> Long): Lon
  */
 @Singleton
 class KeptDownloadSizes(accounts: AccountStore, kept: KeptAccountStore, bytes: suspend (serverId: String) -> Long, scope: CoroutineScope) {
-    @Inject constructor(accounts: AccountStore, kept: KeptAccountStore, data: AccountData) :
-        this(accounts, kept, data::downloadBytes, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+    @Inject constructor(accounts: AccountStore, kept: KeptAccountStore, data: AccountData, @ApplicationScope scope: CoroutineScope) :
+        this(accounts, kept, data::downloadBytes, scope)
 
     private val refreshes = MutableStateFlow(0)
 

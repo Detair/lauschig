@@ -14,6 +14,7 @@
     <string name="reauth_banner">Sitzung abgelaufen – bitte erneut anmelden</string>
     <string name="reauth_action">Erneut anmelden</string>
     <string name="position_jump">Auf einem anderen Gerät weitergehört. Zurück zu %1$s?</string>
+    <string name="position_jump_title">„%1$s“ auf einem anderen Gerät weitergehört. Zurück zu %2$s?</string>
     <string name="position_jump_undo">Zurück</string>
     <string name="start_continue">Weiterhören</string>
     <string name="start_downloaded">Heruntergeladen</string>
@@ -25,13 +26,13 @@
     <string name="start_progress_percent">%1$d %%</string>
     <string name="start_continue_left">noch %1$s</string>
     <string name="setup_title">Mit Audiobookshelf verbinden</string>
-    <string name="setup_intro">Gib die Serveradresse ein. Du kannst eine lokale Adresse für zu Hause und eine öffentliche für unterwegs angeben.</string>
-    <string name="setup_local_address">Lokale Adresse (optional)</string>
+    <string name="setup_intro">Gib an, wo dein Audiobookshelf-Server steht: seine Adresse zu Hause, die für unterwegs oder beide. Wähle http oder https und gib dann nur die Adresse ein.</string>
+    <string name="setup_local_address">Adresse zu Hause</string>
     <string name="setup_local_placeholder">192.168.1.10:13378</string>
-    <string name="setup_public_address">Öffentliche Adresse (optional)</string>
-    <string name="setup_public_placeholder">https://abs.example.org</string>
-    <string name="setup_ssid_binding">Lokale Adresse nur in diesen WLANs verwenden</string>
-    <string name="setup_ssid_unreadable">Das aktuelle WLAN konnte nicht gelesen werden. Erlaube den Standortzugriff und verbinde dich mit deinem Heim-WLAN, um diese Option zu nutzen.</string>
+    <string name="setup_public_address">Adresse unterwegs</string>
+    <string name="setup_public_placeholder">abs.example.org</string>
+    <string name="setup_ssid_binding">Adresse zu Hause nur in diesen WLANs verwenden</string>
+    <string name="setup_ssid_unreadable">Das aktuelle WLAN konnte nicht gelesen werden. Verbinde dich mit deinem Heim-WLAN und schalte den Standort des Geräts ein: Nur damit gibt Android den WLAN-Namen heraus.</string>
     <string name="setup_username">Benutzername</string>
     <string name="setup_password">Passwort</string>
     <string name="password_show">Passwort anzeigen</string>
@@ -41,6 +42,8 @@
     <string name="setup_cleartext_title">Unverschlüsselte Verbindung</string>
     <string name="setup_cleartext_message">Diese Adresse nutzt http:// und ist unverschlüsselt. Passwort und Hördaten können von anderen im Netzwerk mitgelesen werden.\n\n%1$s\n\nFahre nur in einem vertrauenswürdigen Netzwerk fort.</string>
     <string name="setup_cleartext_confirm">Unverschlüsselt verwenden</string>
+    <string name="setup_insecure_tls">Zertifikatsfehler akzeptieren</string>
+    <string name="setup_insecure_tls_warning">Die App prüft dann nicht mehr, ob sie wirklich mit deinem Server spricht. Nur für eigene Server mit selbstsigniertem Zertifikat. Adressen mit gültigem Zertifikat werden weiter geprüft.</string>
     <string name="setup_error_invalid_address">Diese Adresse ist ungültig.</string>
     <string name="setup_error_unreachable">Der Server ist nicht erreichbar.</string>
     <string name="setup_error_wrong_login">Benutzername oder Passwort ist falsch.</string>
@@ -48,6 +51,62 @@
     <string name="setup_error_save_failed">Das Konto konnte nicht gespeichert werden.</string>
     <string name="setup_error_sso_redirect">Dein Server erlaubt Lauschig noch nicht für SSO. Ein Admin muss in Audiobookshelf unter Einstellungen → Authentifizierung bei „Allowed Mobile Redirect URIs“ lauschig://oauth eintragen.</string>
     <string name="setup_error_sso_failed">Die SSO-Anmeldung hat nicht geklappt. Bitte versuche es erneut.</string>
+    <string name="setup_one_address">Mindestens eine der beiden Adressen ist nötig.</string>
+    <string name="setup_ssid_denied">Um dein Heim-WLAN zu erkennen, braucht die App den genauen Standort. Android verlangt das so, den Standort selbst nutzt die App nicht.</string>
+    <string name="setup_ssid_approximate">Der ungefähre Standort reicht nicht, um das WLAN zu erkennen. Erlaube der App den genauen Standort.</string>
+    <string name="setup_ssid_current">WLAN: %1$s</string>
+    <string name="setup_ssid_advised">Bei http empfohlen: Die unverschlüsselte Adresse wird dann nur in deinem eigenen WLAN benutzt.</string>
+    <string name="app_settings_open">App-Einstellungen öffnen</string>
+    <string name="setup_check_server">Server prüfen</string>
+    <string name="setup_check_running">Suche den Server …</string>
+    <string name="setup_check_found">Server gefunden.</string>
+    <string name="setup_check_found_unencrypted">Server gefunden. Die Verbindung ist unverschlüsselt.</string>
+    <string name="setup_check_unconfirmed">Diese Adresse ist unverschlüsselt. Die App fragt dort erst nach, wenn du zustimmst.</string>
+    <string name="setup_check_certificate">Das Zertifikat des Servers wird nicht akzeptiert.</string>
+    <string name="setup_check_other_answer">Dort antwortet etwas, aber kein Audiobookshelf-Server. Prüfe http oder https, Port und Pfad.</string>
+    <string name="setup_check_no_answer">Unter dieser Adresse antwortet nichts.</string>
+    <string name="setup_check_not_allowed">Die App darf nicht auf dein Heimnetz zugreifen und erreicht den Server dort nicht.</string>
+    <string name="setup_check_not_here">Die Adresse zu Hause wird in diesem Netz nicht benutzt.</string>
+    <string name="setup_error_missing_address">Gib mindestens eine Serveradresse ein.</string>
+    <string name="setup_error_missing_username">Gib deinen Benutzernamen ein.</string>
+    <string name="setup_error_missing_password">Gib dein Passwort ein.</string>
+    <string name="setup_error_redirect_https">Der Server leitet auf https um. Wähle https für diese Adresse.</string>
+    <string name="setup_error_redirect">Der Server leitet auf eine andere Adresse um. Gib diese direkt ein.</string>
+    <string name="setup_error_not_audiobookshelf">Unter dieser Adresse antwortet etwas, aber kein Audiobookshelf-Server. Prüfe http oder https, Port und Pfad.</string>
+    <string name="setup_error_too_many_tries">Zu viele Versuche. Warte ein paar Minuten und versuche es noch einmal.</string>
+    <string name="setup_error_server">Der Server hat mit einem Fehler geantwortet. Versuche es später noch einmal.</string>
+    <string name="setup_error_local_not_home">Die Adresse zu Hause wird nur in deinem Heim-WLAN benutzt, und damit bist du nicht verbunden. Keine andere Adresse hat geantwortet.</string>
+    <string name="setup_error_local_wifi_unknown">Die App erkennt nicht, ob das dein Heim-WLAN ist. Erlaube den genauen Standort und schalte den Standort des Geräts ein.</string>
+    <string name="setup_error_local_mobile_data">Die Adresse zu Hause wird nicht über Mobilfunk benutzt. Keine andere Adresse hat geantwortet.</string>
+    <string name="setup_error_local_not_allowed">Die App darf nicht auf dein Heimnetz zugreifen, und keine andere Adresse hat geantwortet. Versuche es noch einmal und erlaube den Zugriff.</string>
+    <string name="local_network_title">Zugriff auf dein Heimnetz</string>
+    <string name="local_network_message">Dein Server oder Fernseher steht in deinem Heimnetz. Android fragt jetzt, ob Lauschig Geräte in der Nähe finden und sich mit ihnen verbinden darf. Erlaube das, damit die App sie zu Hause erreicht.\n\nOhne die Erlaubnis nutzt die App nur die Adresse deines Servers für unterwegs. Heruntergeladene Titel funktionieren weiter.</string>
+    <string name="local_network_continue">Weiter</string>
+    <string name="local_network_later">Nicht jetzt</string>
+    <string name="local_network_allow">Zugriff erlauben</string>
+    <string name="address_change_title">Serveradresse ändern</string>
+    <string name="address_change_hint">Wenn dein Server umgezogen ist oder eine weitere Adresse hat</string>
+    <string name="address_change_intro">Ändere, wo die App deinen Server findet. Downloads, Hörfortschritt und Einstellungen bleiben erhalten. Das gilt nur für dieses Profil.</string>
+    <string name="address_change_save">Speichern</string>
+    <string name="address_change_sign_in">Neu anmelden</string>
+    <string name="address_change_unchecked_title">Adresse nicht geprüft</string>
+    <string name="address_change_unchecked_message">Unter dieser Adresse antwortet gerade nichts, oder sie wird in diesem Netz nicht benutzt:\n\n%1$s\n\nDeinen Server hat die App unter der anderen Adresse gefunden. Speichere nur, wenn du sicher bist, dass die Adresse stimmt.</string>
+    <string name="address_change_unchecked_confirm">Trotzdem speichern</string>
+    <string name="setup_error_other_server">Dort antwortet ein anderer Audiobookshelf-Server. Es hat sich nichts geändert.</string>
+    <string name="setup_error_session_refused">Dort antwortet ein Audiobookshelf-Server, er nimmt die Anmeldung dieses Geräts aber nicht an. Prüfe die Adresse. Stimmt sie, melde dich neu an; mit demselben Konto bleibt alles erhalten.</string>
+    <string name="setup_error_address_taken">Auf diesem Gerät gibt es schon ein Profil mit deinem Konto unter dieser Adresse. Es hat sich nichts geändert.</string>
+    <string name="connection_local_network">Kein Zugriff aufs Heimnetz</string>
+    <string name="connection_local_network_hint">Android lässt die App nicht zu deinem Server zu Hause. Tippe, um es zu erlauben.</string>
+    <string name="connection_binding">Lokale Adresse an dein WLAN binden</string>
+    <string name="connection_binding_hint">Bei http empfohlen: Die unverschlüsselte Adresse wird dann nur in deinem eigenen WLAN benutzt. Tippe, um das einzurichten.</string>
+    <string name="connection_wifi_unknown">Wird nur im Heim-WLAN versucht (%1$s). Der Name dieses WLANs lässt sich gerade nicht lesen.</string>
+    <string name="connection_not_on_mobile_data">Wird nicht über Mobilfunk benutzt</string>
+    <string name="connection_not_allowed">Nicht benutzt: kein Zugriff aufs Heimnetz</string>
+    <string name="connection_other_server">Hier nicht benutzt: In diesem Netz antwortet ein anderer Server</string>
+    <string name="tv_phone_not_allowed">Damit dein Handy den Fernseher erreicht, braucht Lauschig Zugriff auf dein Heimnetz. Android fragt dabei nach Geräten in der Nähe.</string>
+    <string name="tvsetup_note_local_network">Ohne Zugriff aufs Heimnetz erreicht das Handy den Fernseher nicht. Du kannst den Fernseher auch mit der Fernbedienung einrichten.</string>
+    <string name="tvsetup_error_certificate">Dein Server hat ein Zertifikat, das der Fernseher nicht akzeptiert. Richte den Fernseher mit der Fernbedienung ein und schalte dort „Zertifikatsfehler akzeptieren“ ein.</string>
+    <string name="tvsetup_error_server">Der Server hat mit einem Fehler geantwortet. Versuche es später noch einmal.</string>
     <string name="setup_sso_default">Mit SSO anmelden</string>
     <string name="library_tab_in_progress">Am Hören</string>
     <string name="library_tab_finished">Gehört</string>
@@ -60,9 +119,15 @@
     <string name="library_empty_series">Hier erscheinen Titel, die zu einer Serie gehören – nach Serien sortiert.</string>
     <string name="library_refresh">Bibliothek aktualisieren</string>
     <string name="library_refreshing">Bibliothek wird aktualisiert…</string>
+    <string name="library_refresh_offline">Dein Server ist gerade nicht erreichbar.</string>
+    <string name="library_refresh_slow">Dein Server braucht gerade länger. Deine Bibliothek wird im Hintergrund weiter aktualisiert.</string>
+    <string name="library_first_load">Deine Bibliothek wird geladen…</string>
+    <string name="library_load_failed">Deine Bibliothek konnte nicht geladen werden</string>
+    <string name="library_load_failed_hint">Dein Server hat nicht rechtzeitig oder nicht wie erwartet geantwortet. Lauschig versucht es im Hintergrund weiter.</string>
     <string name="filter_empty">Keine Titel mit diesem Filter</string>
     <string name="filter_reset">Filter zurücksetzen</string>
     <string name="state_loading">Wird geladen…</string>
+    <string name="state_retry">Erneut versuchen</string>
     <string name="filter_all">Alle</string>
     <string name="filter_audiobooks">Hörbücher</string>
     <string name="filter_radio_plays">Hörspiele</string>
@@ -101,6 +166,10 @@
     <string name="detail_queued_cancel_message">Der Titel wartet noch und wird dann nicht heruntergeladen.</string>
     <string name="detail_queued_cancel_confirm">Abbrechen</string>
     <string name="detail_queued_cancel_dismiss">Weiter warten</string>
+    <string name="download_waits_for_wifi">Wartet auf WLAN</string>
+    <string name="download_waits_for_wifi_message">Der Titel wird heruntergeladen, sobald dieses Gerät im WLAN ist.</string>
+    <string name="download_over_mobile_now">Jetzt über Mobilfunk laden</string>
+    <string name="download_waiting_options">Über Mobilfunk laden oder abbrechen</string>
     <string name="detail_download_offline">Online verfügbar</string>
     <string name="detail_delete_title">Download löschen?</string>
     <string name="detail_delete_message">Die heruntergeladenen Dateien werden von diesem Gerät entfernt. Dein Fortschritt bleibt erhalten.</string>
@@ -113,6 +182,7 @@
     <string name="detail_description_less">Weniger</string>
     <string name="detail_chapters">Kapitel</string>
     <string name="detail_chapters_offline_hint">Kapitel verfügbar, sobald online</string>
+    <string name="detail_chapters_failed">Die Kapitel konnten nicht geladen werden.</string>
     <string name="detail_not_found">Dieses Buch ist nicht verfügbar.</string>
     <string name="detail_current_chapter_position">%1$s / %2$s</string>
     <string name="player_play">Abspielen</string>
@@ -142,6 +212,7 @@
     <string name="source_local">Heruntergeladen</string>
     <string name="source_device">Auf dem Gerät</string>
     <string name="cover_actions">Menü öffnen</string>
+    <string name="cover_of">Cover: %1$s</string>
     <string name="player_loading">Wird geladen…</string>
     <string name="progress_menu">Weitere Aktionen</string>
     <string name="progress_mark_finished">Als gehört markieren</string>
@@ -165,6 +236,8 @@
     <string name="settings_next_suggest_hint">Am Ende eines Bands den nächsten anbieten.</string>
     <string name="settings_next_prefetch">Vorab herunterladen</string>
     <string name="settings_next_prefetch_hint">Zusätzlich den nächsten Band laden, sobald 80 % des aktuellen gehört sind.</string>
+    <string name="settings_section_libraries">Bibliotheken</string>
+    <string name="settings_library_kind_hint">Bestimmt, unter welchem Filter ihre Titel erscheinen</string>
     <string name="settings_section_downloads">Downloads</string>
     <string name="settings_wifi_only">Nur über WLAN</string>
     <string name="settings_wifi_only_hint">Gilt für Downloads, die danach starten.</string>
@@ -240,6 +313,7 @@
     <string name="settings_missing_volumes_hint">Schlägt Bände im öffentlichen Audible-Katalog nach. Dabei gehen die ASINs deiner Bücher und deine IP-Adresse an Audible, keine Kontodaten. Aus, bis du zustimmst.</string>
     <string name="settings_audible_region">Audible-Region</string>
     <string name="settings_audible_region_hint">Katalog für die Suche.</string>
+    <string name="settings_audible_region_off">Nur mit eingeschaltetem „Fehlende Bände von Audible ergänzen“.</string>
     <string name="settings_section_rmab">ReadMeABook</string>
     <string name="rmab_connect">Verbinden</string>
     <string name="rmab_hint">Verbinde dein ReadMeABook-Konto, um fehlende Bände anzufragen.</string>
@@ -290,6 +364,7 @@
     <string name="podcast_more_when_online">Weitere Episoden, sobald online</string>
     <string name="podcast_no_episodes">Keine Episoden vorhanden.</string>
     <string name="podcast_not_found">Dieser Podcast ist nicht verfügbar.</string>
+    <string name="podcast_load_failed">Die Episoden konnten nicht geladen werden.</string>
     <string name="podcast_episode_heard">Gehört</string>
     <string name="podcast_episode_left">noch %1$s</string>
     <string name="settings_auto_download">Neue Episoden automatisch laden</string>
@@ -297,7 +372,7 @@
     <string name="settings_auto_download_off">Aus</string>
     <string name="settings_auto_download_newest">Neueste %1$d</string>
     <string name="settings_auto_delete">Gehörte Downloads automatisch löschen</string>
-    <string name="settings_auto_delete_hint">Nur die Dateien gehen, dein Fortschritt und dein Hörverlauf bleiben. Titel, die du beim Aufräumen behältst, und Titel aus deinen Ordnern werden nie gelöscht.</string>
+    <string name="settings_auto_delete_hint">Nur die Dateien gehen, dein Fortschritt und dein Logbuch bleiben. Titel, die du beim Aufräumen behältst, und Titel aus deinen Ordnern werden nie gelöscht.</string>
     <string name="settings_auto_delete_never">Nie</string>
     <string name="settings_auto_delete_immediately">Sofort</string>
     <plurals name="settings_auto_delete_after_days">
@@ -341,6 +416,7 @@
     <string name="settings_download_on_play_hint">Gestreamte Titel werden im Hintergrund geladen.</string>
     <string name="settings_metered_on_play">Über Mobilfunk</string>
     <string name="settings_metered_on_play_hint">Wenn beim Abspielen über Mobilfunk geladen würde.</string>
+    <string name="settings_metered_on_play_off">Nur mit eingeschaltetem „Beim Abspielen herunterladen“.</string>
     <string name="settings_metered_ask">Fragen</string>
     <string name="settings_metered_always">Immer</string>
     <string name="settings_metered_wifi">Nur im WLAN</string>
@@ -392,10 +468,12 @@
     <string name="queue_added">Zur Warteschlange hinzugefügt</string>
     <string name="queue_empty">Nichts in der Warteschlange. Titel fügst du mit „Danach spielen“ hinzu.</string>
     <string name="queue_hint">Startet automatisch, wenn der aktuelle Titel endet.</string>
-    <string name="queue_move_up">Nach oben</string>
-    <string name="queue_move_down">Nach unten</string>
-    <string name="queue_remove">Aus der Warteschlange entfernen</string>
+    <string name="queue_move_up">„%1$s“ nach oben</string>
+    <string name="queue_move_down">„%1$s“ nach unten</string>
+    <string name="queue_remove">„%1$s“ aus der Warteschlange entfernen</string>
     <string name="queue_clear">Warteschlange leeren</string>
+    <string name="queue_cleared">Warteschlange geleert</string>
+    <string name="queue_replaced">Warteschlange ersetzt</string>
     <string name="bookmarks_title">Lesezeichen</string>
     <string name="bookmark_add_here">Lesezeichen bei %s</string>
     <string name="bookmark_new">Neues Lesezeichen bei %s</string>
@@ -405,22 +483,41 @@
     <string name="bookmark_cancel">Abbrechen</string>
     <string name="bookmark_edit">Notiz bearbeiten</string>
     <string name="bookmark_delete">Lesezeichen löschen</string>
+    <string name="bookmark_deleted">Lesezeichen gelöscht</string>
     <string name="bookmarks_empty">Noch keine Lesezeichen.</string>
-    <string name="bookmarks_local_only">Lesezeichen von Folgen bleiben auf diesem Gerät.</string>
-    <string name="history_title">Hörverlauf</string>
+    <string name="bookmarks_local_only">Lesezeichen von Episoden bleiben auf diesem Gerät.</string>
     <string name="history_total">Insgesamt %s gehört</string>
     <string name="history_range">%1$s → %2$s</string>
     <string name="history_listened">%s gehört</string>
     <string name="history_this_device">Dieses Gerät</string>
-    <string name="history_empty">Noch kein Hörverlauf.</string>
-    <string name="history_offline_hint">Offline: es wird gezeigt, was auf dem Gerät gespeichert ist.</string>
     <string name="history_show_more">Mehr anzeigen</string>
     <string name="history_duration_h_m">%1$d Std. %2$d Min.</string>
     <string name="history_duration_m">%d Min.</string>
     <string name="history_duration_s">%d Sek.</string>
+    <string name="logbook_title">Logbuch</string>
+    <string name="logbook_open">Logbuch öffnen</string>
+    <string name="logbook_today">Heute</string>
+    <string name="logbook_yesterday">Gestern</string>
+    <string name="logbook_only_this_title">Nur dieser Titel</string>
+    <string name="logbook_load_older">Ältere laden</string>
+    <string name="logbook_empty">Noch nichts gehört.</string>
+    <string name="logbook_empty_hint">Was du hörst, steht hier als Eintrag.</string>
+    <string name="logbook_offline_hint">Offline: Einträge anderer Geräte können fehlen.</string>
+    <string name="logbook_from_start">Ab Anfang dieses Eintrags hören</string>
+    <string name="logbook_from_end">Ab Ende dieses Eintrags hören</string>
+    <string name="logbook_unknown_title">Diesen Titel kennt das Gerät nicht mehr.</string>
+    <string name="logbook_jumped">Zu %s gesprungen</string>
+    <string name="logbook_undo">Rückgängig</string>
+    <string name="logbook_time_range">%1$s – %2$s</string>
+    <string name="logbook_approx">ca. %s</string>
+    <string name="logbook_sleep_timer">Sleep-Timer</string>
+    <string name="logbook_finished">Zu Ende gehört</string>
+    <string name="logbook_show_all">Alles anzeigen</string>
+    <string name="logbook_settings_hint">Alles Gehörte, mit der Stelle zum Zurückspringen</string>
+    <string name="logbook_unknown">Unbekannter Titel</string>
     <string name="player_bookmarks">Lesezeichen</string>
     <string name="player_queue">Warteschlange</string>
-    <string name="player_history">Verlauf</string>
+    <string name="player_history">Logbuch</string>
     <string name="player_tile_speed">Tempo</string>
     <string name="player_tile_sleep">Sleep</string>
     <string name="player_tile_sound">Klang</string>
@@ -429,9 +526,9 @@
     <string name="player_tile_night">Nacht</string>
     <string name="player_sleep_off_description">Sleep-Timer: aus</string>
     <string name="player_sound_description">Klang: %1$s</string>
-    <string name="player_contents">Kapitel &amp; Wiedergabeliste</string>
+    <string name="player_contents">Kapitel &amp; Warteschlange</string>
     <string name="player_contents_current">Aktuell: Kap. %1$d / %2$d</string>
-    <string name="player_contents_no_chapters">Warteschlange, Lesezeichen &amp; Verlauf</string>
+    <string name="player_contents_no_chapters">Warteschlange, Lesezeichen &amp; Logbuch</string>
     <string name="player_contents_chapters_empty">Dieser Titel hat keine Kapitel.</string>
     <string name="chapter_search_hint">Kapitel suchen</string>
     <string name="chapter_search_nothing">Kein Kapitel zu „%s“</string>
@@ -535,8 +632,8 @@
     <string name="car_series">Serien</string>
     <string name="car_libraries">Bibliotheken</string>
     <string name="car_remaining">noch %1$s</string>
-    <string name="car_duration_h_min">%1$d h %2$d min</string>
-    <string name="car_duration_min">%1$d min</string>
+    <string name="car_duration_h_min">%1$d Std. %2$d Min.</string>
+    <string name="car_duration_min">%1$d Min.</string>
     <string name="car_volume">Band %1$s</string>
     <plurals name="car_seek_back">
         <item quantity="one">%d Sekunde zurück</item>
@@ -548,7 +645,7 @@
     </plurals>
     <string name="car_speed">Tempo %1$s×</string>
     <string name="car_sleep_off">Sleep-Timer aus</string>
-    <string name="car_sleep_minutes">Sleep-Timer: %1$d min</string>
+    <string name="car_sleep_minutes">Sleep-Timer: %1$d Min.</string>
     <string name="car_sleep_chapter">Sleep-Timer: Kapitelende</string>
     <string name="car_chapter_back">Kapitelanfang</string>
     <string name="car_chapter_next">Nächstes Kapitel</string>
@@ -602,6 +699,8 @@
     <string name="connection_last_sync_never">Fortschritt auf diesem Gerät noch nicht synchronisiert</string>
     <string name="connection_pending">Wartet auf Versand – Fortschritte: %1$d, Hörsitzungen: %2$d</string>
     <string name="connection_no_socket">Lauschig hält keine Live-Verbindung (Socket) zum Server, es synchronisiert über HTTP.</string>
+    <string name="connection_insecure_tls">Zertifikat wird nicht geprüft</string>
+    <string name="connection_insecure_tls_hint">„Zertifikatsfehler akzeptieren“ ist für die https-Adressen dieses Kontos eingeschaltet.</string>
     <string name="connection_reconnect">Neu verbinden</string>
     <string name="connection_reconnecting">Prüfe alle Adressen …</string>
     <string name="connection_reconnect_online">Verbunden.</string>
@@ -744,13 +843,14 @@
     <string name="sign_out_confirm">Abmelden</string>
     <string name="sign_out_cancel">Abbrechen</string>
     <string name="sign_out_running">Abmelden …</string>
+    <string name="sign_out_failed">Das Abmelden hat nicht geklappt. Bitte versuch es noch einmal.</string>
     <plurals name="sign_out_unsynced_lost">
         <item quantity="one">%1$d Änderung ist noch nicht auf dem Server und geht beim Abmelden verloren.</item>
         <item quantity="other">%1$d Änderungen sind noch nicht auf dem Server und gehen beim Abmelden verloren.</item>
     </plurals>
     <plurals name="sign_out_unsynced_kept">
-        <item quantity="one">%1$d Änderung ist noch nicht auf dem Server. Sie wird übertragen, sobald du dich wieder mit diesem Konto anmeldest.</item>
-        <item quantity="other">%1$d Änderungen sind noch nicht auf dem Server. Sie werden übertragen, sobald du dich wieder mit diesem Konto anmeldest.</item>
+        <item quantity="one">%1$d Änderung ist noch nicht auf dem Server. Sie wird übertragen, sobald du dich wieder mit diesem Konto unter derselben Adresse anmeldest.</item>
+        <item quantity="other">%1$d Änderungen sind noch nicht auf dem Server. Sie werden übertragen, sobald du dich wieder mit diesem Konto unter derselben Adresse anmeldest.</item>
     </plurals>
     <string name="previous_account_title">Downloads eines anderen Kontos</string>
     <string name="previous_account_message">Auf dem Gerät liegen noch Downloads von %1$s (%2$s, %3$s). Löschen?</string>
@@ -852,6 +952,18 @@
     <string name="cast_sound_unavailable_description">Klang: beim Casten nicht verfügbar</string>
     <string name="cast_speed_limit">Cast-Geräte spielen höchstens mit 2×.</string>
     <string name="cast_understood">Verstanden</string>
+    <string-array name="whatsnew_0_9_0">
+        <item>Neu: Logbuch. Es zeigt alles Gehörte und bringt dich an den Anfang eines Eintrags zurück. Im Player, beim Titel und in den Einstellungen</item>
+        <item>Adresse eingeben: http oder https auswählen und nur die Adresse tippen. Ein Beispiel steht im leeren Feld</item>
+        <item>Eigener Server mit selbstsigniertem Zertifikat: bei der Anmeldung „Zertifikatsfehler akzeptieren“ einschalten. Vorgabe ist aus</item>
+        <item>Mit lokaler und öffentlicher Adresse prüft Lauschig jetzt regelmäßig nach und wechselt, wenn eine ausfällt oder zurückkommt</item>
+    </string-array>
+    <string-array name="whatsnew_0_8_0">
+        <item>Neu: Fernseher mit dem Handy einrichten. Am Handy: Einstellungen, „Fernseher einrichten“, Code am Fernseher scannen</item>
+        <item>Dein Passwort geht dabei nur an deinen Server, nie zum Fernseher. Der Fernseher bekommt eine eigene Anmeldung</item>
+        <item>Der Fernseher fragt nach, bevor er die Anmeldung übernimmt. Tippen mit der Fernbedienung geht weiterhin</item>
+        <item>Das geht im Heimnetz und mit Konten mit Passwort, noch nicht mit SSO</item>
+    </string-array>
     <string-array name="whatsnew_0_7_0">
         <item>Neu: Lauschig läuft auch auf Google TV und Android TV, mit eigener Oberfläche für die Fernbedienung</item>
         <item>Am Fernseher: Startseite, Bibliothek, Suche und ein Player mit Kapiteln, Tempo und Schlaf-Timer</item>
@@ -924,8 +1036,8 @@
     </string-array>
     <string name="stats_tile_period_longest">Längste Serie</string>
     <string name="stats_tile_active_days">Hörtage</string>
-    <string name="stats_history_loading">Hörhistorie wird geladen …</string>
-    <string name="stats_history_wifi">Die vollständige Hörhistorie wird im WLAN geladen.</string>
+    <string name="stats_history_loading">Logbuch wird geladen …</string>
+    <string name="stats_history_wifi">Das vollständige Logbuch wird im WLAN geladen.</string>
     <string name="stats_bar_tip">%1$s: %2$s</string>
     <string name="stats_bar_current">%1$s (%2$s)</string>
     <string name="stats_chart_none">Keine Hörzeit</string>
@@ -934,7 +1046,7 @@
     <string name="stats_chart_this_year">dieses Jahr</string>
     <string name="stats_chart_entry_current">%1$s (%2$s) %3$s</string>
     <string name="stats_history_load_now">Jetzt laden</string>
-    <string name="stats_history_failed">Hörhistorie unvollständig – erneut laden</string>
+    <string name="stats_history_failed">Logbuch unvollständig – erneut laden</string>
     <string name="stats_history_retry">Erneut laden</string>
     <!-- Erfolge -->
     <plurals name="achievement_hours_name">
@@ -1183,6 +1295,7 @@
     <string name="setup_unlock_title">Schutz aufheben</string>
     <string name="setup_unlock_intro">Melde dich als %1$s an. Der Schutz dieses Profils ist dann aufgehoben, und du wechselst hinein.</string>
     <string name="setup_error_unlock_other">Das ist ein anderes Konto. Es hat sich nichts geändert.</string>
+    <string name="setup_error_certificate">Das Zertifikat des Servers wurde nicht akzeptiert. Bei einem selbstsignierten Zertifikat kannst du oben „Zertifikatsfehler akzeptieren“ einschalten.</string>
     <plurals name="pin_wrong">
         <item quantity="one">Falsche PIN. Noch ein Versuch bis zur Wartezeit.</item>
         <item quantity="other">Falsche PIN. Noch %d Versuche bis zur Wartezeit.</item>
@@ -1195,11 +1308,11 @@
         <item quantity="one">%d Minute</item>
         <item quantity="other">%d Minuten</item>
     </plurals>
-    <string name="server_qr_show">Server-Adressen als QR-Code</string>
+    <string name="server_qr_show">Serveradressen als QR-Code</string>
     <string name="server_qr_show_hint">Zum Einrichten eines weiteren Geräts</string>
-    <string name="server_qr_title">Server-Adressen</string>
-    <string name="server_qr_description">QR-Code mit den Server-Adressen</string>
-    <string name="server_qr_only_addresses">Enthält nur die Server-Adressen, kein Konto und kein Passwort.</string>
+    <string name="server_qr_title">Serveradressen</string>
+    <string name="server_qr_description">QR-Code mit den Serveradressen</string>
+    <string name="server_qr_only_addresses">Enthält nur die Serveradressen, kein Konto und kein Passwort.</string>
     <string name="server_qr_how">Auf dem neuen Gerät: bei der Einrichtung „QR-Code scannen“ antippen.</string>
     <string name="server_qr_close">Schließen</string>
     <string name="server_qr_scan">QR-Code scannen</string>
@@ -1210,8 +1323,8 @@
     <string name="server_qr_note_camera_refused">Ohne Kamera-Zugriff kannst du die Adressen weiter von Hand eintragen.</string>
     <string name="server_qr_error_not_a_code">Das ist kein Server-Code von Lauschig.</string>
     <string name="server_qr_error_version">Dieser Code stammt von einer anderen Lauschig-Version.</string>
-    <string name="server_qr_error_no_address">Der Code enthält keine Server-Adresse.</string>
-    <string name="server_qr_error_bad_address">Der Code enthält keine gültige Server-Adresse.</string>
+    <string name="server_qr_error_no_address">Der Code enthält keine Serveradresse.</string>
+    <string name="server_qr_error_bad_address">Der Code enthält keine gültige Serveradresse.</string>
     <string name="server_qr_error_credentials">Der Code enthält Zugangsdaten in der Adresse. Er wird nicht übernommen.</string>
     <string name="server_qr_error_too_long">Der Code ist zu lang.</string>
     <!-- Google TV -->
@@ -1219,6 +1332,12 @@
     <string name="tv_home_empty">Deine Bibliothek ist leer. Titel, die auf dem Server dazukommen, erscheinen hier.</string>
     <string name="tv_home_offline">Der Server ist nicht erreichbar, und von deiner Bibliothek ist noch nichts auf diesem Fernseher.</string>
     <string name="tv_retry">Erneut versuchen</string>
+    <string name="tv_play_locked">Wähle erst in Lauschig, wer zuhört.</string>
+    <string name="tv_offline_hint">Der Server ist nicht erreichbar. Titel spielen erst wieder mit Verbindung.</string>
+    <string name="tv_now_playing">Läuft gerade</string>
+    <string name="tv_player_other_title_error">„%1$s“ startet nicht. %2$s</string>
+    <string name="tv_position_jump">Auf einem anderen Gerät weitergehört.</string>
+    <string name="tv_position_jump_back">Zurück zu %1$s</string>
     <string name="tv_pin_delete">Löschen</string>
     <plurals name="tv_pin_entered">
         <item quantity="one">%d Ziffer eingegeben</item>
@@ -1230,6 +1349,7 @@
     <string name="tv_library_sort">Sortieren nach</string>
     <string name="tv_item_from_start">Von vorn</string>
     <string name="tv_item_offline">Der Server ist nicht erreichbar. Am Fernseher spielen Titel nur mit Verbindung.</string>
+    <string name="tv_item_offline_loaded">Der Server ist nicht erreichbar. Dieser Titel ist noch im Player und spielt, soweit er geladen ist.</string>
     <string name="tv_item_podcast">Podcasts gibt es am Fernseher noch nicht. Hör sie auf dem Handy.</string>
     <string name="tv_item_description">Beschreibung</string>
     <string name="tv_browse_empty">Hier ist nichts.</string>
@@ -1243,7 +1363,7 @@
     <string name="tv_player_extend_hint">OK drücken zum Weiterhören</string>
     <string name="tv_player_slower">Langsamer</string>
     <string name="tv_player_faster">Schneller</string>
-    <string name="tv_player_more_hint">Runter: Kapitel, Tempo und Schlaf-Timer</string>
+    <string name="tv_player_more_hint">Runter: Kapitel, Tempo und Sleep-Timer</string>
     <string name="tv_settings_switch_profile">Profil wechseln</string>
     <string name="tv_settings_profile_active">Aktiv: %1$s</string>
     <string name="tv_settings_profile_hint">Wer hört? Auch zum Hinzufügen eines Profils</string>
@@ -1266,4 +1386,65 @@
     <string name="tv_sign_out_message_no_host">Dieser Fernseher wird abgemeldet.</string>
     <string name="tv_settings_pin_saving">PIN wird gespeichert …</string>
     <string name="tv_player_chapter_progress">Fortschritt im Kapitel</string>
+    <string name="tv_phone_title">Mit dem Handy einrichten</string>
+    <string name="tv_phone_step_open">Öffne Lauschig am Handy. Geh zu Einstellungen, dann „Fernseher einrichten“.</string>
+    <string name="tv_phone_step_scan">Scanne diesen Code.</string>
+    <string name="tv_phone_step_compare">Vergleiche die Zahl. Dann tippe dein Passwort am Handy ein.</string>
+    <string name="tv_phone_step_4">Bestätige die Einrichtung hier am Fernseher.</string>
+    <string name="tv_phone_same_network">Handy und Fernseher müssen im selben Heimnetz sein.</string>
+    <string name="tv_phone_type">Mit der Fernbedienung tippen</string>
+    <string name="tv_phone_new_code">Neuer Code</string>
+    <string name="tv_phone_signing_in">Der Fernseher meldet sich an …</string>
+    <string name="tv_phone_no_network">Der Fernseher ist nicht per WLAN oder Kabel im Heimnetz.</string>
+    <string name="tv_phone_expired">Der Code ist abgelaufen.</string>
+    <string name="tv_phone_too_many">Zu viele Fehlversuche. Dieser Code gilt nicht mehr.</string>
+    <string name="tv_phone_unreachable">Der Fernseher erreicht den Server nicht.</string>
+    <string name="tv_phone_refused">Der Server lehnt die Anmeldung ab.</string>
+    <string name="tv_phone_failed">Das hat nicht geklappt.</string>
+    <string name="tv_phone_qr_description">Code zum Scannen mit dem Handy</string>
+    <string name="tv_phone_number_description">Zahl zum Vergleichen: %1$s</string>
+    <!-- Fernseher mit dem Handy einrichten (docs/tv-einrichtung-mit-dem-handy.md) -->
+    <string name="tvsetup_title">Fernseher einrichten</string>
+    <string name="tvsetup_entry_hint">Lauschig am Fernseher mit diesem Handy anmelden</string>
+    <string name="tvsetup_intro_scan">Scanne den Code, den der Fernseher zeigt.</string>
+    <string name="tvsetup_intro_password">Dann tippst du hier dein Passwort ein.</string>
+    <string name="tvsetup_intro_own">Der Fernseher bekommt eine eigene Anmeldung. Dein Passwort geht nur an deinen Server, nie zum Fernseher.</string>
+    <string name="tvsetup_scan">Code scannen</string>
+    <string name="tvsetup_scan_hint">Halte die Kamera auf den Code am Fernseher.</string>
+    <string name="tvsetup_scan_no_camera">Die Kamera lässt sich nicht nutzen. Schließe diese Seite und richte den Fernseher mit der Fernbedienung ein.</string>
+    <string name="tvsetup_note_camera_refused">Ohne Kamera lässt sich der Code nicht scannen. Du kannst den Fernseher auch mit der Fernbedienung einrichten.</string>
+    <string name="tvsetup_note_not_a_tv_code">Das ist kein Code eines Fernsehers.</string>
+    <string name="tvsetup_note_server_code">Das ist der Code eines Servers, nicht der eines Fernsehers.</string>
+    <string name="tvsetup_note_other_version">Dieser Code stammt von einer anderen Version von Lauschig. Bring die App auf beiden Geräten auf den neuesten Stand.</string>
+    <string name="tvsetup_note_not_home_network">Die Adresse des Fernsehers liegt nicht in einem Heimnetz. Lauschig sendet nur im Heimnetz.</string>
+    <string name="tvsetup_confirm_question">Diesen Fernseher (Zahl %1$s) mit dem Server %2$s und dem Konto %3$s einrichten?</string>
+    <string name="tvsetup_confirm_compare">Vergleiche die Zahl mit der am Fernseher. Ist sie anders, brich hier ab.</string>
+    <string name="tvsetup_number_description">Zahl: %1$s</string>
+    <string name="tvsetup_servers">Adressen des Servers</string>
+    <string name="tvsetup_password">Passwort</string>
+    <string name="tvsetup_sso_hint">Konten, die sich nur über SSO anmelden, können den Fernseher noch nicht einrichten.</string>
+    <string name="tvsetup_send">Fernseher einrichten</string>
+    <string name="tvsetup_working">Der Fernseher wird eingerichtet …</string>
+    <string name="tvsetup_confirm_on_tv">Bestätige die Einrichtung jetzt am Fernseher.</string>
+    <string name="tvsetup_session_may_be_open">Ob die Anmeldung für den Fernseher beendet ist, ließ sich nicht prüfen.</string>
+    <string name="tvsetup_error_wrong_password">Das Passwort stimmt nicht.</string>
+    <string name="tvsetup_error_server_unreachable">Die App ist gerade nicht mit dem Server verbunden. Prüfe die Verbindung und versuche es noch einmal.</string>
+    <string name="tvsetup_error_no_home_network">Das Handy ist nicht per WLAN oder Kabel im Heimnetz. Mobilfunk und VPN zählen nicht.</string>
+    <string name="tvsetup_error_tv_unreachable">Das Handy erreicht den Fernseher nicht. Handy und Fernseher müssen im selben Heimnetz sein. Zeigt der Fernseher einen neuen Code, scanne diesen.</string>
+    <string name="tvsetup_error_code_expired">Der Fernseher hat nichts angenommen. Vielleicht ist der Code abgelaufen. Scanne den neuen Code.</string>
+    <string name="tvsetup_error_tv_cannot_reach_server">Der Fernseher erreicht den Server nicht.</string>
+    <string name="tvsetup_error_tv_refused">Der Server lehnt die Anmeldung des Fernsehers ab.</string>
+    <string name="tvsetup_error_declined_on_tv">Am Fernseher wurde abgebrochen oder nicht bestätigt.</string>
+    <string name="tvsetup_error_no_reply">Der Fernseher hat nicht geantwortet. Die Anmeldung für den Fernseher wurde vorsichtshalber beendet. Ist der Fernseher trotzdem angemeldet, melde ihn in seinen Einstellungen ab und richte ihn neu ein.</string>
+    <string name="tvsetup_error_failed">Das hat nicht geklappt.</string>
+    <string name="tvsetup_done">Der Fernseher ist eingerichtet.</string>
+    <string name="tvsetup_done_button">Fertig</string>
+    <string name="tvsetup_again">Noch einmal scannen</string>
+    <string name="tv_phone_confirm_title">Diesen Fernseher einrichten?</string>
+    <string name="tv_phone_confirm_intro">Ein Handy möchte diesen Fernseher mit diesem Server einrichten:</string>
+    <string name="tv_setup_server">Server</string>
+    <string name="tv_phone_confirm_not_encrypted">(unverschlüsselt)</string>
+    <string name="tv_phone_confirm_advice">Hast du das nicht gerade selbst am Handy gestartet, brich ab.</string>
+    <string name="tv_phone_confirm">Einrichten</string>
+    <string name="tv_phone_declined">Die Einrichtung wurde abgebrochen. Zum Server ging nichts.</string>
 </resources>

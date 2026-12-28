@@ -17,7 +17,7 @@ import io.wolftown.lauschig.db.entities.DownloadEntity
 import io.wolftown.lauschig.db.entities.DownloadState
 import io.wolftown.lauschig.db.entities.ItemEntity
 import io.wolftown.lauschig.download.DownloadManager
-import io.wolftown.lauschig.download.DownloadProgress
+import io.wolftown.lauschig.download.IdleDownloads
 import io.wolftown.lauschig.net.FakeAccountStore
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -61,11 +61,7 @@ class DownloadsViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private object NoOp : DownloadManager {
-        override suspend fun enqueue(serverId: String, itemId: String, network: androidx.work.NetworkType?) {}
-        override suspend fun cancel(serverId: String, itemId: String, deleteFiles: Boolean) {}
-        override fun observe(serverId: String, itemId: String): Flow<DownloadProgress?> = flowOf(null)
-    }
+    private object NoOp : IdleDownloads()
 
     private suspend fun DownloadsViewModel.await(p: (DownloadsUiState) -> Boolean) =
         withContext(Dispatchers.Default.limitedParallelism(1)) { withTimeout(10_000) { state.first(p) } }
@@ -238,5 +234,34 @@ class DownloadsViewModelTest {
         failing.set(false)
         kept.put(third)
         assertEquals(6_000_000L, vm.await { it.keptBytes == 6_000_000L }.keptBytes)
+    }
+
+    @Test fun waitingForWifi_reachesTheEntry_andMobileDataIsAskedFor() = runTest {
+        db.itemDao().upsertDetails(ItemEntity(s, "a", "l", "A"))
+        db.audioFileDao().replaceFromServer(s, "a", listOf(AudioFileEntity(s, "a", 1, "i", 10.0, 1_000, "mp3")))
+        db.downloadDao().upsert(DownloadEntity(s, "a", DownloadState.QUEUED, 1))
+        val asked = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val manager = object : DownloadManager by NoOp {
+            override fun waitsForWifi(serverId: String, itemId: String): Flow<Boolean> = flowOf(true)
+            override suspend fun enqueue(serverId: String, itemId: String, network: androidx.work.NetworkType?) { asked += "$itemId $network" }
+        }
+        val accounts = FakeAccountStore().apply { acc.value = signedIn }
+        val vm = viewModels.get(
+            viewModelFactory { initializer { DownloadsViewModel(accounts, db.downloadDao(), manager, { 1L }, flowOf(emptyList()), Dispatchers.Default) } },
+            DownloadsViewModel::class,
+        )
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect {} }
+        val status = vm.await { (it.entries.singleOrNull()?.status as? EntryStatus.Queued)?.waitsForWifi == true }.entries.single().status
+        assertEquals(EntryStatus.Queued(waitingForNetwork = false, retrying = false, waitsForWifi = true), status)
+        vm.downloadOverMobile("a")
+        withContext(Dispatchers.Default.limitedParallelism(1)) { withTimeout(10_000) { while (asked.isEmpty()) kotlinx.coroutines.delay(10) } }
+        assertEquals(listOf("a CONNECTED"), asked.toList())
+    }
+
+    /** The field shows what was typed at once, not after the list was searched. */
+    @Test fun theSearchField_doesNotWaitForTheList() = runTest {
+        val vm = vmWithOthers(flowOf(0L), backgroundScope)
+        vm.setQuery("ab")
+        assertEquals("ab", vm.query.value)
     }
 }

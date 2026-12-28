@@ -1,5 +1,6 @@
 package io.wolftown.lauschig.playback
 
+import io.wolftown.lauschig.scope.MainScope
 import android.content.Context
 import android.hardware.Sensor
 import android.hardware.SensorEvent
@@ -9,9 +10,7 @@ import android.os.SystemClock
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.wolftown.lauschig.cast.CastActivity
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import io.wolftown.lauschig.settings.PlaybackSettings
 import kotlinx.coroutines.flow.Flow
@@ -83,8 +82,9 @@ class SleepTimer(
         @ApplicationContext context: Context,
         chime: AudioTrackChime,
         settings: PlaybackSettings,
+        @MainScope scope: CoroutineScope,
     ) : this(
-        player, shakes, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate), onExtended = { vibrate(context) },
+        player, shakes, scope, onExtended = { vibrate(context) },
         chime = chime, chimeEnabled = settings.sleepChime,
     )
 
@@ -100,6 +100,12 @@ class SleepTimer(
     private var unseenFromSec: Double? = null
     private var unseenMs = 0L
     private var chimeOn = true
+
+    /**
+     * Called right after the timer itself paused the playback at its end (not on cancel, not when a shake extends it);
+     * the playback service marks the listening log's entry there. Set and cleared on the main thread.
+     */
+    var onSleepStopped: (() -> Unit)? = null
 
     init {
         scope.launch { chimeEnabled.collect { chimeOn = it } }
@@ -154,6 +160,7 @@ class SleepTimer(
         if (effect.playChime && chimeOn && s.outputName == null) chime.play()
         if (effect.pause) {
             player.pause()
+            onSleepStopped?.invoke()
             finish()
             return
         }

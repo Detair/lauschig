@@ -5,10 +5,11 @@ import android.os.Bundle
 import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import io.wolftown.lauschig.absapi.library.audioFileBase
 import io.wolftown.lauschig.absapi.library.audioFileUrl
 import io.wolftown.lauschig.auto.CoverProvider
-import io.wolftown.lauschig.auto.CoverRef
-import io.wolftown.lauschig.auto.CoverUris
+import io.wolftown.lauschig.covers.CoverRef
+import io.wolftown.lauschig.covers.CoverUris
 import io.wolftown.lauschig.db.dao.ItemWithDetails
 import io.wolftown.lauschig.db.entities.AudioFileEntity
 import android.content.Context
@@ -17,6 +18,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import io.wolftown.lauschig.download.DownloadFiles
 import io.wolftown.lauschig.local.DeviceLibrary
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.File
 import javax.inject.Inject
 
@@ -67,8 +69,8 @@ class MediaItemFactory(
             val uri: Uri = local[i]
                 ?: audioFileUrl(baseUrl ?: throw PlaybackUnavailableException(item.item.id), PlayableKey.parse(item.item.id).libraryItemId, f.ino)
                     .newBuilder().fragment(item.item.serverId).build().toString().toUri()
+            // Other apps read these (any controller, the system's media session): nothing about the server's address.
             val extras = Bundle().apply {
-                if (local[i] == null) putString(EXTRA_STREAM_BASE, baseUrl.toString())
                 putString(EXTRA_SERVER_ID, item.item.serverId)
                 putString(EXTRA_ITEM_ID, item.item.id)
                 putInt(EXTRA_FILE_INDEX, f.index)
@@ -121,6 +123,12 @@ class MediaItemFactory(
     companion object {
         private const val CONTENT_PREFIX = "content://"
 
+        /**
+         * The server a streamed file comes from (null for a local one): lets the app move a queue to a new address. Read from
+         * the URI, which Media3 hands to controllers of this process only.
+         */
+        fun streamBase(item: MediaItem): HttpUrl? = item.localConfiguration?.uri?.toString()?.toHttpUrlOrNull()?.let(::audioFileBase)
+
         /** One cheap provider query; false when the document is gone or the permission was revoked. */
         fun documentExists(context: Context, uri: Uri): Boolean = try {
             context.contentResolver.query(uri, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID), null, null, null)?.use { it.moveToFirst() } == true
@@ -131,9 +139,13 @@ class MediaItemFactory(
         const val EXTRA_SERVER_ID = "serverId"
         const val EXTRA_ITEM_ID = "itemId"
         const val EXTRA_FILE_INDEX = "fileIndex"
-        /** The server a streamed file comes from (absent for local files): lets the app move a queue to a new address. */
-        const val EXTRA_STREAM_BASE = "streamBase"
         /** Length of this file; lets the service step back across file boundaries (resume rewind). */
         const val EXTRA_FILE_DURATION_MS = "fileDurationMs"
     }
+}
+
+/** The title a queued file belongs to (server and playable key), as [MediaItemFactory] wrote it; null for anything else's item. */
+fun MediaItem.playableKey(): Pair<String, String>? {
+    val extras = mediaMetadata.extras ?: return null
+    return (extras.getString(MediaItemFactory.EXTRA_SERVER_ID) ?: return null) to (extras.getString(MediaItemFactory.EXTRA_ITEM_ID) ?: return null)
 }

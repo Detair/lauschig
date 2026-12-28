@@ -21,6 +21,10 @@ interface AuthApi {
     @POST("logout")
     suspend fun logout(@Header("x-refresh-token") refreshToken: String): LogoutResponse
 
+    /** The user a session belongs to, asked with an explicit token (`Bearer …`): at an address that is not the account's yet. */
+    @GET("api/me")
+    suspend fun me(@Header("Authorization") bearer: String): AbsUser
+
     /** Unauthenticated; tells which sign-in methods the server offers (`openid` only when OIDC is configured). */
     @GET("status")
     suspend fun status(): StatusResponse

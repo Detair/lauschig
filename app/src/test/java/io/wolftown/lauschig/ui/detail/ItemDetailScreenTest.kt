@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
 import androidx.compose.ui.test.onNodeWithText
@@ -311,7 +312,7 @@ class ItemDetailScreenTest {
         rule.setContent { LauschigTheme { ItemDetailScreen(state, {}, {}, {}, {}, {}, {}) } }
         val companion = { rule.onNodeWithTag("downloadCompanion") }
         companion().assert(clickLabel("Download"))
-        state = base.copy(download = DownloadUi.Queued)
+        state = base.copy(download = DownloadUi.Queued())
         companion().assert(clickLabel("Cancel download"))
         state = base.copy(download = DownloadUi.Running(42, true))
         companion().assert(clickLabel("Pause download"))
@@ -329,7 +330,7 @@ class ItemDetailScreenTest {
         rule.setContent { LauschigTheme { ItemDetailScreen(state, {}, {}, {}, {}, {}, {}) } }
         val companion = { rule.onNodeWithTag("downloadCompanion") }
         companion().assert(clickLabel("Herunterladen"))
-        state = base.copy(download = DownloadUi.Queued)
+        state = base.copy(download = DownloadUi.Queued())
         companion().assert(clickLabel("Download abbrechen"))
         state = base.copy(download = DownloadUi.Running(42, true))
         companion().assert(clickLabel("Download pausieren"))
@@ -341,7 +342,7 @@ class ItemDetailScreenTest {
 
     @Test fun queuedDownload_theRoundButtonCancelsOnlyAfterAsking() {
         var deleted = 0
-        show(base.copy(download = DownloadUi.Queued), onDelete = { deleted++ })
+        show(base.copy(download = DownloadUi.Queued()), onDelete = { deleted++ })
         rule.onNodeWithTag("downloadCompanion").performClick()
         rule.onNodeWithText("Cancel download?").assertIsDisplayed()
         rule.onNodeWithText("Keep waiting").performClick()
@@ -353,7 +354,7 @@ class ItemDetailScreenTest {
     }
 
     @Test fun queuedCancelDialog_closesWhenTheDownloadMovesOn_andNeverDeletesAFinishedOne() {
-        var state by mutableStateOf(base.copy(download = DownloadUi.Queued))
+        var state by mutableStateOf(base.copy(download = DownloadUi.Queued()))
         var deleted = 0
         rule.setContent { LauschigTheme { ItemDetailScreen(state, {}, {}, {}, {}, { deleted++ }, {}) } }
         rule.onNodeWithTag("downloadCompanion").performClick()
@@ -363,7 +364,7 @@ class ItemDetailScreenTest {
         rule.onNodeWithText("Cancel download?").assertDoesNotExist()
         assertEquals(0, deleted)
         // Waiting again later does not bring the old question back.
-        state = base.copy(download = DownloadUi.Queued)
+        state = base.copy(download = DownloadUi.Queued())
         rule.onNodeWithText("Cancel download?").assertDoesNotExist()
         // Running meanwhile: the same.
         rule.onNodeWithTag("downloadCompanion").performClick()
@@ -374,7 +375,7 @@ class ItemDetailScreenTest {
 
     @Test @Config(sdk = [35], qualifiers = "de-w400dp-h2400dp")
     fun queuedDownload_cancelDialog_german() {
-        show(base.copy(download = DownloadUi.Queued))
+        show(base.copy(download = DownloadUi.Queued()))
         rule.onNodeWithTag("downloadCompanion").performClick()
         rule.onNodeWithText("Download abbrechen?").assertIsDisplayed()
         rule.onNodeWithText("Abbrechen").assertIsDisplayed()
@@ -408,5 +409,57 @@ class ItemDetailScreenTest {
         state = base.copy(chapters = emptyList(), detailsLoaded = false, online = false)
         rule.onNodeWithText("Chapters").assertExists()
         rule.onNodeWithText("Chapters available once online").assertExists()
+    }
+
+    @Test fun waitingForWifi_saysSo_andLoadsOverMobileData() {
+        var mobile = 0
+        rule.setContent {
+            LauschigTheme { ItemDetailScreen(base.copy(download = DownloadUi.WaitingForWifi()), {}, {}, {}, {}, {}, {}, onMobile = { mobile++ }) }
+        }
+        rule.onNodeWithText("Waiting for Wi-Fi").assertIsDisplayed()
+        rule.onNodeWithText("Download now over mobile data").performClick()
+        assertEquals(1, mobile)
+        rule.onNodeWithTag("downloadCompanion").performClick()
+        rule.onNodeWithTag("downloadOverMobile").performClick()
+        assertEquals(2, mobile)
+    }
+
+    @Test fun opening_showsNeitherTheTitleNorNotAvailable() {
+        show(ItemDetailUiState(itemId = "b1", opening = true))
+        rule.onNodeWithText("This book is not available.").assertDoesNotExist()
+        rule.onNodeWithTag("loadingState").assertExists()
+    }
+
+    @Test fun chaptersThatCouldNotBeLoaded_offerARetry() {
+        var retried = 0
+        rule.setContent {
+            LauschigTheme {
+                ItemDetailScreen(base.copy(chapters = emptyList(), detailsLoaded = false, detailsFailed = true), {}, {}, {}, {}, {}, {}, onRetry = { retried++ })
+            }
+        }
+        rule.onNodeWithTag("retryLoad").performScrollTo().performClick()
+        assertEquals(1, retried)
+        rule.onNodeWithText("The chapters could not be loaded.").assertExists()
+    }
+
+    /** As while it loads: what is there already does not go without a question. */
+    @Test fun cancellingAWaitingDownload_asksOnlyOnceSomethingIsLoaded() {
+        var deleted = 0
+        var state by mutableStateOf(base)
+        rule.setContent { LauschigTheme { ItemDetailScreen(state, {}, {}, {}, {}, { deleted++ }, {}) } }
+        for (partial in listOf(DownloadUi.Queued(true), DownloadUi.WaitingForWifi(true))) {
+            deleted = 0
+            state = base.copy(download = partial)
+            rule.onNodeWithText("Cancel download").performClick()
+            assertEquals("$partial", 0, deleted)
+            rule.onNodeWithTag("confirmDelete").performClick()
+            assertEquals("$partial", 1, deleted)
+        }
+        for (empty in listOf(DownloadUi.Queued(), DownloadUi.WaitingForWifi())) {
+            deleted = 0
+            state = base.copy(download = empty)
+            rule.onNodeWithText("Cancel download").performClick()
+            assertEquals("$empty", 1, deleted)
+        }
     }
 }

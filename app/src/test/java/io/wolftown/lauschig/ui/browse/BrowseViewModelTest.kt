@@ -9,17 +9,16 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import io.wolftown.lauschig.absapi.library.AuthorDto
 import io.wolftown.lauschig.absapi.library.AuthorsResponse
-import io.wolftown.lauschig.absapi.library.LibraryApi
 import io.wolftown.lauschig.account.Account
 import io.wolftown.lauschig.catalog.Catalog
 import io.wolftown.lauschig.connection.ServerAddresses
+import io.wolftown.lauschig.covers.CoverPathCache
 import io.wolftown.lauschig.db.LauschigDatabase
 import io.wolftown.lauschig.db.entities.ItemEntity
 import io.wolftown.lauschig.db.entities.LibraryEntity
 import io.wolftown.lauschig.db.entities.LibraryKind
 import io.wolftown.lauschig.download.DownloadFiles
 import io.wolftown.lauschig.net.FakeAccountStore
-import io.wolftown.lauschig.ui.common.CoverPathCache
 import io.wolftown.lauschig.ui.library.FilterPreferences
 import io.wolftown.lauschig.ui.nav.BrowseKind
 import kotlinx.coroutines.CoroutineScope
@@ -369,5 +368,22 @@ class BrowseViewModelTest {
         // Positive control: a series page on the same source does look up, so the pipeline was live.
         vm(BrowseKind.SERIES, "Saga", missing = source).await { s -> s.entries.any { it is BrowseEntry.Missing && it.volume != null } }
         assertEquals(listOf("lib1/Saga"), calls.toList())
+    }
+
+    @Test fun aKindFilterThatHidesEverything_isNamedAsTheReason() = runTest {
+        libs()
+        db.itemDao().upsertFromList(listOf(item("book", "lib1", author = "Ann", series = "Saga"), item("other", "lib2", author = "Bob")))
+        for ((kind, name) in listOf(BrowseKind.AUTHOR to "Ann", BrowseKind.SERIES to "Saga")) {
+            val vm = vm(kind, name)
+            assertFalse(vm.await { it.count == 1 }.hiddenByFilter)
+            vm.setKinds(setOf(LibraryKind.HOERSPIEL))
+            assertTrue(vm.await { it.loaded && it.count == 0 }.hiddenByFilter)
+            vm.setKinds(emptySet())
+            vm.await { it.count == 1 }
+        }
+        // Nothing of this author anywhere: not the filter's doing.
+        val nobody = vm(BrowseKind.AUTHOR, "Nobody")
+        nobody.setKinds(setOf(LibraryKind.HOERSPIEL))
+        assertFalse(nobody.await { it.loaded && it.selectedKinds.isNotEmpty() }.hiddenByFilter)
     }
 }

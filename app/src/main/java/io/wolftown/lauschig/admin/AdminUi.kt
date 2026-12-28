@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
@@ -39,12 +38,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.wolftown.lauschig.R
 import io.wolftown.lauschig.absapi.admin.OnlineUsers
 import io.wolftown.lauschig.absapi.admin.OpenSession
 import io.wolftown.lauschig.db.entities.LibraryEntity
+import io.wolftown.lauschig.ui.common.PageHeader
+import io.wolftown.lauschig.ui.common.SettingsSection
 import kotlinx.coroutines.flow.Flow
 
 /** Settings → "Server-Verwaltung": only for admins, disabled without a connection. */
@@ -77,15 +78,12 @@ fun ServerAdminScreen(state: ServerAdminUi, onBack: () -> Unit, onScan: (Library
     var confirm by remember { mutableStateOf<LibraryEntity?>(null) }
     val enabled = state.access.admin && state.access.online
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).testTag("serverAdmin")) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.detail_back)) }
-            Text(stringResource(R.string.admin_title), style = MaterialTheme.typography.titleLarge)
-        }
+        PageHeader(stringResource(R.string.admin_title), onBack)
         if (!state.access.online) {
             Text(stringResource(R.string.admin_offline_hint), Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error)
         }
 
-        Section(R.string.admin_section_libraries)
+        SettingsSection(R.string.admin_section_libraries)
         state.libraries.forEach { lib ->
             ListItem(
                 headlineContent = { Text(lib.name) },
@@ -99,7 +97,7 @@ fun ServerAdminScreen(state: ServerAdminUi, onBack: () -> Unit, onScan: (Library
         }
 
         Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { Section(R.string.admin_section_online) }
+            Box(Modifier.weight(1f)) { SettingsSection(R.string.admin_section_online) }
             IconButton(onClick = onRefreshOnline, enabled = enabled, modifier = Modifier.testTag("refreshOnline")) {
                 Icon(Icons.Rounded.Refresh, stringResource(R.string.admin_refresh))
             }
@@ -266,14 +264,4 @@ fun problemText(context: Context, r: AdminResult<Nothing>): String = when (r) {
     AdminResult.Offline -> context.getString(R.string.admin_offline)
     is AdminResult.Failed -> context.getString(R.string.admin_failed, r.message ?: "?")
     is AdminResult.Ok -> ""
-}
-
-@Composable
-private fun Section(title: Int) {
-    Text(
-        stringResource(title),
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 4.dp),
-    )
 }

@@ -12,7 +12,11 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import io.wolftown.lauschig.connection.ReconnectState
+import io.wolftown.lauschig.tv.common.TAG_OFFLINE_HINT
+import io.wolftown.lauschig.tv.common.TAG_OFFLINE_RETRY
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
@@ -280,5 +284,99 @@ class TvHomeScreenTest {
         press(Key.DirectionCenter)
         assertEquals(1, signIns)
         assertEquals(emptyList<String>(), openedItems)
+    }
+
+    /** Offline with cards: a line above the rows says so, up reaches its button, and it says what became of the try. */
+    @Test fun offlineWithData_saysSoAboveTheRows_andRetries() {
+        var reconnect by mutableStateOf<ReconnectState?>(null)
+        rule.setContent { TvTheme { TvHomeScreen(full, series, false, { retries++ }, {}, {}, reconnect = reconnect) } }
+        rule.onNodeWithText(context.getString(R.string.tv_offline_hint)).assertExists()
+        rule.onNodeWithTag(cardTag("c1")).assertIsFocused()
+        press(Key.DirectionUp)
+        rule.onNodeWithTag(TAG_OFFLINE_RETRY).assertIsFocused()
+        press(Key.DirectionCenter)
+        assertEquals(1, retries)
+        reconnect = ReconnectState.Running
+        rule.onNodeWithContentDescription(context.getString(R.string.connection_reconnecting)).assertExists()
+        reconnect = ReconnectState.Done(online = false)
+        rule.onNodeWithContentDescription(context.getString(R.string.tv_settings_reconnect_offline)).assertExists()
+    }
+
+    @Test fun online_thereIsNoOfflineLine() {
+        show(full)
+        rule.onNodeWithTag(TAG_OFFLINE_HINT).assertDoesNotExist()
+    }
+
+    /** The server answers while "Try again" has the focus: the line goes, the focus is back on the rows. */
+    @Test fun theServerComesBack_theFocusGoesFromTheLineToTheRows() {
+        var online by mutableStateOf(false)
+        rule.setContent { TvTheme { TvHomeScreen(full, series, online, {}, {}, {}) } }
+        press(Key.DirectionRight)
+        press(Key.DirectionUp)
+        rule.onNodeWithTag(TAG_OFFLINE_RETRY).assertIsFocused()
+        online = true
+        rule.waitForIdle()
+        rule.onNodeWithTag(TAG_OFFLINE_HINT).assertDoesNotExist()
+        rule.onNodeWithTag(cardTag("c2")).assertIsFocused()
+    }
+
+    @Test fun offlineWithoutData_saysWhatBecameOfTheTry() {
+        rule.setContent { TvTheme { TvHomeScreen(StartUiState(), emptyList(), false, {}, {}, {}, reconnect = ReconnectState.Done(online = false)) } }
+        rule.onNodeWithContentDescription(context.getString(R.string.tv_settings_reconnect_offline)).assertExists()
+    }
+
+    /**
+     * Back from the player: the page shows its rows of before, and a moment later the title just heard brings a new row on top.
+     * The focus was still on its way then; it must arrive all the same.
+     */
+    @Test fun comingBack_whileANewRowAppears_theFocusArrives() {
+        val before = StartUiState(recentlyAdded = listOf(tvItem("r1"), tvItem("r2")))
+        for (frames in 0..6) {
+            assertFocusAfterANewRow(before, frames)
+        }
+    }
+
+    private var homeState by mutableStateOf(StartUiState())
+    private var homeShown by mutableStateOf(true)
+    private var homeSet = false
+
+    private fun assertFocusAfterANewRow(before: StartUiState, frames: Int) {
+        homeState = before
+        if (!homeSet) {
+            homeSet = true
+            rule.setContent {
+                val pages = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+                TvTheme { if (homeShown) pages.SaveableStateProvider("home") { TvHomeScreen(homeState, emptyList(), true, {}, {}, {}) } }
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag(cardTag("r1")).assertIsFocused()
+        homeShown = false
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        homeShown = true
+        repeat(frames) { rule.mainClock.advanceTimeByFrame() }
+        homeState = before.copy(continueItems = listOf(tvItem("c1")), nextInSeries = listOf(tvItem("n1")))
+        rule.mainClock.advanceTimeByFrame()
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        rule.onNodeWithTag(cardTag("r1")).assertIsFocused()
+    }
+
+    /** Not "loading" for ever: the page says it failed, "try again" loads, and a second failure brings the button back. */
+    @Test fun whenTheFirstLoadFails_itSaysSo_andTriesAgain() {
+        var failed by mutableStateOf(true)
+        var reloads = 0
+        rule.setContent { TvTheme { TvHomeScreen(StartUiState(), emptyList(), true, {}, {}, {}, syncing = true, firstLoadFailed = failed, onReload = { reloads++ }) } }
+        rule.onNodeWithText(context.getString(R.string.library_load_failed)).assertExists()
+        rule.onNodeWithTag(TAG_MESSAGE_ACTION).assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+        rule.waitForIdle()
+        assertEquals(1, reloads)
+        failed = false
+        rule.waitForIdle()
+        rule.onNodeWithText(context.getString(R.string.tv_home_loading)).assertIsFocused()
+        failed = true
+        rule.waitForIdle()
+        rule.onNodeWithTag(TAG_MESSAGE_ACTION).assertIsFocused()
     }
 }

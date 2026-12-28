@@ -8,10 +8,9 @@
     <!-- Only for reading the Wi-Fi SSID when home-network binding is configured; requested at runtime in setup. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
-    <uses-permission
-        android:name="android.permission.NEARBY_WIFI_DEVICES"
-        android:usesPermissionFlags="neverForLocation"
-        tools:targetApi="s" />
+    <!-- Android 17+: without it no connection into the home network, to the server there or between phone and TV. Asked for
+         when the app needs it (LocalNetworkQuestion); refused, the public address stays. -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
@@ -38,10 +37,26 @@
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
     <uses-feature android:name="android.hardware.location.network" android:required="false" />
 
+    <!-- The apps that may browse the library or read covers (CarAccess): visible to us, so CallerCheck can tell the real
+         ones from others with the same name. -->
+    <queries>
+        <package android:name="com.google.android.projection.gearhead" />
+        <package android:name="com.android.car.media" />
+        <package android:name="com.android.car.carlauncher" />
+        <package android:name="com.google.android.carassistant" />
+        <package android:name="com.google.android.googlequicksearchbox" />
+        <package android:name="com.android.systemui" />
+        <package android:name="com.android.bluetooth" />
+        <package android:name="com.google.android.bluetooth" />
+    </queries>
+
     <application
         android:name=".LauschigApp"
         android:allowBackup="false"
         android:banner="@drawable/tv_banner"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:enableOnBackInvokedCallback="true"
+        android:fullBackupContent="false"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"

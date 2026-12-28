@@ -1,5 +1,9 @@
 package io.wolftown.lauschig.ui.search
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import io.wolftown.lauschig.db.entities.LibraryKind
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.assertIsDisplayed
@@ -111,5 +115,18 @@ class SearchScreenTest {
         rule.onNodeWithText("+3").performClick()
         rule.onNodeWithText("Genre 15 · 1").assertExists()
         rule.onNodeWithText("+3").assertDoesNotExist()
+    }
+
+    /** Back from a hit, or turned: what was shown in full still is. Another search starts short again. */
+    @Test fun searchScreen_expandedSections_surviveARestoration_butNotANewSearch() {
+        var state by mutableStateOf(SearchUiState(query = "titel", resultsFor = "titel", searched = true, titles = (1..20).map(::tile)))
+        val tester = StateRestorationTester(rule)
+        tester.setContent { LauschigTheme { SearchScreen(state, {}, {}, {}, {}, {}, { _, _ -> }) } }
+        rule.onNodeWithText("Show all 20 titles").performClick()
+        tester.emulateSavedInstanceStateRestore()
+        rule.onNodeWithText("Titel 7").assertExists()
+        rule.runOnIdle { state = state.copy(query = "tit", resultsFor = "tit") }
+        rule.onNodeWithText("Titel 7").assertDoesNotExist()
+        rule.onNodeWithText("Show all 20 titles").assertExists()
     }
 }

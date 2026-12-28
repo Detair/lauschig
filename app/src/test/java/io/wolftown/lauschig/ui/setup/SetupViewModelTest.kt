@@ -7,11 +7,24 @@ import io.wolftown.lauschig.absapi.auth.AuthFormData
 import io.wolftown.lauschig.absapi.auth.LoginResponse
 import io.wolftown.lauschig.absapi.auth.StatusResponse
 import io.wolftown.lauschig.account.Account
+import io.wolftown.lauschig.account.AddressChange
+import io.wolftown.lauschig.account.KeptAccount
+import io.wolftown.lauschig.account.addressIds
 import io.wolftown.lauschig.account.AccountSignOut
+import io.wolftown.lauschig.account.LoginClient
+import io.wolftown.lauschig.account.OidcCallback
+import io.wolftown.lauschig.account.OidcCallbackBus
+import io.wolftown.lauschig.account.OidcException
+import io.wolftown.lauschig.account.OidcFlowContext
+import io.wolftown.lauschig.account.OidcResult
+import io.wolftown.lauschig.account.OidcSignIn
+import io.wolftown.lauschig.account.OidcStart
 import io.wolftown.lauschig.account.SignOutCheck
 import io.wolftown.lauschig.account.SignOutResult
 import io.wolftown.lauschig.account.cleartextKey
 import io.wolftown.lauschig.connection.ServerAddresses
+import io.wolftown.lauschig.connection.LocalAddressRule
+import io.wolftown.lauschig.connection.NetworkDescription
 import io.wolftown.lauschig.connection.NetworkInfo
 import io.wolftown.lauschig.net.FakeAccountStore
 import io.wolftown.lauschig.serverqr.QrCode
@@ -21,11 +34,20 @@ import io.wolftown.lauschig.serverqr.qrFrame
 import io.wolftown.lauschig.serverqr.ServerQr
 import io.wolftown.lauschig.serverqr.ServerQrError
 import io.wolftown.lauschig.sync.SyncTrigger
+import io.wolftown.lauschig.tvsetup.HandoverReply
+import io.wolftown.lauschig.tvsetup.PhoneHandover
 import io.wolftown.lauschig.ui.nav.SetupMode
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
@@ -52,11 +74,32 @@ private class FakeLogin(var behaviour: (HttpUrl) -> LoginResponse) : LoginClient
     var statusResult: (HttpUrl) -> StatusResponse = { throw IOException("no status") }
     /** A server that has not answered yet. */
     var gate: CompletableDeferred<Unit>? = null
-    override suspend fun status(baseUrl: HttpUrl): StatusResponse = statusResult(baseUrl)
-    override suspend fun login(baseUrl: HttpUrl, request: LoginRequest): LoginResponse {
+    /** The certificate exception each call was given, in order (status, login and refresh alike). */
+    val insecureSets = mutableListOf<Set<String>>()
+    override suspend fun status(baseUrl: HttpUrl, insecureTls: Set<String>): StatusResponse { insecureSets += insecureTls; return statusResult(baseUrl) }
+    override suspend fun login(baseUrl: HttpUrl, request: LoginRequest, insecureTls: Set<String>): LoginResponse {
+        insecureSets += insecureTls
         calls += baseUrl
         gate?.await()
         return behaviour(baseUrl)
+    }
+    /** The handed-over session's exchanges: address and the refresh token sent. */
+    val refreshes = mutableListOf<Pair<HttpUrl, String>>()
+    var refreshBehaviour: (HttpUrl) -> LoginResponse = { LoginResponse(AbsUser("u1", "fabian", "user", "tv-acc", "tv-ref")) }
+    /** A server that has not answered the exchange yet. */
+    var refreshGate: CompletableDeferred<Unit>? = null
+    override suspend fun refresh(baseUrl: HttpUrl, refreshToken: String, insecureTls: Set<String>): LoginResponse {
+        insecureSets += insecureTls
+        refreshes += baseUrl to refreshToken
+        refreshGate?.await()
+        return refreshBehaviour(baseUrl)
+    }
+    /** Whom each server says a session belongs to; the addresses asked. */
+    var meBehaviour: (HttpUrl) -> AbsUser = { AbsUser("u1", "fabian", "user") }
+    val asked = mutableListOf<HttpUrl>()
+    override suspend fun me(baseUrl: HttpUrl, accessToken: String, insecureTls: Set<String>): AbsUser {
+        asked += baseUrl
+        return meBehaviour(baseUrl)
     }
 }
 
@@ -82,7 +125,8 @@ private class FakeSync : SyncTrigger {
     override fun syncNow() { count++ }
 }
 
-private class FakeNet(var ssid: String? = null) : NetworkInfo {
+private class FakeNet(var ssid: String? = null, var transports: Set<NetworkDescription.Transport>? = null) : NetworkInfo {
+    override fun describe() = transports?.let { NetworkDescription(it, metered = false, validated = true) }
     override val isConnected: Flow<Boolean> = flowOf(true)
     override suspend fun currentSsid() = ssid
 }
@@ -93,15 +137,15 @@ private class FakeSignOut(private val store: FakeAccountStore) : AccountSignOut 
     override suspend fun check(): SignOutCheck? = null
     override suspend fun downloadBytes(): Long = 0
     override suspend fun execute(keepDownloads: Boolean, shownUnsynced: Int?): SignOutResult = error("not a sign-out")
-    override suspend fun switchTo(next: Account, accessToken: String, refreshToken: String) {
+    private suspend fun replace(next: Account, accessToken: String, refreshToken: String) {
         switched += store.acc.value!!.serverId to next.serverId
         store.save(next, accessToken, refreshToken)
     }
 
-    /** Like the real one (SignOutTest checks it): another account is switched to, the same one (or none) saved. */
+    /** Like the real one (SignOutTest checks it): another account takes its place, the same one (or none) saved. */
     override suspend fun signIn(next: Account, accessToken: String, refreshToken: String) {
         val previous = store.acc.value
-        if (previous != null && previous.serverId != next.serverId) switchTo(next, accessToken, refreshToken)
+        if (previous != null && previous.serverId != next.serverId) replace(next, accessToken, refreshToken)
         else store.save(next, accessToken, refreshToken)
     }
 }
@@ -140,6 +184,103 @@ class SetupViewModelTest {
         assertFalse(v.state.value.canLogin)
         v.login()
         assertTrue(login.calls.isEmpty())
+    }
+
+    @Test fun theChosenScheme_andTheField_makeTheAddressSignedInAt() {
+        val v = vm()
+        v.fill(public = "abs.example.org")
+        v.onLocalChanged("192.168.1.5:13378")
+        v.onLocalSchemeChanged(AddressScheme.HTTP)
+        v.login()
+        v.confirmCleartext()
+        assertEquals("the https address first", listOf("https://abs.example.org/".toHttpUrl()), login.calls)
+        assertEquals("http://192.168.1.5:13378/".toHttpUrl(), store.acc.value!!.addresses.local)
+        assertEquals("https://abs.example.org/".toHttpUrl(), store.acc.value!!.addresses.public)
+    }
+
+    @Test fun httpsChosenForTheLocalField_signsInWithHttps_withoutAQuestion() {
+        val v = vm()
+        v.fill(local = "nas.lan")
+        v.onLocalSchemeChanged(AddressScheme.HTTPS)
+        v.login()
+        assertNull(v.state.value.cleartextPrompt)
+        assertEquals(listOf("https://nas.lan/".toHttpUrl()), login.calls)
+    }
+
+    @Test fun httpChosenForThePublicField_asksBeforeSendingAnything() {
+        val v = vm()
+        v.fill(public = "abs.example.org")
+        v.onPublicSchemeChanged(AddressScheme.HTTP)
+        v.login()
+        assertEquals(listOf("http://abs.example.org:80"), v.state.value.cleartextPrompt)
+        assertTrue(login.calls.isEmpty())
+    }
+
+    @Test fun pastingAnAddressWithAScheme_switchesTheChoice_andKeepsTheRest() {
+        val v = vm()
+        v.onLocalChanged("https://nas.lan:13378/abs")
+        assertEquals("nas.lan:13378/abs", v.state.value.local)
+        assertEquals(AddressScheme.HTTPS, v.state.value.localScheme)
+        v.onPublicChanged("HTTP://abs.example.org")
+        assertEquals("abs.example.org", v.state.value.public)
+        assertEquals(AddressScheme.HTTP, v.state.value.publicScheme)
+        v.onPublicChanged("abs.example.org/more")
+        assertEquals(AddressScheme.HTTP, v.state.value.publicScheme)
+    }
+
+    @Test fun aForeignScheme_staysInTheField_andIsAnInvalidAddress() {
+        val v = vm()
+        v.fill(public = "ftp://abs.example.org")
+        assertEquals("ftp://abs.example.org", v.state.value.public)
+        v.login()
+        assertEquals(SetupError.INVALID_ADDRESS, v.state.value.error)
+    }
+
+    @Test fun changingTheScheme_asksTheServerAtTheNewAddress() {
+        val asked = mutableListOf<HttpUrl>()
+        login.statusResult = { asked += it; StatusResponse("2.37.1", listOf("local"), AuthFormData()) }
+        val v = vm()
+        v.onPublicSchemeChanged(AddressScheme.HTTP)
+        v.onPublicChanged("abs.example.org")
+        dispatcher.scheduler.advanceTimeBy(1_000)
+        // Plain http is not asked before it is confirmed.
+        assertTrue(asked.isEmpty())
+        v.onPublicSchemeChanged(AddressScheme.HTTPS)
+        dispatcher.scheduler.advanceTimeBy(1_000)
+        assertEquals(listOf("https://abs.example.org/".toHttpUrl()), asked.distinct())
+    }
+
+    @Test fun aSchemeFurtherInTheAddress_belongsToTheAddress() {
+        val asked = mutableListOf<HttpUrl>()
+        login.statusResult = { asked += it; StatusResponse("2.37.1", listOf("local"), AuthFormData()) }
+        val v = vm()
+        v.onPublicChanged("abs.example.org/abs?next=https://x.example")
+        dispatcher.scheduler.advanceTimeBy(1_000)
+        assertEquals("abs.example.org", asked.single().host)
+        assertTrue(asked.single().isHttps)
+    }
+
+    @Test fun reauth_withHttpsLocalAndHttpPublic_splitsBothAddresses() {
+        store.acc.value = existingAccount().let {
+            it.copy(addresses = ServerAddresses("https://nas.lan:13378/".toHttpUrl(), "http://abs.example.org/".toHttpUrl(), emptySet()))
+        }
+        store.reauth.value = true
+        val st = vm().state.value
+        assertEquals("nas.lan:13378", st.local)
+        assertEquals(AddressScheme.HTTPS, st.localScheme)
+        assertEquals("abs.example.org", st.public)
+        assertEquals(AddressScheme.HTTP, st.publicScheme)
+    }
+
+    @Test fun aScannedCode_withBothAddresses_setsFieldsAndChoices() {
+        val v = vm()
+        v.onLocalSchemeChanged(AddressScheme.HTTPS)
+        v.onQrScanned("lauschig://server?v=1&local=https%3A%2F%2Fnas.lan%3A13378&public=http%3A%2F%2Fabs.example.org")
+        val s = v.state.value
+        assertEquals("nas.lan:13378", s.local)
+        assertEquals(AddressScheme.HTTPS, s.localScheme)
+        assertEquals("abs.example.org", s.public)
+        assertEquals(AddressScheme.HTTP, s.publicScheme)
     }
 
     @Test fun httpAddress_requiresCleartextConfirmation() {
@@ -190,12 +331,11 @@ class SetupViewModelTest {
     }
 
     @Test fun localUnreachable_fallsBackToPublic() {
-        login.behaviour = { if (it.host == "192.168.1.5") throw IOException("timeout") else ok() }
+        login.behaviour = { if (it.host == "nas.lan") throw IOException("timeout") else ok() }
         val v = vm()
-        v.fill(local = "192.168.1.5:13378", public = "https://abs.example.org")
+        v.fill(local = "https://nas.lan", public = "https://abs.example.org")
         v.login()
-        v.confirmCleartext() // a bare local address defaults to http -> needs confirmation
-        assertEquals(listOf("192.168.1.5", "abs.example.org"), login.calls.map { it.host })
+        assertEquals(listOf("nas.lan", "abs.example.org"), login.calls.map { it.host })
         assertTrue(v.state.value.done)
     }
 
@@ -223,7 +363,7 @@ class SetupViewModelTest {
         net.ssid = null
         v.enableSsidBinding()
         assertFalse(v.state.value.ssidBinding)
-        assertTrue(v.state.value.ssidHint)
+        assertEquals(SsidHint.UNREADABLE, v.state.value.ssidHint)
 
         net.ssid = "HomeNet"
         v.enableSsidBinding()
@@ -242,8 +382,10 @@ class SetupViewModelTest {
         store.acc.value = existingAccount()
         store.reauth.value = true
         val st = vm().state.value
-        assertEquals("http://192.168.1.5:13378", st.local)
-        assertEquals("https://abs.example.org", st.public)
+        assertEquals("192.168.1.5:13378", st.local)
+        assertEquals(AddressScheme.HTTP, st.localScheme)
+        assertEquals("abs.example.org", st.public)
+        assertEquals(AddressScheme.HTTPS, st.publicScheme)
         assertEquals("fabian", st.username)
         assertEquals("", st.password)
         assertTrue(st.ssidBinding)
@@ -280,11 +422,12 @@ class SetupViewModelTest {
         // and the new account takes its place in the same step.
         assertEquals(listOf(before.serverId to store.acc.value!!.serverId), signOut.switched)
         assertEquals("u2", store.acc.value!!.userId)
-        assertNull("never cleared", store.clearedKeeping)
+        assertFalse("never cleared", store.cleared)
         assertEquals("acc2", store.access)
     }
 
-    @Test fun reauth_withAnotherPublicAddress_isAnotherServerId_andSignsTheOldOneOut() {
+    /** The server has moved: the same user on the account's own form stays that account, with everything that hangs on its id. */
+    @Test fun reauth_withAnotherPublicAddress_staysTheSameAccount() {
         val before = existingAccount()
         store.acc.value = before
         store.reauth.value = true
@@ -293,8 +436,135 @@ class SetupViewModelTest {
         v.onPasswordChanged("secret")
         v.login()
         assertTrue(v.state.value.done)
-        assertTrue(before.serverId != store.acc.value!!.serverId)
-        assertEquals(listOf(before.serverId to store.acc.value!!.serverId), signOut.switched)
+        assertEquals(before.serverId, store.acc.value!!.serverId)
+        assertEquals("https://abs.example.net/".toHttpUrl(), store.acc.value!!.addresses.public)
+        assertTrue(signOut.switched.isEmpty())
+    }
+
+    // --- Changing the server address ---
+
+    private fun addressVm(freshen: suspend (String) -> AddressChange.Present = { AddressChange.Present.SILENT }): SetupViewModel {
+        store.acc.value = existingAccount()
+        store.access = "acc0"
+        store.refresh = "ref0"
+        net.ssid = "HomeNet"
+        login.statusResult = { StatusResponse("2.37.1", listOf("local")) }
+        return viewModels.own(SetupViewModel(store, login, net, sync, oidc, bus, signOut, mode = SetupMode.ADDRESSES, freshen = freshen))
+    }
+
+    @Test fun addresses_formHasThem_andNeedsNoPassword() {
+        val st = addressVm().state.value
+        assertTrue(st.changesAddresses)
+        assertEquals("192.168.1.5:13378", st.local)
+        assertEquals("abs.example.org", st.public)
+        assertTrue(st.canLogin)
+    }
+
+    @Test fun addresses_saved_keepTheAccount_andItsTokens_andSync() {
+        val before = existingAccount()
+        val v = addressVm()
+        v.onPublicChanged("https://neu.example.net")
+        v.login()
+        assertTrue(v.state.value.done)
+        val after = store.acc.value!!
+        assertEquals(before.serverId, after.serverId)
+        assertEquals("https://neu.example.net/".toHttpUrl(), after.addresses.public)
+        assertEquals(setOf("HomeNet"), after.addresses.homeSsids)
+        assertEquals("acc0", store.access)
+        assertEquals(1, sync.count)
+        assertTrue("nobody signed in", login.calls.isEmpty())
+        assertTrue(signOut.switched.isEmpty())
+    }
+
+    @Test fun addresses_newHttpAddress_asksFirst() {
+        val v = addressVm()
+        v.onLocalChanged("http://192.168.1.77:13378")
+        v.login()
+        assertEquals(listOf("http://192.168.1.77:13378"), v.state.value.cleartextPrompt)
+        assertTrue(login.asked.isEmpty())
+        v.confirmCleartext()
+        assertTrue(v.state.value.done)
+        assertEquals(setOf("http://192.168.1.77:13378"), store.acc.value!!.allowCleartext)
+    }
+
+    @Test fun addresses_silentOne_isSavedOnlyAfterTheQuestion() {
+        val v = addressVm()
+        login.statusResult = { if (it.host == "neu.example.net") throw IOException("no answer") else StatusResponse("2.37.1", listOf("local")) }
+        v.onPublicChanged("https://neu.example.net")
+        v.login()
+        assertEquals(listOf("https://neu.example.net/"), v.state.value.uncheckedPrompt)
+        assertEquals(existingAccount(), store.acc.value)
+        v.dismissUnchecked()
+        assertFalse(v.state.value.done)
+        v.login()
+        v.confirmUnchecked()
+        assertTrue(v.state.value.done)
+        assertEquals("https://neu.example.net/".toHttpUrl(), store.acc.value!!.addresses.public)
+    }
+
+    @Test fun addresses_anotherServer_changesNothing() {
+        val v = addressVm(freshen = { AddressChange.Present.ACCEPTS })
+        login.meBehaviour = { throw HttpException(Response.error<Any>(401, "".toResponseBody(null))) }
+        v.onPublicChanged("https://fremd.example.net")
+        v.login()
+        assertEquals(SetupError.OTHER_SERVER, v.state.value.error)
+        assertEquals(existingAccount(), store.acc.value)
+        assertTrue("the refresh token stays here", login.refreshes.isEmpty())
+    }
+
+    /** The session has run out and the server has moved: signing in on the same form keeps the account too. */
+    @Test fun addresses_sessionRefused_goesOnAsTheSignInOfTheSameAccount() {
+        val v = addressVm()
+        val refused = HttpException(Response.error<Any>(401, "".toResponseBody(null)))
+        login.meBehaviour = { throw refused }
+        login.refreshBehaviour = { throw refused }
+        v.onPublicChanged("https://neu.example.net")
+        v.login()
+        assertEquals(SetupError.SESSION_REFUSED, v.state.value.error)
+        v.signInInstead()
+        assertFalse(v.state.value.changesAddresses)
+        assertEquals("neu.example.net", v.state.value.public)
+        v.onPasswordChanged("secret")
+        v.login()
+        assertTrue(v.state.value.done)
+        assertEquals(existingAccount().serverId, store.acc.value!!.serverId)
+        assertTrue(signOut.switched.isEmpty())
+    }
+
+    /** Changed, signed out with "keep", and signed in at the new address: the data hangs on the first id. */
+    @Test fun signIn_atTheNewAddressOfAKeptAccount_getsItsDataBack() {
+        val moved = existingAccount().copy(addresses = ServerAddresses(null, "https://neu.example.net".toHttpUrl()))
+        val kept = KeptAccount(moved.serverId, "fabian", "neu.example.net", userId = "u1", addressIds = moved.addressIds)
+        val v = viewModels.own(SetupViewModel(store, login, net, sync, oidc, bus, signOut, kept = { listOf(kept) }))
+        v.fill(public = "https://neu.example.net")
+        v.login()
+        assertTrue(v.state.value.done)
+        assertEquals(moved.serverId, store.acc.value!!.serverId)
+    }
+
+    /** Another server lets "u1" in and the form also names the saved profile's address: that profile stays shut. */
+    @Test fun addingAProfile_atAForeignServer_doesNotOpenTheOneAtTheOtherAddress() {
+        val there = existingAccount()
+        store.aside.value = listOf(FakeAccountStore.Aside(there, "a0", "r0", false))
+        login.meBehaviour = { throw HttpException(Response.error<Any>(401, "".toResponseBody(null))) }
+        net.ssid = "HomeNet"
+        val v = addVm()
+        v.fill(local = "http://192.168.1.99", public = "https://abs.example.org")
+        login.behaviour = { url -> if (url.host == "192.168.1.99") ok() else throw IOException("no answer") }
+        v.login()
+        v.confirmCleartext()
+        assertEquals(SetupError.ADDRESS_TAKEN, v.state.value.error)
+        assertEquals(there, store.aside.value.single().account)
+        assertEquals("a0", store.aside.value.single().access)
+        assertNull(store.acc.value)
+    }
+
+    @Test fun signIn_keptAccountsUnreadable_isNoNewAccount() {
+        val v = viewModels.own(SetupViewModel(store, login, net, sync, oidc, bus, signOut, kept = { throw IOException("unreadable") }))
+        v.fill(public = "https://abs.example.org")
+        v.login()
+        assertEquals(SetupError.SAVE_FAILED, v.state.value.error)
+        assertNull(store.acc.value)
     }
 
     @Test fun status_withOpenid_showsSsoButton() {
@@ -452,8 +722,8 @@ class SetupViewModelTest {
         signedInAsFabian()
         val s = addVm().state.value
         assertTrue(s.addProfile)
-        assertEquals("http://10.0.2.2:13378", s.local)
-        assertEquals("https://abs.example.org", s.public)
+        assertEquals("10.0.2.2:13378", s.local)
+        assertEquals("abs.example.org", s.public)
         assertEquals("", s.username)
         assertEquals("", s.password)
         assertFalse(s.canLogin)
@@ -468,6 +738,7 @@ class SetupViewModelTest {
 
     @Test fun addProfile_theKnownPlainAddress_isNotAskedAgain() {
         signedInAsFabian()
+        net.ssid = "HomeNet"
         val v = addVm()
         v.fill(local = "http://10.0.2.2:13378", user = "kind")
         v.login()
@@ -478,7 +749,7 @@ class SetupViewModelTest {
     @Test fun addProfile_fromThePicker_theAddressesOfASavedProfile() {
         store.aside.value = listOf(FakeAccountStore.Aside(fabian, "a0", "r0", false))
         val s = addVm().state.value
-        assertEquals("https://abs.example.org", s.public)
+        assertEquals("abs.example.org", s.public)
         assertEquals("", s.username)
     }
 
@@ -641,7 +912,7 @@ class SetupViewModelTest {
         login.behaviour = { LoginResponse(AbsUser("u2", "kind", "user", "new-acc", "new-ref")) }
         val v = vm()
         assertEquals("kind", v.state.value.username)
-        assertEquals("https://kind.example.org", v.state.value.public)
+        assertEquals("kind.example.org", v.state.value.public)
         v.onPasswordChanged("secret")
         v.login()
         assertEquals(kind.serverId, store.acc.value!!.serverId)
@@ -723,8 +994,10 @@ class SetupViewModelTest {
         assertEquals(kindAtHome.serverId, s.unlockServerId)
         assertEquals("kind", s.unlockName)
         assertEquals("kind", s.username)
-        assertEquals("http://nas.lan:13378", s.local)
-        assertEquals("https://abs.example.org", s.public)
+        assertEquals("nas.lan:13378", s.local)
+        assertEquals(AddressScheme.HTTP, s.localScheme)
+        assertEquals("abs.example.org", s.public)
+        assertEquals(AddressScheme.HTTPS, s.publicScheme)
         assertEquals("", s.password)
         assertTrue(s.ssidBinding)
         assertEquals(setOf("HomeNet"), s.keptSsids)
@@ -753,8 +1026,12 @@ class SetupViewModelTest {
         val v = unlockVm()
         v.onLocalChanged("http://evil.lan")
         v.onPublicChanged("https://evil.example")
-        assertEquals("http://nas.lan:13378", v.state.value.local)
-        assertEquals("https://abs.example.org", v.state.value.public)
+        assertEquals("nas.lan:13378", v.state.value.local)
+        assertEquals("abs.example.org", v.state.value.public)
+        v.onLocalSchemeChanged(AddressScheme.HTTPS)
+        v.onPublicSchemeChanged(AddressScheme.HTTP)
+        assertEquals(AddressScheme.HTTP, v.state.value.localScheme)
+        assertEquals(AddressScheme.HTTPS, v.state.value.publicScheme)
     }
 
     @Test fun unlock_exactlyThisAccount_comesIn_notAsAnAddNotAsASignIn() {
@@ -863,7 +1140,7 @@ class SetupViewModelTest {
         bus.post(OidcCallback("c", "s", null))
         assertEquals(SetupError.UNREACHABLE, v.state.value.error)
         assertEquals(kindAtHome.serverId, v.state.value.unlockServerId)
-        assertEquals("https://abs.example.org", v.state.value.public)
+        assertEquals("abs.example.org", v.state.value.public)
         assertTrue(v.state.value.addressesFixed)
 
         answersAs("u1", "fabian")
@@ -972,7 +1249,7 @@ class SetupViewModelTest {
         val before = v.state.value
         v.onQrScanned(serverCode)
         assertEquals(
-            before.copy(local = "http://192.168.1.20:13378", public = "https://abs.example.org/audiobookshelf", scanNote = SetupScanNote.Filled),
+            before.copy(local = "192.168.1.20:13378", public = "abs.example.org/audiobookshelf", scanNote = SetupScanNote.Filled),
             v.state.value,
         )
     }
@@ -996,7 +1273,7 @@ class SetupViewModelTest {
         v.fill(local = "http://192.168.1.5:13378", public = "https://old.example.org")
         v.onQrScanned("lauschig://server?v=1&public=https%3A%2F%2Fabs.example.org")
         assertEquals("", v.state.value.local)
-        assertEquals("https://abs.example.org", v.state.value.public)
+        assertEquals("abs.example.org", v.state.value.public)
     }
 
     @Test fun scannedAddresses_areCheckedLikeTypedOnes_forSso() {
@@ -1036,8 +1313,8 @@ class SetupViewModelTest {
         for ((text, reason) in refused) {
             v.onQrScanned(text)
             assertEquals(text.take(60), SetupScanNote.Refused(reason), v.state.value.scanNote)
-            assertEquals("http://192.168.1.5:13378", v.state.value.local)
-            assertEquals("https://old.example.org", v.state.value.public)
+            assertEquals("192.168.1.5:13378", v.state.value.local)
+            assertEquals("old.example.org", v.state.value.public)
         }
         assertEquals(emptyList<HttpUrl>(), login.calls)
     }
@@ -1093,8 +1370,706 @@ class SetupViewModelTest {
         val seen = QrFrameDecoder().decode(picture)!!
         val v = vm()
         v.onQrScanned(seen)
-        assertEquals("http://192.168.1.20:13378", v.state.value.local)
-        assertEquals("https://abs.example.org/audiobookshelf", v.state.value.public)
+        assertEquals("192.168.1.20:13378", v.state.value.local)
+        assertEquals("abs.example.org/audiobookshelf", v.state.value.public)
         assertEquals("only where the server is: no name, no Wi-Fi", SetupUiState(local = v.state.value.local, public = v.state.value.public, scanNote = SetupScanNote.Filled), v.state.value)
+    }
+
+    // --- Setting up the TV with the phone: the handed-over session is exchanged and saved like any sign-in.
+
+    private fun handover(local: String? = "http://192.168.1.20:13378/", public: String? = "https://abs.example.org/") =
+        PhoneHandover(local = local, public = public, refresh = "phone-ref")
+
+    private fun refused(code: Int): (HttpUrl) -> LoginResponse = { throw HttpException(Response.error<Any>(code, "".toResponseBody(null))) }
+
+    @Test fun phone_savesTheHandedOverAddresses_andTheTokensOfTheAnswer() = runBlocking {
+        val v = vm()
+        assertEquals(HandoverReply.SIGNED_IN, v.signInFromPhone(handover()))
+        assertEquals(listOf("https://abs.example.org/".toHttpUrl() to "phone-ref"), login.refreshes)
+        val a = store.acc.value!!
+        assertEquals("http://192.168.1.20:13378/".toHttpUrl(), a.addresses.local)
+        assertEquals("https://abs.example.org/".toHttpUrl(), a.addresses.public)
+        assertEquals("tv-acc", store.access)
+        assertEquals("tv-ref", store.refresh)
+        assertEquals(1, sync.count)
+        assertTrue(v.state.value.done)
+        assertTrue("no password login", login.calls.isEmpty())
+    }
+
+    @Test fun phone_aPlainHttpAddress_countsAsConfirmed() = runBlocking {
+        val v = vm()
+        assertEquals(HandoverReply.SIGNED_IN, v.signInFromPhone(handover()))
+        assertNull("no question on the TV: the person saw it on the phone", v.state.value.cleartextPrompt)
+        assertEquals(setOf("http://192.168.1.20:13378/".toHttpUrl().cleartextKey()), store.acc.value!!.allowCleartext)
+    }
+
+    @Test fun phone_publicDead_theLocalAddressAnswers() = runBlocking {
+        login.refreshBehaviour = { if (it.host == "abs.example.org") throw IOException("timeout") else ok(access = "tv-acc", refresh = "tv-ref") }
+        val v = vm()
+        assertEquals(HandoverReply.SIGNED_IN, v.signInFromPhone(handover()))
+        assertEquals(listOf("abs.example.org", "192.168.1.20"), login.refreshes.map { it.first.host })
+        assertEquals("tv-ref", store.refresh)
+        assertTrue(v.state.value.done)
+    }
+
+    @Test fun phone_refused_isFinal_andNothingIsSaved() = runBlocking {
+        for (code in listOf(401, 403)) {
+            login.refreshes.clear()
+            login.refreshBehaviour = refused(code)
+            val v = vm()
+            assertEquals(HandoverReply.SIGN_IN_REFUSED, v.signInFromPhone(handover()))
+            assertEquals("a 403 may come from a proxy", if (code == 401) 1 else 2, login.refreshes.size)
+            assertNull(store.acc.value)
+            assertFalse(v.state.value.done)
+            assertNull("the form shows nothing of it", v.state.value.error)
+        }
+    }
+
+    @Test fun phone_noAddressAnswers_serverUnreachable() = runBlocking {
+        login.refreshBehaviour = { if (it.host == "192.168.1.20") throw IOException("timeout") else refused(500)(it) }
+        val v = vm()
+        assertEquals(HandoverReply.SERVER_UNREACHABLE, v.signInFromPhone(handover()))
+        assertEquals(2, login.refreshes.size)
+        assertNull(store.acc.value)
+        assertFalse(v.state.value.loading)
+        assertNull(v.state.value.error)
+    }
+
+    @Test fun phone_serverTooOld_failed() = runBlocking {
+        login.refreshBehaviour = { ok(access = null, refresh = null) }
+        val v = vm()
+        assertEquals(HandoverReply.FAILED, v.signInFromPhone(handover(local = null)))
+        assertNull(store.acc.value)
+        assertFalse(v.state.value.done)
+        assertNull(v.state.value.error)
+    }
+
+    @Test fun phone_cannotBeSaved_failed() = runBlocking {
+        signedInAsFabian()
+        addFails = IOException("disk full")
+        val v = addVm()
+        assertEquals(HandoverReply.FAILED, v.signInFromPhone(handover()))
+        assertEquals(fabian, store.acc.value)
+        assertEquals(0, sync.count)
+        assertFalse(v.state.value.done)
+    }
+
+    @Test fun phone_addProfile_takesTheWayOfAnotherProfile() = runBlocking {
+        signedInAsFabian()
+        login.refreshBehaviour = { LoginResponse(AbsUser("u9", "kind", "user", "tv-acc", "tv-ref")) }
+        val v = addVm()
+        assertEquals(HandoverReply.SIGNED_IN, v.signInFromPhone(handover()))
+        assertEquals(listOf("kind"), added.map { it.username })
+        assertEquals(listOf(fabian), store.aside.value.map { it.account })
+        assertTrue("no sign-out of the old account", signOut.switched.isEmpty())
+        assertTrue(v.state.value.done)
+    }
+
+    @Test fun phone_onTheWayOfAForgottenPin_failsWithoutARequest() = runBlocking {
+        kindIsSaved()
+        val v = unlockVm()
+        assertEquals(HandoverReply.FAILED, v.signInFromPhone(handover()))
+        assertTrue(login.refreshes.isEmpty())
+        assertTrue(unlocked.isEmpty())
+        assertFalse(v.state.value.done)
+    }
+
+    @Test fun phone_anAddressThatIsNoUrl_failsWithoutARequest() = runBlocking {
+        val v = vm()
+        assertEquals(HandoverReply.FAILED, v.signInFromPhone(handover(local = "not an address")))
+        assertEquals(HandoverReply.FAILED, v.signInFromPhone(handover(local = null, public = null)))
+        assertTrue(login.refreshes.isEmpty())
+        assertNull(store.acc.value)
+    }
+
+    /**
+     * Review focus 5: the TV leaves the page the moment `done` is set, and the page's scope (the listener's) goes with it.
+     * Nothing may suspend between that and the answer, or the phone would hear "failed" from a TV that is signed in.
+     */
+    @Test fun phone_theCallerCancelledTheMomentItIsDone_stillAnswersSignedIn() = runBlocking {
+        val v = vm()
+        var reply: HandoverReply? = null
+        val caller = launch(Dispatchers.IO, start = CoroutineStart.LAZY) { reply = v.signInFromPhone(handover()) }
+        // Unconfined: runs inside the very update that sets `done`, as early as any navigation could.
+        val watcher = launch(Dispatchers.Unconfined) {
+            v.state.first { it.done }
+            caller.cancel()
+        }
+        caller.start()
+        caller.join()
+        watcher.join()
+        assertTrue(caller.isCancelled)
+        assertEquals(HandoverReply.SIGNED_IN, reply)
+    }
+
+    /** The save changes the active account, and on the TV the pages of the old one go at once, the caller's scope with them. */
+    @Test fun phone_theCallerCancelledDuringTheSave_stillAnswersSignedIn() = runBlocking {
+        signedInAsFabian()
+        lateinit var caller: Job
+        val v = viewModels.own(
+            SetupViewModel(store, login, net, sync, oidc, bus, signOut, addProfile = { a, acc, ref ->
+                store.add(a, acc, ref)
+                caller.cancel()
+                // A save that suspends after the switch, as the real one does.
+                withContext(Dispatchers.Default) { yield() }
+            }, mode = SetupMode.ADD_PROFILE),
+        )
+        var reply: HandoverReply? = null
+        caller = launch(Dispatchers.IO, start = CoroutineStart.LAZY) { reply = v.signInFromPhone(handover()) }
+        caller.start()
+        caller.join()
+        assertEquals(HandoverReply.SIGNED_IN, reply)
+        assertEquals(1, sync.count)
+    }
+
+    /** Home and back (or "New code") starts another listener while a sign-in still runs: a second packet must not start a second one. */
+    @Test fun phone_oneHandoverAtATime() = runBlocking {
+        val v = vm()
+        login.refreshGate = CompletableDeferred()
+        var first: HandoverReply? = null
+        val running = launch(start = CoroutineStart.UNDISPATCHED) { first = v.signInFromPhone(handover(local = null)) }
+        assertEquals(1, login.refreshes.size)
+        assertEquals(HandoverReply.FAILED, v.signInFromPhone(handover(local = null)))
+        assertEquals("no request for the second", 1, login.refreshes.size)
+        login.refreshGate!!.complete(Unit)
+        running.join()
+        assertEquals(HandoverReply.SIGNED_IN, first)
+        assertEquals("done: no further sign-in", HandoverReply.FAILED, v.signInFromPhone(handover(local = null)))
+        assertEquals(1, login.refreshes.size)
+    }
+
+    @Test fun phone_afterAFailedHandover_aNewOneWorks() = runBlocking {
+        login.refreshBehaviour = { throw IOException("timeout") }
+        val v = vm()
+        assertEquals(HandoverReply.SERVER_UNREACHABLE, v.signInFromPhone(handover(local = null)))
+        login.refreshBehaviour = { ok(access = "tv-acc", refresh = "tv-ref") }
+        assertEquals(HandoverReply.SIGNED_IN, v.signInFromPhone(handover(local = null)))
+        assertEquals(2, login.refreshes.size)
+    }
+
+    @Test fun phone_afterACancelledHandover_aNewOneWorks() = runBlocking {
+        val v = vm()
+        login.refreshGate = CompletableDeferred()
+        val running = launch(start = CoroutineStart.UNDISPATCHED) { v.signInFromPhone(handover(local = null)) }
+        running.cancel()
+        running.join()
+        login.refreshGate = null
+        assertEquals(HandoverReply.SIGNED_IN, v.signInFromPhone(handover(local = null)))
+    }
+
+    // --- Review F1: a session exchanged but not saved is ended at the server with its new token.
+
+    private val endedSessions = mutableListOf<Pair<Account, String>>()
+
+    private fun phoneVm(mode: SetupMode = SetupMode.SIGN_IN) = viewModels.own(
+        SetupViewModel(store, login, net, sync, oidc, bus, signOut, addProfile = { a, acc, ref ->
+            addFails?.let { throw it }
+            store.add(a, acc, ref)
+        }, mode = mode, endSession = { a, refresh -> endedSessions += a to refresh }),
+    )
+
+    @Test fun phone_saveFailsAfterTheExchange_theNewSessionIsEnded() = runBlocking {
+        signedInAsFabian()
+        addFails = IOException("disk full")
+        val v = phoneVm(SetupMode.ADD_PROFILE)
+        assertEquals(HandoverReply.FAILED, v.signInFromPhone(handover()))
+        val (account, refresh) = endedSessions.single()
+        assertEquals("the new token, not the handed-over one", "tv-ref", refresh)
+        assertEquals("https://abs.example.org/".toHttpUrl(), account.addresses.public)
+    }
+
+    @Test fun phone_serverTooOldButWithARefreshToken_theSessionIsEnded() = runBlocking {
+        login.refreshBehaviour = { ok(access = null, refresh = "tv-ref") }
+        val v = phoneVm()
+        assertEquals(HandoverReply.FAILED, v.signInFromPhone(handover()))
+        assertEquals(listOf("tv-ref"), endedSessions.map { it.second })
+    }
+
+    @Test fun phone_withoutARefreshToken_nothingToEnd() = runBlocking {
+        login.refreshBehaviour = { ok(access = null, refresh = null) }
+        val v = phoneVm()
+        assertEquals(HandoverReply.FAILED, v.signInFromPhone(handover()))
+        assertTrue(endedSessions.isEmpty())
+    }
+
+    @Test fun phone_success_endsNothing() = runBlocking {
+        val v = phoneVm()
+        assertEquals(HandoverReply.SIGNED_IN, v.signInFromPhone(handover()))
+        assertTrue(endedSessions.isEmpty())
+    }
+
+    @Test fun phone_refusedOrUnreachable_endsNothing() = runBlocking {
+        login.refreshBehaviour = refused(401)
+        assertEquals(HandoverReply.SIGN_IN_REFUSED, phoneVm().signInFromPhone(handover()))
+        login.refreshBehaviour = { throw IOException("timeout") }
+        assertEquals(HandoverReply.SERVER_UNREACHABLE, phoneVm().signInFromPhone(handover()))
+        assertTrue(endedSessions.isEmpty())
+    }
+
+    // --- The certificate exception (spec Paket 2, tests 7, 8, 10 and the rules around them).
+
+    private fun certificateError() =
+        javax.net.ssl.SSLHandshakeException("PKIX path building failed").apply { initCause(java.security.cert.CertificateException("self-signed")) }
+
+    private fun certificateRefused(): (HttpUrl) -> LoginResponse = { throw certificateError() }
+
+    @Test fun insecureTls_theSwitchShowsOnlyWithAFilledHttpsAddress() {
+        val v = vm()
+        assertFalse(v.state.value.insecureTlsOffered)
+        v.onLocalChanged("192.168.1.5:13378")
+        assertFalse("http only", v.state.value.insecureTlsOffered)
+        v.onPublicSchemeChanged(AddressScheme.HTTPS)
+        assertFalse("https chosen, but empty", v.state.value.insecureTlsOffered)
+        v.onPublicChanged("abs.example.org")
+        assertTrue(v.state.value.insecureTlsOffered)
+        assertFalse("off by default", v.state.value.insecureTls)
+    }
+
+    @Test fun t7_switchOn_theAccountHasTheHttpsServers_notTheHttpOnes() {
+        val v = vm()
+        v.fill(local = "192.168.1.5:13378", public = "abs.example.org:8443")
+        v.onInsecureTlsChanged(true)
+        v.login()
+        v.confirmCleartext()
+        assertEquals(setOf("abs.example.org:8443"), store.acc.value!!.allowInsecureTls)
+        assertEquals("the call carried the same set", setOf("abs.example.org:8443"), login.insecureSets.last())
+    }
+
+    @Test fun t7_switchOn_bothHttps_bothServersAsHostAndPort() {
+        val v = vm()
+        v.fill(local = "https://nas.lan", public = "https://abs.example.org")
+        v.onInsecureTlsChanged(true)
+        v.login()
+        assertEquals(setOf("nas.lan:443", "abs.example.org:443"), store.acc.value!!.allowInsecureTls)
+    }
+
+    @Test fun t7_switchOff_theAccountHasNone_andNoCallGetsAny() {
+        val v = vm()
+        v.fill(public = "https://abs.example.org")
+        v.onInsecureTlsChanged(true)
+        v.onInsecureTlsChanged(false)
+        v.login()
+        assertEquals(emptySet<String>(), store.acc.value!!.allowInsecureTls)
+        assertTrue(login.insecureSets.all { it.isEmpty() })
+    }
+
+    @Test fun t8_aRefusedCertificateWithoutTheSwitch_saysSo() {
+        login.behaviour = certificateRefused()
+        val v = vm()
+        v.fill(public = "https://abs.example.org")
+        v.login()
+        assertEquals(SetupError.CERTIFICATE, v.state.value.error)
+        assertNull(store.acc.value)
+    }
+
+    @Test fun t8_aRefusedCertificate_staysTheMessage_whenTheOtherAddressIsJustDead() {
+        val v = vm()
+        v.fill(local = "https://nas.lan", public = "https://abs.example.org")
+        login.behaviour = { if (it.host == "nas.lan") throw IOException("timeout") else certificateRefused()(it) }
+        v.login()
+        assertEquals(SetupError.CERTIFICATE, v.state.value.error)
+    }
+
+    @Test fun t8_withTheSwitchOn_aRefusedCertificateIsJustUnreachable() {
+        login.behaviour = certificateRefused()
+        val v = vm()
+        v.fill(public = "https://abs.example.org")
+        v.onInsecureTlsChanged(true)
+        v.login()
+        assertEquals(SetupError.UNREACHABLE, v.state.value.error)
+    }
+
+    @Test fun t10_signingInAgain_prefillsTheSwitchFromTheAccount() {
+        store.acc.value = existingAccount().copy(allowInsecureTls = setOf("abs.example.org:443"))
+        store.reauth.value = true
+        val v = vm()
+        assertTrue(v.state.value.insecureTls)
+        // Switched off and signed in: the exception is gone.
+        v.onPasswordChanged("secret")
+        v.onInsecureTlsChanged(false)
+        v.login()
+        assertEquals(emptySet<String>(), store.acc.value!!.allowInsecureTls)
+    }
+
+    @Test fun t10_anAccountWithoutTheException_prefillsTheSwitchOff() {
+        store.acc.value = existingAccount()
+        store.reauth.value = true
+        assertFalse(vm().state.value.insecureTls)
+    }
+
+    @Test fun insecureTls_oneMoreProfile_startsStrict() {
+        store.acc.value = existingAccount().copy(allowInsecureTls = setOf("abs.example.org:443"))
+        assertFalse(addVm().state.value.insecureTls)
+    }
+
+    @Test fun insecureTls_aScannedCode_switchesTheExceptionOff() {
+        store.acc.value = existingAccount().copy(allowInsecureTls = setOf("abs.example.org:443"))
+        store.reauth.value = true
+        val v = vm()
+        assertTrue(v.state.value.insecureTls)
+        v.onQrScanned("lauschig://server?v=1&public=https%3A%2F%2Fother.example.org")
+        assertFalse(v.state.value.insecureTls)
+    }
+
+    @Test fun insecureTls_thePhonesHandover_neverBringsIt() = runBlocking {
+        val v = vm()
+        v.fill(public = "https://abs.example.org")
+        v.onInsecureTlsChanged(true)
+        assertEquals(HandoverReply.SIGNED_IN, v.signInFromPhone(handover()))
+        assertTrue("the exchange asked strictly", login.insecureSets.last().isEmpty())
+        assertEquals(emptySet<String>(), store.acc.value!!.allowInsecureTls)
+    }
+
+    @Test fun insecureTls_theStatusQuestion_isStrictFirst_andUsesTheExceptionOnlyAfterARefusedCertificate() {
+        // A server with a self-signed certificate: refused while asked strictly, answers with the exception.
+        login.statusResult = { if (login.insecureSets.last().isEmpty()) throw certificateError() else StatusResponse("2.37.1", listOf("local"), AuthFormData()) }
+        val v = vm()
+        v.onPublicChanged("https://abs.example.org")
+        v.onInsecureTlsChanged(true)
+        dispatcher.scheduler.advanceTimeBy(1_000)
+        assertEquals(listOf(emptySet(), setOf("abs.example.org:443")), login.insecureSets.takeLast(2))
+    }
+
+    @Test fun insecureTls_theStatusQuestion_ofAValidServer_staysStrict() {
+        login.statusResult = { StatusResponse("2.37.1", listOf("local"), AuthFormData()) }
+        val v = vm()
+        v.onPublicChanged("https://abs.example.org")
+        v.onInsecureTlsChanged(true)
+        dispatcher.scheduler.advanceTimeBy(1_000)
+        assertTrue(login.insecureSets.all { it.isEmpty() })
+    }
+
+    private val validStatus = StatusResponse("2.37.1", listOf("local"), AuthFormData())
+
+    @Test fun insecureTls_onlyTheAddressWhoseCertificateIsRefused_getsIt() {
+        login.statusResult = { if (it.host == "nas.lan") throw certificateError() else validStatus }
+        val v = vm()
+        v.fill(local = "https://nas.lan", public = "https://abs.example.org")
+        v.onInsecureTlsChanged(true)
+        v.login()
+        assertEquals(setOf("nas.lan:443"), store.acc.value!!.allowInsecureTls)
+        assertEquals("the sign-in itself asks the valid one strictly", setOf("nas.lan:443"), login.insecureSets.last())
+    }
+
+    @Test fun insecureTls_anAddressThatDoesNotAnswer_getsIt() {
+        login.statusResult = { if (it.host == "abs.example.org") throw IOException("timeout") else validStatus }
+        val v = vm()
+        v.fill(local = "https://nas.lan", public = "https://abs.example.org")
+        v.onInsecureTlsChanged(true)
+        v.login()
+        assertEquals(setOf("abs.example.org:443"), store.acc.value!!.allowInsecureTls)
+    }
+
+    @Test fun insecureTls_bothValid_noneGetsIt() {
+        login.statusResult = { validStatus }
+        val v = vm()
+        v.fill(local = "https://nas.lan", public = "https://abs.example.org")
+        v.onInsecureTlsChanged(true)
+        v.login()
+        assertEquals(emptySet<String>(), store.acc.value!!.allowInsecureTls)
+        assertTrue(login.insecureSets.all { it.isEmpty() })
+    }
+
+    @Test fun insecureTls_aServerThatAnswersWithAnError_wasReachedStrictly() {
+        login.statusResult = { throw HttpException(Response.error<Any>(404, "".toResponseBody(null))) }
+        val v = vm()
+        v.fill(public = "https://abs.example.org")
+        v.onInsecureTlsChanged(true)
+        v.login()
+        assertEquals(emptySet<String>(), store.acc.value!!.allowInsecureTls)
+    }
+
+    @Test fun insecureTls_sso_alsoOnlyForTheAddressThatNeedsIt() {
+        login.statusResult = { if (it.host == "nas.lan") throw certificateError() else validStatus }
+        val v = vm()
+        v.fill(local = "https://nas.lan", public = "https://abs.example.org")
+        v.onInsecureTlsChanged(true)
+        v.loginWithSso()
+        assertEquals(setOf("nas.lan:443"), oidc.lastFlow.insecureTls)
+    }
+
+    @Test fun insecureTls_sso_carriesTheSetInTheSavedAttempt_andIntoTheAccount() {
+        val v = vm()
+        v.onPublicChanged("https://abs.example.org")
+        v.onInsecureTlsChanged(true)
+        v.loginWithSso()
+        assertEquals(setOf("abs.example.org:443"), oidc.lastFlow.insecureTls)
+        // The process may die while the browser is open: the answer is saved as the attempt was started.
+        oidc.finishResult = { OidcResult("https://abs.example.org/".toHttpUrl(), ok(), oidc.lastFlow) }
+        val freshBus = OidcCallbackBus()
+        val second = viewModels.own(SetupViewModel(store, login, net, sync, oidc, freshBus, signOut))
+        freshBus.post(OidcCallback("c", "s", null))
+        assertTrue(second.state.value.done)
+        assertEquals(setOf("abs.example.org:443"), store.acc.value!!.allowInsecureTls)
+    }
+
+    @Test fun insecureTls_sso_withTheSwitchOff_carriesNone() {
+        val v = vm()
+        v.onPublicChanged("https://abs.example.org")
+        v.loginWithSso()
+        assertEquals(emptySet<String>(), oidc.lastFlow.insecureTls)
+    }
+
+    @Test fun insecureTls_onTheWayOfAForgottenPin_theSwitchIsTheAccounts() {
+        val kind = existingAccount().copy(allowInsecureTls = setOf("abs.example.org:443"))
+        store.acc.value = kind
+        val v = viewModels.own(SetupViewModel(store, login, net, sync, oidc, bus, signOut, mode = SetupMode.UNLOCK, unlockTarget = kind.serverId))
+        assertTrue(v.state.value.insecureTls)
+        v.onInsecureTlsChanged(false)
+        assertTrue("fixed like the addresses", v.state.value.insecureTls)
+    }
+
+    @Test fun insecureTls_theDiagnosticLogSaysOnlyThatItIsOn() {
+        val lines = mutableListOf<String>()
+        val v = viewModels.own(SetupViewModel(store, login, net, sync, oidc, bus, signOut, diagnostics = { lines += it }))
+        v.fill(public = "https://abs.example.org:8443")
+        v.onInsecureTlsChanged(true)
+        v.login()
+        assertEquals(1, lines.size)
+        assertFalse(lines.single().contains("abs.example.org"))
+        assertFalse(lines.single().contains("8443"))
+    }
+
+    // --- Where a sign-in goes ---
+
+    private fun refusedLogin(code: Int, location: String? = null): Nothing {
+        val raw = okhttp3.Response.Builder().code(code).message("x").protocol(okhttp3.Protocol.HTTP_1_1)
+            .request(okhttp3.Request.Builder().url("http://localhost/").build())
+        location?.let { raw.header("Location", it) }
+        throw HttpException(Response.error<Any>("".toResponseBody(null), raw.build()))
+    }
+
+    @Test fun order_httpsBeforeHttp() {
+        login.behaviour = { throw IOException("down") }
+        val v = vm()
+        v.fill(local = "http://192.168.1.5:13378", public = "https://abs.example.org")
+        v.login()
+        v.confirmCleartext()
+        assertEquals(listOf("abs.example.org", "192.168.1.5"), login.calls.map { it.host })
+    }
+
+    @Test fun boundToTheHomeWifi_elsewhereOnlyThePublicAddressIsAsked() {
+        store.acc.value = existingAccount()
+        net.ssid = "Cafe"
+        login.behaviour = { throw IOException("down") }
+        val v = vm()
+        v.onPasswordChanged("secret")
+        v.login()
+        assertEquals(listOf("abs.example.org"), login.calls.map { it.host })
+        assertEquals(SetupError.LOCAL_NOT_HOME, v.state.value.error)
+    }
+
+    @Test fun boundToTheHomeWifi_atHomeBothAreAsked() {
+        store.acc.value = existingAccount()
+        net.ssid = "HomeNet"
+        login.behaviour = { if (it.isHttps) throw IOException("down") else ok() }
+        val v = vm()
+        v.onPasswordChanged("secret")
+        v.login()
+        assertEquals(listOf("abs.example.org", "192.168.1.5"), login.calls.map { it.host })
+        assertTrue(v.state.value.done)
+    }
+
+    @Test fun onMobileData_theLocalAddressIsNotAsked_butKeptInTheAccount() {
+        net.transports = setOf(NetworkDescription.Transport.CELLULAR)
+        val v = vm()
+        v.fill(local = "http://192.168.1.5:13378", public = "https://abs.example.org")
+        v.login()
+        v.confirmCleartext()
+        assertEquals(listOf("abs.example.org"), login.calls.map { it.host })
+        assertEquals("http://192.168.1.5:13378/".toHttpUrl(), store.acc.value!!.addresses.local)
+    }
+
+    @Test fun onMobileData_onlyALocalAddress_saysSo_withoutARequest() {
+        net.transports = setOf(NetworkDescription.Transport.CELLULAR)
+        val v = vm()
+        v.fill(local = "http://192.168.1.5:13378")
+        v.login()
+        v.confirmCleartext()
+        assertTrue(login.calls.isEmpty())
+        assertEquals(SetupError.LOCAL_ON_MOBILE_DATA, v.state.value.error)
+    }
+
+    @Test fun aNoFromAnHttpServer_isNotFinal_whileAnotherAddressIsLeft() {
+        login.behaviour = { if (it.host == "192.168.1.5") refusedLogin(401) else ok() }
+        val v = vm()
+        v.fill(local = "http://192.168.1.5:13378", public = "http://abs.example.org")
+        v.login()
+        v.confirmCleartext()
+        assertEquals(listOf("192.168.1.5", "abs.example.org"), login.calls.map { it.host })
+        assertTrue(v.state.value.done)
+    }
+
+    @Test fun insecureTls_anAddressLeftOutHere_isNotAsked_andKeepsTheException() {
+        store.acc.value = existingAccount().let {
+            it.copy(addresses = it.addresses.copy(local = "https://nas.lan".toHttpUrl()), allowInsecureTls = setOf("nas.lan:443"))
+        }
+        net.ssid = "Cafe"
+        val asked = mutableListOf<String>()
+        login.statusResult = { asked += it.host; validStatus }
+        val v = vm()
+        v.onPasswordChanged("secret")
+        v.login()
+        assertEquals(listOf("abs.example.org"), asked)
+        assertEquals(setOf("nas.lan:443"), store.acc.value!!.allowInsecureTls)
+    }
+
+    @Test fun a403FromTheHttpsAddress_theLocalOneIsStillAsked() {
+        login.behaviour = { if (it.isHttps) refusedLogin(403) else ok() }
+        val v = vm()
+        v.fill(local = "http://192.168.1.5:13378", public = "https://abs.example.org")
+        v.login()
+        v.confirmCleartext()
+        assertTrue(v.state.value.done)
+    }
+
+    @Test fun insecureTls_bothAddressesOnOneServer_itsAnswerDecides() {
+        net.ssid = "Cafe"
+        login.statusResult = { validStatus }
+        for (local in listOf("https://abs.example.org/home/", "https://abs.example.org/")) {
+            store.acc.value = existingAccount().let {
+                it.copy(
+                    addresses = it.addresses.copy(local = local.toHttpUrl(), public = "https://abs.example.org/".toHttpUrl()),
+                    allowInsecureTls = setOf("abs.example.org:443"),
+                )
+            }
+            val v = vm()
+            v.onPasswordChanged("secret")
+            v.login()
+            assertTrue(local, v.state.value.done)
+            assertEquals(local, emptySet<String>(), store.acc.value!!.allowInsecureTls)
+            assertEquals(local, emptySet<String>(), login.insecureSets.last())
+        }
+    }
+
+    // --- What the server said ---
+
+    private fun errorFor(address: String = "https://abs.example.org", behaviour: (HttpUrl) -> LoginResponse): SetupError? {
+        login.behaviour = behaviour
+        val v = vm()
+        v.fill(public = address)
+        v.login()
+        if (v.state.value.cleartextPrompt != null) v.confirmCleartext()
+        return v.state.value.error
+    }
+
+    @Test fun aServerThatAnswersDifferently_isNotUnreachable() {
+        assertEquals(SetupError.REDIRECT_TO_HTTPS, errorFor("http://abs.example.org") { refusedLogin(301, "https://abs.example.org/login") })
+        assertEquals(SetupError.REDIRECT, errorFor { refusedLogin(302, "https://other.example.org/") })
+        assertEquals(SetupError.NOT_AUDIOBOOKSHELF, errorFor { refusedLogin(404) })
+        assertEquals(SetupError.NOT_AUDIOBOOKSHELF, errorFor { throw IllegalArgumentException("not JSON") })
+        assertEquals(SetupError.TOO_MANY_TRIES, errorFor { refusedLogin(429) })
+        assertEquals(SetupError.SERVER_ERROR, errorFor { refusedLogin(502) })
+        assertEquals(SetupError.UNREACHABLE, errorFor { throw IOException("down") })
+    }
+
+    @Test fun aGapInTheForm_isNamed_andNothingIsSent() {
+        val v = vm()
+        v.login()
+        assertEquals(SetupError.MISSING_ADDRESS, v.state.value.error)
+        v.onPublicChanged("https://abs.example.org")
+        v.login()
+        assertEquals(SetupError.MISSING_USERNAME, v.state.value.error)
+        v.onUsernameChanged("fabian")
+        v.login()
+        assertEquals(SetupError.MISSING_PASSWORD, v.state.value.error)
+        assertTrue(login.calls.isEmpty())
+    }
+
+    private fun checked(v: SetupViewModel): ServerCheck? {
+        dispatcher.scheduler.advanceUntilIdle()
+        return v.state.value.serverCheck
+    }
+
+    @Test fun check_anHttpServer_isAskedAfterTheOk_andTheSsoButtonAppears() {
+        login.statusResult = { StatusResponse("2.37.1", listOf("openid")) }
+        val v = vm()
+        v.onLocalChanged("http://192.168.1.5:13378")
+        assertEquals(ServerCheck.UNCONFIRMED, checked(v))
+        assertFalse(v.state.value.ssoAvailable)
+        v.checkServer()
+        assertNotNull(v.state.value.cleartextPrompt)
+        v.confirmCleartext()
+        assertEquals(ServerCheck.FOUND_UNENCRYPTED, checked(v))
+        assertTrue(v.state.value.ssoAvailable)
+    }
+
+    @Test fun check_saysWhatCameBack() {
+        val v = vm()
+        fun after(answer: (HttpUrl) -> StatusResponse): ServerCheck? {
+            login.statusResult = answer
+            v.checkServer()
+            return checked(v)
+        }
+        assertNull("no address, no line", checked(v))
+        v.onPublicChanged("https://abs.example.org")
+        assertEquals(ServerCheck.FOUND, after { validStatus })
+        assertEquals(ServerCheck.NO_ANSWER, after { throw IOException("down") })
+        assertEquals(ServerCheck.CERTIFICATE, after { throw certificateError() })
+        assertEquals(ServerCheck.OTHER_ANSWER, after { refusedLogin(404) })
+        assertEquals("JSON, but not Audiobookshelf's", ServerCheck.OTHER_ANSWER, after { StatusResponse() })
+    }
+
+    // --- The local network permission ---
+
+    private var missing = true
+    private var askedOnce = 0
+    private fun vmWithoutLocalNetwork() = viewModels.own(
+        SetupViewModel(store, login, net, sync, oidc, bus, signOut, rule = LocalAddressRule(net, { missing }), localNetworkAsked = { askedOnce++ }),
+    )
+
+    @Test fun localNetwork_isAskedForBeforeTheFirstRequest_andGrantedTheSignInGoesOn() {
+        val v = vmWithoutLocalNetwork()
+        v.fill(local = "https://nas.lan")
+        v.login()
+        assertTrue(v.state.value.localNetworkPrompt)
+        assertFalse(v.state.value.loading)
+        assertTrue(login.calls.isEmpty())
+        missing = false
+        v.onLocalNetworkAnswered()
+        assertFalse(v.state.value.localNetworkPrompt)
+        assertTrue(v.state.value.done)
+        assertEquals(1, askedOnce)
+    }
+
+    @Test fun localNetwork_refused_thePublicAddressSignsIn() {
+        val v = vmWithoutLocalNetwork()
+        v.fill(local = "https://nas.lan", public = "https://abs.example.org")
+        v.login()
+        v.onLocalNetworkAnswered()
+        assertEquals(listOf("abs.example.org"), login.calls.map { it.host })
+        assertTrue(v.state.value.done)
+        assertEquals("kept for later", "https://nas.lan/".toHttpUrl(), store.acc.value!!.addresses.local)
+    }
+
+    @Test fun localNetwork_refused_withoutAnotherAddress_saysSo_andTheNextTryAsksAgain() {
+        val v = vmWithoutLocalNetwork()
+        v.fill(local = "https://nas.lan")
+        v.login()
+        assertFalse(v.state.value.localNetworkOrSettings)
+        v.onLocalNetworkAnswered()
+        assertEquals(SetupError.LOCAL_NOT_ALLOWED, v.state.value.error)
+        assertTrue(login.calls.isEmpty())
+        assertEquals(ServerCheck.NOT_ALLOWED, checked(v))
+        v.login()
+        assertTrue(v.state.value.localNetworkPrompt)
+        assertTrue("Android may not ask any more", v.state.value.localNetworkOrSettings)
+    }
+
+    @Test fun localNetwork_onlyAPublicAddress_asksNothing() {
+        val v = vmWithoutLocalNetwork()
+        v.fill(public = "https://abs.example.org")
+        v.login()
+        assertFalse(v.state.value.localNetworkPrompt)
+        assertTrue(v.state.value.toString(), v.state.value.done)
+    }
+
+    @Test fun ssidBinding_refusedLocation_saysWhichOneIsMissing() {
+        val v = vm()
+        v.ssidPermissionDenied()
+        assertEquals(SsidHint.DENIED, v.state.value.ssidHint)
+        v.ssidPermissionDenied(approximate = true)
+        assertEquals(SsidHint.ONLY_APPROXIMATE, v.state.value.ssidHint)
+        assertFalse(v.state.value.ssidBinding)
     }
 }

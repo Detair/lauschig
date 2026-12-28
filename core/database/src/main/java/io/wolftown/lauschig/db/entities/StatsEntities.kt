@@ -8,7 +8,8 @@ import androidx.room.Index
  * the source of the listening statistics. [itemKey] is a playable key (book id or `itemId~episodeId`; empty when the
  * server no longer knows the item); [title] is the item's (a book's, an episode's podcast), [author] as the server
  * joins it ("A, B"). Times are seconds, [startedAt]/[updatedAt] epoch ms. A session that keeps growing on the server
- * replaces its row.
+ * replaces its row. [startTimeSec] and [deviceName] (for the listening log) are null in rows written before version 12
+ * until the next full run rewrites them.
  */
 @Entity(tableName = "listening_sessions", primaryKeys = ["serverId", "id"], indices = [Index("serverId", "startedAt")])
 data class ListeningSessionEntity(
@@ -22,6 +23,10 @@ data class ListeningSessionEntity(
     val timeListeningSec: Double,
     val durationSec: Double,
     val currentTimeSec: Double,
+    /** Where the session started (book-wide seconds); null when not known. */
+    val startTimeSec: Double? = null,
+    /** The device as the server names it (device name, else model, else client); null when not known. */
+    val deviceName: String? = null,
 )
 
 /**

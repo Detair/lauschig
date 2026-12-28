@@ -19,7 +19,6 @@ import io.wolftown.lauschig.absapi.library.FileMetadataDto
 import io.wolftown.lauschig.absapi.library.LibrariesResponse
 import io.wolftown.lauschig.absapi.library.LibraryApi
 import io.wolftown.lauschig.absapi.library.LibraryItemDto
-import io.wolftown.lauschig.absapi.library.LibraryItemsPage
 import io.wolftown.lauschig.connection.ConnectionState
 import io.wolftown.lauschig.db.LauschigDatabase
 import io.wolftown.lauschig.db.entities.AudioFileEntity
@@ -27,6 +26,7 @@ import io.wolftown.lauschig.db.entities.DownloadEntity
 import io.wolftown.lauschig.db.entities.DownloadState
 import io.wolftown.lauschig.db.entities.ItemEntity
 import io.wolftown.lauschig.playback.StreamMonitor
+import io.wolftown.lauschig.scope.guardedScope
 import io.wolftown.lauschig.sync.LibrarySync
 import io.wolftown.lauschig.sync.OnlineGate
 import kotlinx.coroutines.Dispatchers
@@ -124,9 +124,10 @@ class DownloadWorkerTest {
         attempt: Int = 0, itemId: String = item, gate: OnlineGate = OnlineGate { true }, api: Boolean = false,
         library: LibraryApi? = null, monitor: StreamMonitor = StreamMonitor { 0L },
         signedIn: String? = s, signedInNow: () -> String? = { signedIn }, client: OkHttpClient = OkHttpClient(),
+        needsReauth: Boolean = true, network: NetworkType? = null, unmetered: () -> Boolean = { true },
     ): ListenableWorker.Result {
         val base = server.url("/")
-        val env = DownloadEnvironment(flowOf(ConnectionState.Online(base, ConnectionState.Via.PUBLIC)), { signedInNow() }) { sid, _ -> clients += sid; client }
+        val env = DownloadEnvironment(flowOf(ConnectionState.Online(base, ConnectionState.Via.PUBLIC)), { signedInNow() }, { needsReauth }, unmetered) { sid, _ -> clients += sid; client }
         val sync = LibrarySync({ flowOf(library) }, db.libraryDao(), db.itemDao(), db.chapterDao(), db.audioFileDao(), db.progressDao(), db.downloadDao(), db.episodeDao(), { it() })
         val factory = object : WorkerFactory() {
             override fun createWorker(c: Context, name: String, p: WorkerParameters) = DownloadWorker(
@@ -134,7 +135,7 @@ class DownloadWorkerTest {
                 monitor, prompts, switched,
             )
         }
-        return TestListenableWorkerBuilder<DownloadWorker>(ctx, workDataOf(DownloadWorker.KEY_SERVER to s, DownloadWorker.KEY_ITEM to itemId))
+        return TestListenableWorkerBuilder<DownloadWorker>(ctx, workDataOf(DownloadWorker.KEY_SERVER to s, DownloadWorker.KEY_ITEM to itemId, DownloadWorker.KEY_NETWORK to network?.name))
             .setWorkerFactory(factory).setRunAttemptCount(attempt).build().doWork()
     }
 
@@ -147,12 +148,10 @@ class DownloadWorkerTest {
         SwitchedDownloads(
             androidx.datastore.preferences.core.PreferenceDataStoreFactory.create(scope = switchedScope) { File(root, "switched-${System.nanoTime()}.preferences_pb") },
             db.downloadDao(),
-            object : DownloadManager {
+            object : IdleDownloads() {
                 override suspend fun enqueue(serverId: String, itemId: String, network: NetworkType?) {
                     resumed += itemId
                 }
-                override suspend fun cancel(serverId: String, itemId: String, deleteFiles: Boolean) {}
-                override fun observe(serverId: String, itemId: String) = flowOf<DownloadProgress?>(null)
             },
         )
     }
@@ -288,7 +287,7 @@ class DownloadWorkerTest {
         dispatch()
         run()
         WorkManagerTestInitHelper.initializeTestWorkManager(ctx)
-        val mgr = DefaultDownloadManager(ctx, db.downloadDao(), db.audioFileDao(), files, DownloadSettings(ctx))
+        val mgr = DefaultDownloadManager(ctx, db.downloadDao(), db.audioFileDao(), files, DownloadSettings(ctx), guardedScope(Dispatchers.Default))
         mgr.cancel(s, item, deleteFiles = true)
         assertNull(db.downloadDao().get(s, item))
         assertFalse(itemDir().exists())
@@ -298,7 +297,7 @@ class DownloadWorkerTest {
     @Test fun cancelKeepingFiles_pausesAndKeepsPart() = runBlocking {
         File(itemDir(), "0.mp3.part").also { it.parentFile!!.mkdirs() }.writeBytes(ByteArray(10))
         WorkManagerTestInitHelper.initializeTestWorkManager(ctx)
-        val mgr = DefaultDownloadManager(ctx, db.downloadDao(), db.audioFileDao(), files, DownloadSettings(ctx))
+        val mgr = DefaultDownloadManager(ctx, db.downloadDao(), db.audioFileDao(), files, DownloadSettings(ctx), guardedScope(Dispatchers.Default))
         mgr.cancel(s, item, deleteFiles = false)
         assertEquals(DownloadState.PAUSED, db.downloadDao().get(s, item)!!.state)
         assertTrue(File(itemDir(), "0.mp3.part").exists())
@@ -315,13 +314,114 @@ class DownloadWorkerTest {
         assertTrue(File(itemDir(), "0.mp3").exists() && File(itemDir(), "1.m4b").exists() && File(itemDir(), "cover.jpg").exists())
     }
 
-    @Test fun failsAfterFiveAttempts() = runBlocking {
+    @Test fun failsAfterFiveFailuresInARow_howeverManyRunsThereWere() = runBlocking {
         dispatch { _, _ -> MockResponse().setResponseCode(500) }
-        assertEquals(ListenableWorker.Result.retry(), run(attempt = 3))
-        assertEquals(ListenableWorker.Result.failure(), run(attempt = 4))
+        // Runs that never got to load do not count.
+        repeat(10) { assertEquals(ListenableWorker.Result.retry(), run(attempt = it, gate = { false })) }
+        repeat(4) { assertEquals(ListenableWorker.Result.retry(), run(attempt = 10 + it)) }
+        assertEquals(ListenableWorker.Result.failure(), run(attempt = 14))
         val d = db.downloadDao().get(s, item)!!
         assertEquals(DownloadState.FAILED, d.state)
         assertTrue(d.error!!.contains("500"))
+    }
+
+    /** A long book over a bad line: every run breaks off, but each brings a piece. */
+    @Test fun aDownloadThatGetsFurther_isNotGivenUp() = runBlocking {
+        var served = 0
+        dispatch { i, r ->
+            val from = r.getHeader("Range")?.removePrefix("bytes=")?.removeSuffix("-")?.toInt() ?: 0
+            if (i == 0 && served < 8) {
+                served++
+                // Ten thousand bytes more, then the server has "nothing": the size does not match yet.
+                MockResponse().setResponseCode(206).setHeader("Content-Range", "bytes $from-${a0.size - 1}/${a0.size}")
+                    .setBody(Buffer().write(a0, from, 10_000))
+            } else ranged(if (i == 0) a0 else a1, r)
+        }
+        repeat(8) { assertEquals("run $it", ListenableWorker.Result.retry(), run(attempt = it)) }
+        assertEquals(1, db.downloadDao().get(s, item)!!.failures)
+        assertEquals(ListenableWorker.Result.success(), run(attempt = 8))
+        assertTrue(File(itemDir(), "0.mp3").readBytes().contentEquals(a0))
+    }
+
+    @Test fun http401_isFinalOnlyOnceTheAccountHasToSignInAgain() = runBlocking {
+        dispatch { _, _ -> MockResponse().setResponseCode(401) }
+        assertEquals(ListenableWorker.Result.retry(), run(needsReauth = false))
+        assertEquals(DownloadState.QUEUED, db.downloadDao().get(s, item)!!.state)
+        assertEquals(ListenableWorker.Result.failure(), run(needsReauth = true))
+        assertEquals("http_401", db.downloadDao().get(s, item)!!.error)
+    }
+
+    @Test fun onlyOverWifi_waitsWithoutIt_andNeverCountsThatAsAFailure() = runBlocking {
+        dispatch()
+        repeat(6) { assertEquals(ListenableWorker.Result.retry(), run(network = NetworkType.UNMETERED, unmetered = { false })) }
+        val row = db.downloadDao().get(s, item)!!
+        assertEquals(DownloadState.QUEUED, row.state)
+        assertEquals(DownloadWorker.WAITS_FOR_WIFI, row.error)
+        assertEquals(0, row.failures)
+        assertTrue(requests.isEmpty())
+        assertEquals("any network was chosen", ListenableWorker.Result.success(), run(network = NetworkType.CONNECTED, unmetered = { false }))
+    }
+
+    @Test fun onlyOverWifi_stopsWhenTheWifiGoes() = runBlocking {
+        dispatch()
+        var asked = 0
+        assertEquals(ListenableWorker.Result.retry(), run(network = NetworkType.UNMETERED, unmetered = { asked++ == 0 }))
+        assertEquals(DownloadState.QUEUED, db.downloadDao().get(s, item)!!.state)
+        assertEquals(ListenableWorker.Result.success(), run(network = NetworkType.UNMETERED))
+        assertTrue(File(itemDir(), "0.mp3").readBytes().contentEquals(a0))
+    }
+
+    /** Stopped on a line that hangs: the read ends at once and nothing is counted. */
+    @Test fun aStop_endsAHangingRead() = runBlocking {
+        dispatch { _, _ -> MockResponse().setBody(Buffer().write(a0)).throttleBody(1_000, 30, java.util.concurrent.TimeUnit.SECONDS) }
+        val job = launch(Dispatchers.IO) { run() }
+        withTimeout(10_000) { while (requests.isEmpty()) delay(20) }
+        delay(300)
+        withTimeout(5_000) { job.cancel(); job.join() }
+        val row = db.downloadDao().get(s, item)!!
+        assertEquals(DownloadState.QUEUED, row.state)
+        assertEquals(0, row.failures)
+    }
+
+    @Test fun missingCovers_areFetchedOnceADay_forCompleteDownloadsOnly() = runBlocking {
+        dispatch()
+        run()
+        val file = File(itemDir(), "cover.jpg").also { it.delete() }
+        requests.clear()
+        var now = 1_000L
+        val env = DownloadEnvironment(flowOf(ConnectionState.Online(server.url("/"), ConnectionState.Via.PUBLIC)), { s }) { _, _ -> OkHttpClient() }
+        val covers = MissingCovers(env, db.downloadDao(), files) { now }
+        covers.loadIfDue(s)
+        assertTrue(file.readBytes().contentEquals(cover))
+        file.delete()
+        covers.loadIfDue(s)
+        assertEquals("asked a moment ago", 1, requests.size)
+        now += 24 * 60 * 60 * 1000L
+        covers.loadIfDue(s)
+        assertTrue(file.isFile)
+        db.downloadDao().setState(s, item, DownloadState.PAUSED, null)
+        file.delete()
+        now += 24 * 60 * 60 * 1000L
+        covers.loadIfDue(s)
+        assertFalse(file.exists())
+    }
+
+    @Test fun onATelevision_nothingIsQueued_andOldDownloadsGo() = runBlocking {
+        dispatch()
+        run()
+        WorkManagerTestInitHelper.initializeTestWorkManager(ctx)
+        val mgr = DefaultDownloadManager(ctx, db.downloadDao(), db.audioFileDao(), files, DownloadSettings(ctx), guardedScope(Dispatchers.Default))
+        db.progressDao().saveLocal(s, item, 5.0, 20.0, false, 1)
+        TvDownloads({ false }, db.downloadDao(), mgr).removeAll()
+        assertTrue("a phone keeps them", File(itemDir(), "0.mp3").exists())
+
+        org.robolectric.Shadows.shadowOf(ctx.packageManager).setSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK, true)
+        TvDownloads(ctx, db.downloadDao(), mgr).removeAll()
+        assertFalse(itemDir().exists())
+        assertEquals(emptyList<String>(), db.downloadDao().keys(s))
+        assertEquals("the place in the book stays", 5.0, db.progressDao().get(s, item)!!.currentTimeSec, 0.0)
+        mgr.enqueue(s, item)
+        assertNull(db.downloadDao().get(s, item))
     }
 
     @Test fun offline_retriesAndStaysQueued() = runBlocking {
@@ -341,7 +441,7 @@ class DownloadWorkerTest {
     @Test fun observe_combinesStateAndBytes() = runBlocking {
         dispatch()
         run()
-        val mgr = DefaultDownloadManager(ctx, db.downloadDao(), db.audioFileDao(), files, DownloadSettings(ctx))
+        val mgr = DefaultDownloadManager(ctx, db.downloadDao(), db.audioFileDao(), files, DownloadSettings(ctx), guardedScope(Dispatchers.Default))
         val p = mgr.observe(s, item).first()
         assertEquals(DownloadProgress(DownloadState.COMPLETE, (a0.size + a1.size).toLong(), (a0.size + a1.size).toLong()), p)
     }
@@ -485,13 +585,13 @@ class DownloadWorkerTest {
     }
 
     @Test fun observe_neverQueued_emitsNull() = runBlocking {
-        val mgr = DefaultDownloadManager(ctx, db.downloadDao(), db.audioFileDao(), files, DownloadSettings(ctx))
+        val mgr = DefaultDownloadManager(ctx, db.downloadDao(), db.audioFileDao(), files, DownloadSettings(ctx), guardedScope(Dispatchers.Default))
         assertNull(mgr.observe(s, "other").first())
     }
 
     @Test fun observe_afterCancelDelete_emitsNull() = runBlocking {
         WorkManagerTestInitHelper.initializeTestWorkManager(ctx)
-        val mgr = DefaultDownloadManager(ctx, db.downloadDao(), db.audioFileDao(), files, DownloadSettings(ctx))
+        val mgr = DefaultDownloadManager(ctx, db.downloadDao(), db.audioFileDao(), files, DownloadSettings(ctx), guardedScope(Dispatchers.Default))
         mgr.cancel(s, item, deleteFiles = true)
         assertNull(mgr.observe(s, item).first())
     }
@@ -529,3 +629,7 @@ class DownloadWorkerTest {
         assertFalse(monitor.downloadThrottled.value)
     }
 }
+
+/** For workers that need one: no complete download, so it never asks for anything. */
+internal fun noMissingCovers(db: LauschigDatabase) =
+    MissingCovers(DownloadEnvironment(flowOf(ConnectionState.Offline), { null }) { _, _ -> OkHttpClient() }, db.downloadDao(), DownloadFiles(File("/nonexistent"), db.audioFileDao()))

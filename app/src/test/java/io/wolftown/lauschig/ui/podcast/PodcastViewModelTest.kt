@@ -1,5 +1,6 @@
 package io.wolftown.lauschig.ui.podcast
 
+import androidx.lifecycle.SavedStateHandle
 import io.wolftown.lauschig.TestViewModels
 import android.content.Context
 import androidx.lifecycle.viewmodel.initializer
@@ -9,6 +10,7 @@ import androidx.test.core.app.ApplicationProvider
 import io.wolftown.lauschig.account.Account
 import io.wolftown.lauschig.connection.ConnectionState
 import io.wolftown.lauschig.connection.ServerAddresses
+import io.wolftown.lauschig.covers.CoverPathCache
 import io.wolftown.lauschig.db.LauschigDatabase
 import io.wolftown.lauschig.db.entities.DownloadEntity
 import io.wolftown.lauschig.db.entities.DownloadState
@@ -17,10 +19,8 @@ import io.wolftown.lauschig.db.entities.ItemEntity
 import io.wolftown.lauschig.db.entities.ProgressEntity
 import io.wolftown.lauschig.download.DownloadFiles
 import io.wolftown.lauschig.net.FakeAccountStore
+import io.wolftown.lauschig.playback.IdlePlayer
 import io.wolftown.lauschig.playback.PlayableKey
-import io.wolftown.lauschig.playback.PlayerController
-import io.wolftown.lauschig.playback.PlayerUiState
-import io.wolftown.lauschig.ui.common.CoverPathCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,16 +44,9 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-private class PlayRecorder : PlayerController {
-    override val state = MutableStateFlow(PlayerUiState())
+private class PlayRecorder : IdlePlayer() {
     val plays = mutableListOf<String>()
     override fun play(serverId: String, itemId: String, startSec: Double?) { plays += itemId }
-    override fun togglePlayPause() {}
-    override fun pause() {}
-    override fun seekBy(deltaSec: Int) {}
-    override fun seekTo(globalSec: Double) {}
-    override fun seekToChapter(index: Int) {}
-    override fun setSpeed(speed: Float) {}
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -66,6 +59,7 @@ class PodcastViewModelTest {
     private val player = PlayRecorder()
     private val connection = MutableStateFlow<ConnectionState>(ConnectionState.Online("https://abs.example.org".toHttpUrl(), ConnectionState.Via.PUBLIC))
     private val loads = java.util.concurrent.CopyOnWriteArrayList<String>()
+    private var loadFails = false
     private val viewModels = TestViewModels()
 
     @Before fun setUp() {
@@ -80,13 +74,13 @@ class PodcastViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private fun vm(): PodcastViewModel {
+    private fun vm(saved: SavedStateHandle = SavedStateHandle()): PodcastViewModel {
         val store = FakeAccountStore()
         store.acc.value = Account(sid, "u", "user", false, ServerAddresses(null, "https://abs.example.org".toHttpUrl()), emptySet())
         val covers = CoverPathCache(DownloadFiles(tmp.newFolder("dl${System.nanoTime()}"), db.audioFileDao())) { false }
         val factory = viewModelFactory {
             initializer {
-                PodcastViewModel("pod", store, db.itemDao(), db.episodeDao(), db.progressDao(), db.downloadDao(), player, connection, { s, i -> loads += "$s/$i" }, covers)
+                PodcastViewModel("pod", store, db.itemDao(), db.episodeDao(), db.progressDao(), db.downloadDao(), player, connection, { s, i -> loads += "$s/$i"; if (loadFails) throw java.io.IOException("down") }, covers, saved)
             }
         }
         return viewModels.get(factory, PodcastViewModel::class)
@@ -162,5 +156,26 @@ class PodcastViewModelTest {
         v.await { it.found }
         v.play("pod~e2")
         assertEquals(listOf("pod~e2"), player.plays)
+    }
+
+    @Test fun aFailedFetch_isShown_andRetryFetchesAgain() = runTest {
+        seed(loaded = false)
+        loadFails = true
+        val v = vm()
+        assertTrue("nothing read yet: not \"not available\"", v.state.value.opening)
+        val failed = v.await { it.loadFailed }
+        assertTrue(failed.found && !failed.loading && !failed.opening)
+        loadFails = false
+        v.retry()
+        v.await { !it.loadFailed }
+        withContext(Dispatchers.Default.limitedParallelism(1)) { withTimeout(10_000) { while (loads.size < 2) kotlinx.coroutines.delay(10) } }
+        assertEquals(2, loads.size)
+    }
+
+    @Test fun theFilter_survivesTheEndOfTheProcess() = runTest {
+        seed()
+        val saved = SavedStateHandle()
+        vm(saved).setFilter(EpisodeFilter.UNPLAYED)
+        assertEquals(EpisodeFilter.UNPLAYED, vm(saved).await { it.found }.filter)
     }
 }

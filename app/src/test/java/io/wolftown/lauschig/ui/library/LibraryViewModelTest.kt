@@ -11,7 +11,6 @@ import io.wolftown.lauschig.db.LauschigDatabase
 import io.wolftown.lauschig.db.entities.*
 import io.wolftown.lauschig.download.DownloadFiles
 import io.wolftown.lauschig.net.FakeAccountStore
-import io.wolftown.lauschig.ui.common.CoverPathCache
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.CoroutineDispatcher
@@ -19,7 +18,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import io.wolftown.lauschig.catalog.Catalog
-import kotlinx.coroutines.delay
+import io.wolftown.lauschig.covers.CoverPathCache
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob

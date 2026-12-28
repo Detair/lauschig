@@ -39,6 +39,8 @@ data class ProgressEntity(
     val dirty: Boolean = false,
     /** Hidden from "continue listening" (ABS `hideFromContinueListening`); listening again clears it. */
     @ColumnInfo(defaultValue = "0") val hideFromContinue: Boolean = false,
+    /** When the title was finished (epoch ms); null while it is not, or when neither the server nor this device knows. */
+    @ColumnInfo(defaultValue = "NULL") val finishedAt: Long? = null,
 )
 
 @Entity(tableName = "local_sessions", indices = [Index("serverId", "synced")], primaryKeys = ["id"])
@@ -63,4 +65,8 @@ data class DownloadEntity(
     val state: DownloadState,
     val requestedAt: Long,
     val error: String? = null,
+    /** Failed runs in a row that brought nothing new; being offline or stopped by the system does not count. */
+    @ColumnInfo(defaultValue = "0") val failures: Int = 0,
+    /** The most bytes of the title that were on the device after a failed run. */
+    @ColumnInfo(defaultValue = "0") val bestBytes: Long = 0,
 )

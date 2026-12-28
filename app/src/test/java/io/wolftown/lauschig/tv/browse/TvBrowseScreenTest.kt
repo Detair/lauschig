@@ -106,6 +106,10 @@ class TvBrowseScreenTest {
     @Test fun offlineWithTitles_showsThem() {
         show(series, online = false)
         rule.onNodeWithTag(cardTag("v1")).assertIsFocused()
+        rule.onNodeWithText(context.getString(R.string.tv_offline_hint)).assertExists()
+        press(Key.DirectionUp)
+        press(Key.DirectionCenter)
+        assertEquals(1, retries)
     }
 
     /** Review focus 1: the focused volume goes; the focus moves to the one now in its place. */

@@ -2,6 +2,7 @@ package io.wolftown.lauschig
 
 import android.content.Context
 import android.os.Looper
+import androidx.work.testing.WorkManagerTestInitHelper
 import org.robolectric.Shadows.shadowOf
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -169,6 +170,7 @@ object ColdStartTestModule {
     @Provides fun localLibraryDao(db: LauschigDatabase) = db.localLibraryDao()
     @Provides fun listeningSessionDao(db: LauschigDatabase) = db.listeningSessionDao()
     @Provides fun achievementSeenDao(db: LauschigDatabase) = db.achievementSeenDao()
+    @Provides fun listenLogDao(db: LauschigDatabase) = db.listenLogDao()
     @Provides @Singleton fun lastPlayed(@ApplicationContext context: Context): io.wolftown.lauschig.playback.LastPlayedStore =
         io.wolftown.lauschig.playback.DataStoreLastPlayedStore(context)
 
@@ -221,6 +223,7 @@ class ColdStartTest {
     private lateinit var audio: File
 
     @Before fun seed() {
+        WorkManagerTestInitHelper.initializeTestWorkManager(ApplicationProvider.getApplicationContext())
         hilt.inject()
         val context = ApplicationProvider.getApplicationContext<Context>()
         val serverId = runBlocking { accounts.account.first()!!.serverId }

@@ -7,11 +7,13 @@ import androidx.core.text.HtmlCompat
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.work.NetworkType
 import androidx.navigation.toRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.wolftown.lauschig.R
 import io.wolftown.lauschig.account.AccountStore
 import io.wolftown.lauschig.connection.ConnectionState
+import io.wolftown.lauschig.covers.CoverPathCache
 import io.wolftown.lauschig.db.dao.ItemDao
 import io.wolftown.lauschig.db.dao.ItemWithDetails
 import io.wolftown.lauschig.db.entities.DownloadState
@@ -22,12 +24,12 @@ import io.wolftown.lauschig.playback.PlayerController
 import io.wolftown.lauschig.playback.PlayerUiState
 import io.wolftown.lauschig.playback.TimelineMapper
 import io.wolftown.lauschig.sync.LibrarySync
-import io.wolftown.lauschig.ui.common.CoverPathCache
 import io.wolftown.lauschig.ui.nav.ItemDetail
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -50,7 +52,9 @@ sealed interface PrimaryAction {
 @Immutable
 sealed interface DownloadUi {
     data object None : DownloadUi
-    data object Queued : DownloadUi
+    data class Queued(val hasPartialData: Boolean = false) : DownloadUi
+    /** Queued, and only Wi-Fi is missing. */
+    data class WaitingForWifi(val hasPartialData: Boolean = false) : DownloadUi
     data class Running(val percent: Int, val hasPartialData: Boolean) : DownloadUi
     data class Paused(val hasPartialData: Boolean) : DownloadUi
     data class Complete(val bytes: Long) : DownloadUi
@@ -95,6 +99,12 @@ data class ItemDetailUiState(
     val chapters: List<ChapterRow> = emptyList(),
     /** A title of the device library: plays without a server, has no download. */
     val isLocal: Boolean = false,
+    /** Nothing has been read yet: neither the title nor "not available" can be shown. */
+    val opening: Boolean = false,
+    /** The chapters are being fetched from the server. */
+    val detailsLoading: Boolean = false,
+    /** Fetching the chapters failed; [ItemDetailViewModel.retry] tries again. */
+    val detailsFailed: Boolean = false,
 )
 
 /** Detail screen data from Room; the network is only used for one background [loadDetails] when details are missing. */
@@ -126,7 +136,8 @@ class ItemDetailViewModel(
 
     @Volatile private var serverId: String? = null
     @Volatile private var chapterStarts: List<Double> = emptyList()
-    private var load = Load.IDLE
+    private val load = MutableStateFlow(Load.IDLE)
+    private val retries = MutableStateFlow(0)
 
     private val online: Flow<Boolean> = connection.map { it is ConnectionState.Online }.distinctUntilChanged()
     /** A device title lives on the device library's pseudo server and never needs the account. */
@@ -134,18 +145,18 @@ class ItemDetailViewModel(
     private val account = if (isLocal) flowOf(DeviceLibrary.SERVER_ID) else accountStore.account.map { it?.serverId }.distinctUntilChanged()
 
     init {
-        // One attempt per screen instance; only a failed attempt is retried, and only when the inputs change (e.g. offline -> online).
+        // One attempt per screen instance; only a failed attempt is retried, and only when the inputs change (e.g. offline -> online) or on [retry].
         viewModelScope.launch {
             account.flatMapLatest { sid ->
-                if (sid == null) flowOf(Triple(null, false, false))
-                else combine(online, itemDao.observeItem(sid, itemId).map { it?.item?.detailsLoaded }.distinctUntilChanged()) { on, loaded ->
-                    Triple(sid, on, loaded == false)
+                if (sid == null) flowOf(LoadInputs(null, online = false, missing = false, retry = 0))
+                else combine(online, itemDao.observeItem(sid, itemId).map { it?.item?.detailsLoaded }.distinctUntilChanged(), retries) { on, loaded, retry ->
+                    LoadInputs(sid, on, loaded == false, retry)
                 }
             }.distinctUntilChanged().collect { (sid, on, missing) ->
-                if (sid != null && on && missing && !isLocal && (load == Load.IDLE || load == Load.FAILED)) {
-                    load = Load.RUNNING
+                if (sid != null && on && missing && !isLocal && (load.value == Load.IDLE || load.value == Load.FAILED)) {
+                    load.value = Load.RUNNING
                     launch {
-                        load = try {
+                        load.value = try {
                             loadDetails(sid, itemId); Load.DONE
                         } catch (e: CancellationException) {
                             throw e
@@ -164,14 +175,14 @@ class ItemDetailViewModel(
         .flatMapLatest { sid ->
             serverId = sid
             if (sid == null) flowOf(ItemDetailUiState())
-            else combine(itemDao.observeItem(sid, itemId), downloads.observe(sid, itemId), playerSlice, online) { d, dl, p, on ->
-                if (d == null) ItemDetailUiState(itemId = itemId, online = on) else build(d, dl, p, on)
+            else combine(itemDao.observeItem(sid, itemId), downloads.observe(sid, itemId), playerSlice, online, load) { d, dl, p, on, load ->
+                if (d == null) ItemDetailUiState(itemId = itemId, online = on) else build(d, dl, p, on, load)
             }
         }
         .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ItemDetailUiState(itemId = itemId))
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ItemDetailUiState(itemId = itemId, opening = true))
 
-    private fun build(d: ItemWithDetails, dl: DownloadProgress?, p: PlayerSlice, online: Boolean): ItemDetailUiState {
+    private fun build(d: ItemWithDetails, dl: DownloadProgress?, p: PlayerSlice, online: Boolean, load: Load): ItemDetailUiState {
         val item = d.item
         val progress = d.progress
         val downloaded = dl?.state == DownloadState.COMPLETE
@@ -226,6 +237,8 @@ class ItemDetailViewModel(
             online = online,
             chapters = rows,
             isLocal = isLocal,
+            detailsLoading = online && !isLocal && !item.detailsLoaded && (load == Load.IDLE || load == Load.RUNNING),
+            detailsFailed = online && !isLocal && !item.detailsLoaded && load == Load.FAILED,
         )
     }
 
@@ -244,7 +257,7 @@ class ItemDetailViewModel(
 
     private fun DownloadProgress?.toUi(d: ItemWithDetails): DownloadUi = when (this?.state) {
         null -> DownloadUi.None
-        DownloadState.QUEUED -> DownloadUi.Queued
+        DownloadState.QUEUED -> if (waitsForWifi) DownloadUi.WaitingForWifi(bytesDone > 0) else DownloadUi.Queued(bytesDone > 0)
         DownloadState.RUNNING -> DownloadUi.Running(if (bytesTotal > 0) (bytesDone * 100 / bytesTotal).toInt().coerceIn(0, 100) else 0, bytesDone > 0)
         DownloadState.PAUSED -> DownloadUi.Paused(bytesDone > 0)
         DownloadState.COMPLETE -> DownloadUi.Complete(bytesTotal)
@@ -256,6 +269,11 @@ class ItemDetailViewModel(
         code == "storage_full" -> R.string.download_error_storage_full
         code == "http_404" -> R.string.download_error_not_found
         else -> R.string.download_error_generic
+    }
+
+    /** Fetches the chapters again after a failure. */
+    fun retry() {
+        retries.value++
     }
 
     /** Hauptknopf: "Listen again" restarts at 0, otherwise the saved progress is used. */
@@ -276,17 +294,16 @@ class ItemDetailViewModel(
         player.play(sid, itemId, 0.0)
     }
 
+    /** Plays from the start of the chapter, also when the title is loaded and paused or only shown in the mini player. */
     fun onChapter(index: Int) {
         val sid = serverId ?: return
-        if (player.state.value.itemId == itemId) {
-            player.seekToChapter(index)
-        } else {
-            val start = chapterStarts.getOrNull(index) ?: return
-            player.play(sid, itemId, start)
-        }
+        val start = chapterStarts.getOrNull(index) ?: return
+        player.playAt(sid, itemId, start)
     }
 
     fun download() = launchDownload { sid -> downloads.enqueue(sid, itemId) }
+    /** Loads a download that waits for Wi-Fi over whatever network there is, now. */
+    fun downloadOverMobile() = launchDownload { sid -> downloads.enqueue(sid, itemId, NetworkType.CONNECTED) }
     /** Keeps the partial data (state becomes PAUSED). */
     fun pauseDownload() = launchDownload { sid -> downloads.cancel(sid, itemId, deleteFiles = false) }
     /** Cancels a running/paused download or deletes a finished one, including files. */
@@ -297,6 +314,9 @@ class ItemDetailViewModel(
         viewModelScope.launch { block(sid) }
     }
 }
+
+/** What decides whether the details are fetched; a new [retry] number asks again. */
+private data class LoadInputs(val sid: String?, val online: Boolean, val missing: Boolean, val retry: Int)
 
 private data class PlayerSlice(val isThis: Boolean, val chapterIndex: Int, val positionSec: Double)
 

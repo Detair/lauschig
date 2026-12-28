@@ -47,6 +47,8 @@ class PlaybackComfort(
     }
 
     private val rewind = ResumeRewind()
+    /** File and position from where on a stream was loaded without a gap: before it, only the server has the sound. */
+    private var heldFrom = 0 to 0L
     private val speeds = SpeedMemory()
     private val boost = AudioBoost()
     private val compressor = AudioCompressor()
@@ -100,7 +102,19 @@ class PlaybackComfort(
         saveScope.launch { titleAudio.setSpeed(k.serverId, k.itemId, speed) }
     }
 
-    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = onTitle(mediaItem)
+    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+        holdFromHere()
+        onTitle(mediaItem)
+    }
+
+    /** Stopped, also by an error: the player has dropped all it had loaded. */
+    override fun onPlaybackStateChanged(playbackState: Int) {
+        if (playbackState == Player.STATE_IDLE) holdFromHere()
+    }
+
+    private fun holdFromHere() {
+        heldFrom = player.currentMediaItemIndex to player.currentPosition
+    }
 
     private fun onTitle(item: MediaItem?) {
         val k = item?.key()
@@ -159,11 +173,16 @@ class PlaybackComfort(
     }
 
     override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
-        if (reason == Player.DISCONTINUITY_REASON_SEEK) rewind.invalidate()
+        if (reason != Player.DISCONTINUITY_REASON_SEEK) return
+        rewind.invalidate()
+        heldFrom = newPosition.mediaItemIndex to newPosition.positionMs
     }
 
     /** The title moved to another output: that is no pause of the person's, and nothing rewinds for it. */
-    override fun onDeviceInfoChanged(deviceInfo: DeviceInfo) = rewind.invalidate()
+    override fun onDeviceInfoChanged(deviceInfo: DeviceInfo) {
+        rewind.invalidate()
+        holdFromHere() // the new output loads from here on
+    }
 
     private fun paused() {
         val k = key ?: return
@@ -177,19 +196,20 @@ class PlaybackComfort(
         val pos = player.currentPosition
         val back = rewind.onResumed(k.toString(), player.currentMediaItemIndex, pos, clock(), rewindSec)
         if (back > 0) {
-            val (i, ms) = stepBack(player.currentMediaItemIndex, pos, back) { idx ->
+            val target = stepBack(player.currentMediaItemIndex, pos, back) { idx ->
                 if (idx < player.mediaItemCount) player.getMediaItemAt(idx).mediaMetadata.extras?.getLong(MediaItemFactory.EXTRA_FILE_DURATION_MS)?.takeIf { it > 0 } else null
             }
-            Log.i(TAG, "rewinding ${back}ms after the pause")
-            player.seekTo(i, ms)
+            // A stream on this device goes back only as far as it is loaded: the server may be gone, and asking it would end the playback.
+            val (i, ms) = if (onThisDevice && isStream(player.currentMediaItem)) maxOf(target, heldFrom, compareBy({ it.first }, { it.second })) else target
+            Log.i(TAG, "rewinding up to ${back}ms after the pause")
+            if (i != player.currentMediaItemIndex || ms < pos) player.seekTo(i, ms)
         }
         onTitleActivity(k.serverId, k.itemId)
     }
 
-    private fun MediaItem.key(): Key? {
-        val extras = mediaMetadata.extras ?: return null
-        return Key(extras.getString(MediaItemFactory.EXTRA_SERVER_ID) ?: return null, extras.getString(MediaItemFactory.EXTRA_ITEM_ID) ?: return null)
-    }
+    private fun isStream(item: MediaItem?) = item?.localConfiguration?.uri?.scheme.let { it == "http" || it == "https" }
+
+    private fun MediaItem.key(): Key? = playableKey()?.let { (serverId, itemId) -> Key(serverId, itemId) }
 
     private companion object {
         const val SAVE_DELAY_MS = 600L

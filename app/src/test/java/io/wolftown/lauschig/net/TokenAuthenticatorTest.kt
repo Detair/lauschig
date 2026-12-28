@@ -1,13 +1,14 @@
 package io.wolftown.lauschig.net
 
+import okhttp3.tls.HeldCertificate
+import okhttp3.tls.HandshakeCertificates
+import okhttp3.HttpUrl
+import io.wolftown.lauschig.account.tlsKey
 import io.wolftown.lauschig.account.Account
-import io.wolftown.lauschig.account.AccountStore
 import io.wolftown.lauschig.connection.ServerAddresses
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -227,5 +228,140 @@ class TokenAuthenticatorTest {
         assertEquals(401, get().code)
         assertFalse(store.reauth.value)
         assertTrue(store.aside.value.single().reauth)
+    }
+
+    // --- An http address at home beside a public https one ---
+
+    /** The account has [server] as its http address and [publicServer] as the public https one. */
+    private fun withPublic(insecure: Boolean = false, test: (publicServer: MockWebServer, refused: List<HttpUrl>) -> Unit) {
+        val cert = HeldCertificate.Builder().addSubjectAlternativeName("localhost").build()
+        val publicServer = MockWebServer()
+        publicServer.useHttps(HandshakeCertificates.Builder().heldCertificate(cert).build().sslSocketFactory(), false)
+        publicServer.start()
+        try {
+            val trust = HandshakeCertificates.Builder().addTrustedCertificate(cert.certificate).build()
+            val base = OkHttpClient.Builder().sslSocketFactory(trust.sslSocketFactory(), trust.trustManager).build()
+            val public = publicServer.url("/")
+            store.acc.value = Account(
+                "s", "u1", "a", false, ServerAddresses(server.url("/"), public), emptySet(),
+                allowInsecureTls = if (insecure) setOf(public.tlsKey()) else emptySet(),
+            )
+            val refused = mutableListOf<HttpUrl>()
+            client = base.newBuilder()
+                .addInterceptor(AuthInterceptor(store, server.url("/"), madeFor = "s"))
+                .authenticator(TokenAuthenticator(store, base, server.url("/"), madeFor = "s", onRefused = { refused += it }))
+                .build()
+            test(publicServer, refused)
+        } finally {
+            publicServer.shutdown()
+        }
+    }
+
+    @Test
+    fun withAPublicHttpsAddress_theRefreshGoesThere() = withPublic { publicServer, refused ->
+        serve { MockResponse().setResponseCode(500) }
+        publicServer.enqueue(MockResponse().setBody(refreshBody))
+        assertEquals(200, get().code)
+        assertEquals("/auth/refresh", publicServer.takeRequest().path)
+        assertEquals(0, refreshCalls.get())
+        assertEquals("new-refresh", store.refresh)
+        assertTrue(refused.isEmpty())
+    }
+
+    @Test
+    fun thePublicServerRefuses_signInAgain() = withPublic { publicServer, _ ->
+        serve { MockResponse().setBody(refreshBody) }
+        publicServer.enqueue(MockResponse().setResponseCode(401))
+        assertEquals(401, get().code)
+        assertTrue(store.reauth.value)
+        assertEquals(0, refreshCalls.get())
+    }
+
+    @Test
+    fun thePublicServerDoesNotAnswer_theLocalOneRefreshes() = withPublic { publicServer, refused ->
+        serve { MockResponse().setBody(refreshBody) }
+        publicServer.enqueue(MockResponse().setResponseCode(502))
+        assertEquals(200, get().code)
+        assertEquals(1, refreshCalls.get())
+        assertTrue(refused.isEmpty())
+    }
+
+    @Test
+    fun theAnswerOfThePublicServerIsLost_theTokenIsNotTriedElsewhere() = withPublic { publicServer, _ ->
+        serve { MockResponse().setBody(refreshBody) }
+        publicServer.enqueue(MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AFTER_REQUEST))
+        assertEquals(401, get().code)
+        assertEquals(0, refreshCalls.get())
+        assertFalse(store.reauth.value)
+    }
+
+    @Test
+    fun theAnswerOfThePublicServerBreaksOff_theTokenIsNotTriedElsewhere() = withPublic { publicServer, _ ->
+        serve { MockResponse().setBody(refreshBody) }
+        publicServer.enqueue(MockResponse().setBody(refreshBody).setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY))
+        assertEquals(401, get().code)
+        assertEquals(0, refreshCalls.get())
+    }
+
+    @Test
+    fun a403FromThePublicAddress_theLocalOneRefreshes() = withPublic { publicServer, _ ->
+        serve { MockResponse().setBody(refreshBody) }
+        publicServer.enqueue(MockResponse().setResponseCode(403))
+        assertEquals(200, get().code)
+        assertFalse(store.reauth.value)
+    }
+
+    @Test
+    fun whereTheLocalAddressIsLeftOut_nothingIsSentThere() = withPublic { publicServer, _ ->
+        serve { MockResponse().setBody(refreshBody) }
+        var allowed = true
+        val base = client
+        client = base.newBuilder().apply { interceptors().clear() }
+            .addInterceptor(AuthInterceptor(store, server.url("/"), madeFor = "s", localAllowed = { allowed })).build()
+        publicServer.enqueue(MockResponse().setBody(refreshBody))
+        assertEquals(200, get().code)
+        val before = server.requestCount
+        allowed = false
+        org.junit.Assert.assertThrows(LocalAddressLeftOutException::class.java) { get() }
+        assertEquals(before, server.requestCount)
+    }
+
+    @Test
+    fun leftOutSinceTheRequest_noTokenIsRefreshedThere() {
+        store.acc.value = store.acc.value!!.copy(addresses = ServerAddresses(server.url("/"), null))
+        serve { MockResponse().setBody(refreshBody) }
+        client = OkHttpClient.Builder().addInterceptor(AuthInterceptor(store, server.url("/"), madeFor = "s"))
+            .authenticator(TokenAuthenticator(store, OkHttpClient(), server.url("/"), madeFor = "s", localAllowed = { false })).build()
+        assertEquals(401, get().code)
+        assertEquals(0, refreshCalls.get())
+        assertFalse(store.reauth.value)
+    }
+
+    @Test
+    fun thePublicServerCannotBeReached_theLocalOneRefreshes() = withPublic { publicServer, _ ->
+        serve { MockResponse().setBody(refreshBody) }
+        publicServer.shutdown()
+        assertEquals(200, get().code)
+        assertEquals(1, refreshCalls.get())
+    }
+
+    @Test
+    fun aServerThatRefusesTheNewToken_isReported_andTheAccountStaysSignedIn() = withPublic { publicServer, refused ->
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = MockResponse().setResponseCode(401)
+        }
+        publicServer.enqueue(MockResponse().setBody(refreshBody))
+        assertEquals(401, get().code)
+        assertEquals(listOf(server.url("/")), refused)
+        assertFalse(store.reauth.value)
+        assertEquals("new-access", store.access)
+    }
+
+    @Test
+    fun aPublicAddressWithTheCertificateException_isNotAskedFirst() = withPublic(insecure = true) { publicServer, _ ->
+        serve { MockResponse().setBody(refreshBody) }
+        assertEquals(200, get().code)
+        assertEquals(1, refreshCalls.get())
+        assertEquals(0, publicServer.requestCount)
     }
 }

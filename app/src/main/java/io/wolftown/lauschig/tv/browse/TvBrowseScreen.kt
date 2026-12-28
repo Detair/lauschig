@@ -3,7 +3,6 @@ package io.wolftown.lauschig.tv.browse
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -15,7 +14,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -24,6 +23,9 @@ import io.wolftown.lauschig.tv.TvDimens
 import io.wolftown.lauschig.tv.common.TvCardGrid
 import io.wolftown.lauschig.tv.common.TvCoverCard
 import io.wolftown.lauschig.tv.common.TvMessage
+import io.wolftown.lauschig.tv.common.TvOfflineHint
+import io.wolftown.lauschig.tv.common.offlineNotice
+import io.wolftown.lauschig.connection.ReconnectState
 import io.wolftown.lauschig.ui.browse.BrowseEntry
 import io.wolftown.lauschig.ui.browse.BrowseUiState
 import io.wolftown.lauschig.ui.browse.BrowseViewModel
@@ -40,7 +42,8 @@ fun TvBrowseRoute(
     connection: ConnectionStatusViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    TvBrowseScreen(state, onOpenItem, online = !LocalOfflineDimming.current, onRetry = connection::reconnect)
+    val status by connection.state.collectAsStateWithLifecycle()
+    TvBrowseScreen(state, onOpenItem, online = !LocalOfflineDimming.current, onRetry = connection::reconnect, reconnect = status.reconnect)
 }
 
 /**
@@ -54,12 +57,14 @@ fun TvBrowseScreen(
     onOpenItem: (String) -> Unit,
     online: Boolean = true,
     onRetry: () -> Unit = {},
+    /** What became of [onRetry]. */
+    reconnect: ReconnectState? = null,
 ) {
     val titles = state.entries.filterIsInstance<BrowseEntry.Tile>().map { it.item }
     when {
         !state.loaded -> TvMessage(stringResource(R.string.tv_loading))
         // Read from the device's store: offline, only what never arrived is missing.
-        titles.isEmpty() && !online -> TvMessage(stringResource(R.string.tv_browse_offline), stringResource(R.string.tv_retry), onRetry)
+        titles.isEmpty() && !online -> TvMessage(stringResource(R.string.tv_browse_offline), stringResource(R.string.tv_retry), offlineNotice(reconnect), onAction = onRetry)
         titles.isEmpty() -> TvMessage(stringResource(R.string.tv_browse_empty))
         else -> Column(
             Modifier.fillMaxSize().padding(horizontal = TvDimens.overscanHorizontal, vertical = TvDimens.overscanVertical),
@@ -74,8 +79,10 @@ fun TvBrowseScreen(
                 style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 12.dp),
             )
-            TvCardGrid(titles, key = { it.key }, modifier = Modifier.fillMaxWidth().weight(1f)) { item, modifier ->
-                TvCoverCard(item, { onOpenItem(item.id) }, modifier)
+            TvOfflineHint(online, reconnect, onRetry, Modifier.weight(1f)) {
+                TvCardGrid(titles, key = { it.key }, modifier = Modifier.fillMaxSize()) { item, modifier ->
+                    TvCoverCard(item, { onOpenItem(item.id) }, modifier)
+                }
             }
         }
     }

@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
 
-private val Context.playbackDataStore by preferencesDataStore(name = "playback_settings")
+private val Context.playbackDataStore by preferencesDataStore(name = "playback_settings", corruptionHandler = emptyWhenDamaged("playback_settings"))
 
 /** Player comfort preferences (device-local). Per-title speed and boost live in the `title_audio` table. */
 @Singleton

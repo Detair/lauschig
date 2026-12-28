@@ -4,7 +4,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,8 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
@@ -23,7 +20,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -36,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,7 +42,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.wolftown.lauschig.R
 import io.wolftown.lauschig.db.entities.LibraryKind
@@ -53,15 +50,24 @@ import io.wolftown.lauschig.ui.common.CoverArt
 import io.wolftown.lauschig.ui.common.CoverShapes
 import io.wolftown.lauschig.ui.common.CoverTile
 import io.wolftown.lauschig.ui.common.EmptyState
+import io.wolftown.lauschig.ui.common.FacetChips
 import io.wolftown.lauschig.ui.common.FilterEmptyState
 import io.wolftown.lauschig.ui.common.ItemActionsSheet
 import io.wolftown.lauschig.ui.common.ItemActionsViewModel
 import io.wolftown.lauschig.ui.common.ItemSummary
 import io.wolftown.lauschig.ui.common.KindFilterChips
+import io.wolftown.lauschig.ui.common.LibraryLoadFailed
+import io.wolftown.lauschig.ui.common.LibraryRefreshViewModel
 import io.wolftown.lauschig.ui.common.LoadingState
+import io.wolftown.lauschig.ui.common.LocalOfflineDimming
 import io.wolftown.lauschig.ui.common.LocalServerBaseUrl
+import io.wolftown.lauschig.ui.common.PullToRefreshPage
 import io.wolftown.lauschig.ui.common.SectionTitle
+import io.wolftown.lauschig.ui.common.StatePage
 import io.wolftown.lauschig.ui.common.coverModel
+import io.wolftown.lauschig.ui.common.full
+import io.wolftown.lauschig.ui.common.header
+import io.wolftown.lauschig.ui.common.rememberMenuItem
 import io.wolftown.lauschig.ui.nav.BrowseKind
 import io.wolftown.lauschig.ui.theme.Spacing
 
@@ -72,14 +78,17 @@ fun DiscoverRoute(
     modifier: Modifier = Modifier,
     viewModel: DiscoverViewModel = hiltViewModel(),
     actions: ItemActionsViewModel = hiltViewModel(),
+    library: LibraryRefreshViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
-    var menuFor by remember { mutableStateOf<ItemSummary?>(null) }
+    val refreshing by library.refreshing.collectAsStateWithLifecycle()
+    val firstLoad by library.firstLoad.collectAsStateWithLifecycle()
+    val firstLoadFailed by library.firstLoadFailed.collectAsStateWithLifecycle()
+    var menuFor by rememberMenuItem()
     DiscoverScreen(
         state, viewModel::setKinds, viewModel::setSort, onOpenItem, onOpenBrowse,
-        modifier = modifier, onPlay = actions::play, onMenu = { menuFor = it }, onRefresh = viewModel::refreshLibrary,
-        refreshing = refreshing,
+        modifier = modifier, onPlay = actions::play, onMenu = { menuFor = it }, onRefresh = library::refreshLibrary,
+        refreshing = refreshing, firstLoad = firstLoad && !LocalOfflineDimming.current, firstLoadFailed = firstLoadFailed,
     )
     menuFor?.let { ItemActionsSheet(it, onDismiss = { menuFor = null }, onOpenDetails = onOpenItem, viewModel = actions) }
 }
@@ -98,24 +107,36 @@ fun DiscoverScreen(
     onRefresh: () -> Unit = {},
     /** A refresh started from here is running (the button shows it and does not start another). */
     refreshing: Boolean = false,
-) {
+    /** The library is being fetched for the first time: an empty page says that it is on its way. */
+    firstLoad: Boolean = false,
+    /** Fetching it for the first time has failed: the page says so instead, with "try again". */
+    firstLoadFailed: Boolean = false,
+) = PullToRefreshPage(refreshing, onRefresh, modifier.fillMaxSize(), loading = state.loading || (state.nothing && firstLoad && !state.hiddenByFilter)) {
+    var genresExpanded by rememberSaveable { mutableStateOf(false) }
+    var tagsExpanded by rememberSaveable { mutableStateOf(false) }
+    val nothing = state.nothing
+    // On its way: in the middle of the page, as in the library.
+    if (state.loading || (nothing && (firstLoad || firstLoadFailed) && !state.hiddenByFilter)) {
+        Column(Modifier.fillMaxSize().padding(horizontal = Spacing.gutter).padding(top = Spacing.s)) {
+            KindFilterChips(state.availableKinds, state.selectedKinds, onKinds, Modifier.padding(horizontal = 0.dp))
+            StatePage(Modifier.weight(1f)) { padding ->
+                if (!state.loading && firstLoadFailed) LibraryLoadFailed(onRefresh, padding)
+                else LoadingState(verticalPadding = padding, text = if (state.loading) null else stringResource(R.string.library_first_load))
+            }
+        }
+        return@PullToRefreshPage
+    }
     LazyVerticalGrid(
         columns = GridCells.Adaptive(120.dp),
         contentPadding = PaddingValues(start = Spacing.gutter, end = Spacing.gutter, top = Spacing.s, bottom = Spacing.l),
         horizontalArrangement = Arrangement.spacedBy(Spacing.tileGap),
         verticalArrangement = Arrangement.spacedBy(Spacing.tileGap),
-        modifier = modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize(),
     ) {
         full("kinds") { KindFilterChips(state.availableKinds, state.selectedKinds, onKinds, Modifier.padding(horizontal = 0.dp)) }
-        if (state.loading) {
-            full("loading") { LoadingState() }
-        } else if (state.recent.isEmpty() && state.series.isEmpty() && state.genres.isEmpty() && state.tags.isEmpty() &&
-            state.authors.isEmpty() && state.all.isEmpty() && state.hiddenByFilter
-        ) {
+        if (nothing && state.hiddenByFilter) {
             full("empty") { FilterEmptyState(onReset = { onKinds(emptySet()) }, Modifier.testTag("discoverEmpty")) }
-        } else if (state.recent.isEmpty() && state.series.isEmpty() && state.genres.isEmpty() && state.tags.isEmpty() &&
-            state.authors.isEmpty() && state.all.isEmpty()
-        ) {
+        } else if (nothing) {
             full("empty") {
                 EmptyState(
                     Icons.Rounded.Explore, stringResource(R.string.discover_empty), Modifier.testTag("discoverEmpty"),
@@ -158,17 +179,13 @@ fun DiscoverScreen(
         if (state.genres.isNotEmpty()) {
             header("genresHeader", R.string.discover_genres)
             full("genres") {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
-                    state.genres.forEach { g -> AssistChip(onClick = { onOpenBrowse(BrowseKind.GENRE, g.name) }, label = { Text(g.name) }) }
-                }
+                FacetChips(state.genres, onOpen = { onOpenBrowse(BrowseKind.GENRE, it) }, expanded = genresExpanded, onExpand = { genresExpanded = true })
             }
         }
         if (state.tags.isNotEmpty()) {
             header("tagsHeader", R.string.discover_tags)
             full("tags") {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
-                    state.tags.forEach { t -> AssistChip(onClick = { onOpenBrowse(BrowseKind.TAG, t.name) }, label = { Text(t.name) }) }
-                }
+                FacetChips(state.tags, onOpen = { onOpenBrowse(BrowseKind.TAG, it) }, expanded = tagsExpanded, onExpand = { tagsExpanded = true })
             }
         }
         if (state.authors.isNotEmpty()) {
@@ -190,14 +207,6 @@ fun DiscoverScreen(
 
 private val TILE_WIDTH = 120.dp
 
-private fun LazyGridScope.full(key: String, content: @Composable () -> Unit) {
-    item(key = key, span = { GridItemSpan(maxLineSpan) }, contentType = key) { content() }
-}
-
-private fun LazyGridScope.header(key: String, title: Int) = full(key) {
-    SectionTitle(stringResource(title), Modifier.padding(top = Spacing.s))
-}
-
 private fun DiscoverSort.label() = when (this) {
     DiscoverSort.TITLE -> R.string.discover_sort_title
     DiscoverSort.AUTHOR -> R.string.discover_sort_author
@@ -207,7 +216,7 @@ private fun DiscoverSort.label() = when (this) {
 
 @Composable
 private fun AllTitlesHeader(sort: DiscoverSort, onSort: (DiscoverSort) -> Unit) {
-    var open by remember { mutableStateOf(false) }
+    var open by rememberSaveable { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
         SectionTitle(stringResource(R.string.discover_all))
         Box {
@@ -251,3 +260,7 @@ private fun AuthorTileView(tile: AuthorTile, onClick: () -> Unit) {
         )
     }
 }
+
+/** There is no title at all, whatever the reason. */
+private val DiscoverUiState.nothing: Boolean
+    get() = recent.isEmpty() && series.isEmpty() && genres.isEmpty() && tags.isEmpty() && authors.isEmpty() && all.isEmpty()

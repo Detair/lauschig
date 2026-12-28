@@ -1,5 +1,7 @@
 package io.wolftown.lauschig.ui
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.swipeDown
 import org.robolectric.annotation.GraphicsMode
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.getValue
@@ -235,5 +237,15 @@ class StartScreenTest {
 
         review = null
         rule.onNodeWithTag("reviewCard", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test fun pullingThePageDown_refreshes_withTitlesAndWithout() {
+        var refreshed = 0
+        var state by mutableStateOf(StartUiState(continueItems = listOf(summary("a", "Book A"))))
+        rule.setContent { LauschigTheme { StartScreen(state, onOpen = {}, onPlay = {}, onRefresh = { refreshed++ }) } }
+        rule.onNodeWithTag("pullToRefresh").performTouchInput { swipeDown() }
+        rule.runOnIdle { assertEquals(1, refreshed); state = StartUiState() }
+        rule.onNodeWithTag("pullToRefresh").performTouchInput { swipeDown() }
+        rule.runOnIdle { assertEquals(2, refreshed) }
     }
 }

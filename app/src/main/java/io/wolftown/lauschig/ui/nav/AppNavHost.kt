@@ -7,8 +7,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.SavedStateHandle
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -21,7 +24,7 @@ import io.wolftown.lauschig.cleanup.CleanupRoute
 import io.wolftown.lauschig.playback.PlayableKey
 import io.wolftown.lauschig.settings.NavigationSettingsRoute
 import io.wolftown.lauschig.settings.SettingsRoute
-import io.wolftown.lauschig.ui.TopLevelTab
+import io.wolftown.lauschig.settings.TopLevelTab
 import io.wolftown.lauschig.ui.achievements.AchievementsRoute
 import io.wolftown.lauschig.ui.adaptive.AdoptOuterPageIntoPane
 import io.wolftown.lauschig.ui.adaptive.ListDetailPane
@@ -30,9 +33,12 @@ import io.wolftown.lauschig.ui.adaptive.closeDetailPane
 import io.wolftown.lauschig.ui.browse.BrowseRoute
 import io.wolftown.lauschig.ui.collections.CollectionRoute
 import io.wolftown.lauschig.ui.connection.ConnectionStatusRoute
+import io.wolftown.lauschig.ui.library.LibraryTab
+import io.wolftown.lauschig.ui.tvsetup.TvHandoverRoute
 import io.wolftown.lauschig.ui.discover.DiscoverRoute
 import io.wolftown.lauschig.ui.downloads.DownloadsRoute
 import io.wolftown.lauschig.ui.library.LibraryRoute
+import io.wolftown.lauschig.ui.logbook.LogbookRoute
 import io.wolftown.lauschig.ui.podcast.ItemDetailEntry
 import io.wolftown.lauschig.ui.profiles.ProfilePickerRoute
 import io.wolftown.lauschig.ui.review.YearReviewRoute
@@ -66,78 +72,90 @@ fun AppNavHost(
     // With two panes, a title that sits on the outer stack above the library or search moves into their detail pane.
     AdoptOuterPageIntoPane(navController)
     AccountNavHost(pages, startDestination, modifier) {
-        composable<Start> { StartRoute(onOpenItem = { navController.navigate(ItemDetail(it)) }, onOpenSettings = { navController.navigate(Settings) }, onOpenLibrary = { navController.navigateToTab(TopLevelTab.Library) }, onOpenDiscover = { navController.navigateToTab(TopLevelTab.Discover) }, onOpenStats = { navController.navigate(Stats) }, snackbarHost = snackbarHost, onOpenAchievements = { navController.navigate(AchievementsPage) { launchSingleTop = true } }, onOpenReview = { navController.navigate(YearReviewPage(it)) { launchSingleTop = true } }, headerAction = startHeader) }
-        composable<Settings> {
+        composable<Start> { page -> StartRoute(onOpenItem = { navController.open(page, ItemDetail(it)) }, onOpenSettings = { navController.open(page, Settings) }, onOpenLibrary = { navController.navigateToTab(TopLevelTab.Library) }, onOpenInProgress = navController::openInProgress, onOpenDiscover = { navController.navigateToTab(TopLevelTab.Discover) }, onOpenStats = { navController.open(page, Stats) }, snackbarHost = snackbarHost, onOpenAchievements = { navController.open(page, AchievementsPage) { launchSingleTop = true } }, onOpenReview = { navController.open(page, YearReviewPage(it)) { launchSingleTop = true } }, headerAction = startHeader) }
+        composable<Settings> { page ->
             ReadableWidth {
                 SettingsRoute(
-                    onBack = { navController.popBackStack() },
-                    onOpenCleanup = { navController.navigate(Cleanup) },
-                    onOpenDownloads = { navController.navigate(Downloads) },
-                    onOpenConnection = { navController.navigate(ConnectionStatus) },
-                    onOpenAdmin = { navController.navigate(ServerAdmin) },
-                    onOpenNavigation = { navController.navigate(NavigationSettings) },
-                    onOpenStats = { navController.navigate(Stats) },
+                    onBack = { navController.back(page) },
+                    onOpenCleanup = { navController.open(page, Cleanup) },
+                    onOpenDownloads = { navController.open(page, Downloads) },
+                    onOpenConnection = { navController.open(page, ConnectionStatus) },
+                    onOpenTvSetup = { navController.open(page, TvSetup) },
+                    onOpenAdmin = { navController.open(page, ServerAdmin) },
+                    onOpenNavigation = { navController.open(page, NavigationSettings) },
+                    onOpenStats = { navController.open(page, Stats) },
+                    onOpenLogbook = { navController.open(page, Logbook()) },
                     onOpenProfiles = onOpenProfiles,
                 )
             }
         }
-        composable<NavigationSettings> { ReadableWidth { NavigationSettingsRoute(onBack = { navController.popBackStack() }) } }
-        composable<ConnectionStatus> { ReadableWidth { ConnectionStatusRoute(onBack = { navController.popBackStack() }) } }
-        composable<ServerAdmin> { ReadableWidth { ServerAdminRoute(onBack = { navController.popBackStack() }) } }
-        composable<Downloads> {
+        composable<NavigationSettings> { page -> ReadableWidth { NavigationSettingsRoute(onBack = { navController.back(page) }) } }
+        composable<ConnectionStatus> { page -> ReadableWidth { ConnectionStatusRoute(onBack = { navController.back(page) }, onChangeAddresses = { navController.open(page, Setup(SetupMode.ADDRESSES)) { launchSingleTop = true } }) } }
+        composable<TvSetup> { page -> ReadableWidth { TvHandoverRoute(onBack = { navController.back(page) }) } }
+        composable<ServerAdmin> { page -> ReadableWidth { ServerAdminRoute(onBack = { navController.back(page) }) } }
+        composable<Downloads> { page ->
             // An episode's details are its podcast's page.
             ReadableWidth {
-                DownloadsRoute(onBack = { navController.popBackStack() }, onOpenItem = { key -> navController.navigate(ItemDetail(PlayableKey.parse(key).libraryItemId)) })
+                DownloadsRoute(onBack = { navController.back(page) }, onOpenItem = { key -> navController.open(page, ItemDetail(PlayableKey.parse(key).libraryItemId)) })
             }
         }
-        composable<Cleanup> { ReadableWidth { CleanupRoute(onBack = { navController.popBackStack() }) } }
-        composable<Stats> {
+        composable<Cleanup> { page -> ReadableWidth { CleanupRoute(onBack = { navController.back(page) }) } }
+        composable<Stats> { page ->
             ReadableWidth {
                 StatsRoute(
-                    onBack = { navController.popBackStack() }, onOpenItem = { navController.navigate(ItemDetail(it)) },
-                    onOpenAchievements = { navController.navigate(AchievementsPage) { launchSingleTop = true } },
-                    onOpenReview = { navController.navigate(YearReviewPage(it)) { launchSingleTop = true } },
+                    onBack = { navController.back(page) }, onOpenItem = { navController.open(page, ItemDetail(it)) },
+                    onOpenAchievements = { navController.open(page, AchievementsPage) { launchSingleTop = true } },
+                    onOpenReview = { navController.open(page, YearReviewPage(it)) { launchSingleTop = true } },
+                    onOpenLogbook = { navController.open(page, Logbook()) },
                 )
             }
         }
-        composable<AchievementsPage> { ReadableWidth { AchievementsRoute(onBack = { navController.popBackStack() }) } }
+        composable<Logbook> { page -> ReadableWidth { LogbookRoute(onBack = { navController.back(page) }) } }
+        composable<AchievementsPage> { page -> ReadableWidth { AchievementsRoute(onBack = { navController.back(page) }) } }
         // Over the whole window: the frame hides its tabs and the mini player (see isOnYearReview); the story centres itself.
-        composable<YearReviewPage> { YearReviewRoute(onClose = { navController.popBackStack() }) }
+        composable<YearReviewPage> { page -> YearReviewRoute(onClose = { navController.back(page) }) }
         // Library and Search are the ListDetailPane hosts (see isPaneHost): keep them in step.
-        composable<Library> { host ->
+        composable<Library> { page ->
             // Wide windows: the details of a title open beside the library (see ListDetailPane).
-            ListDetailPane(navController, host, listShare = 0.45f, list = { open ->
+            ListDetailPane(navController, page, listShare = 0.45f, list = { open ->
                 LibraryRoute(
+                    requestedTab = page.savedStateHandle.request(LIBRARY_TAB), onRequestedTabShown = { page.savedStateHandle.answered(LIBRARY_TAB) },
                     onOpenItem = open.openItem,
                     onOpenCollection = open.openCollection,
-                    onOpenDownloads = { navController.navigate(Downloads) { launchSingleTop = true } },
+                    onOpenDownloads = { navController.open(page, Downloads) { launchSingleTop = true } },
                 )
             })
         }
-        composable<Collection> { CollectionRoute(onBack = { navController.popBackStack() }, onOpenItem = { navController.navigate(ItemDetail(it)) }) }
-        composable<Discover> {
+        composable<Collection> { page -> CollectionRoute(onBack = { navController.back(page) }, onOpenItem = { navController.open(page, ItemDetail(it)) }) }
+        composable<Discover> { page ->
             DiscoverRoute(
-                onOpenItem = { navController.navigate(ItemDetail(it)) },
-                onOpenBrowse = { kind, name -> navController.navigate(Browse(kind, name)) },
+                onOpenItem = { navController.open(page, ItemDetail(it)) },
+                onOpenBrowse = { kind, name -> navController.open(page, Browse(kind, name)) },
             )
         }
-        composable<Search> { host ->
-            ListDetailPane(navController, host, listShare = 0.4f, list = { open -> SearchRoute(onOpenItem = open.openItem, onOpenBrowse = open.openBrowse) })
+        composable<Search> { page ->
+            ListDetailPane(navController, page, listShare = 0.4f, list = { open ->
+                SearchRoute(
+                    onOpenItem = open.openItem, onOpenBrowse = open.openBrowse,
+                    requestedQuery = page.savedStateHandle.request(SEARCH_QUERY), onRequestedQueryShown = { page.savedStateHandle.answered(SEARCH_QUERY) },
+                )
+            })
         }
-        composable<ItemDetail> {
+        composable<ItemDetail> { page ->
             ReadableWidth {
                 ItemDetailEntry(
-                    onBack = { navController.popBackStack() },
-                    onOpenItem = { navController.navigate(ItemDetail(it)) },
-                    onOpenBrowse = { kind, name -> navController.navigate(Browse(kind, name)) },
+                    onBack = { navController.back(page) },
+                    onOpenItem = { navController.open(page, ItemDetail(it)) },
+                    onOpenBrowse = { kind, name -> navController.open(page, Browse(kind, name)) },
+                    onOpenLogbook = { navController.open(page, Logbook(it)) },
                 )
             }
         }
-        composable<Browse> {
+        composable<Browse> { page ->
             BrowseRoute(
-                onBack = { navController.popBackStack() },
-                onOpenItem = { navController.navigate(ItemDetail(it)) },
-                onOpenBrowse = { kind, name -> navController.navigate(Browse(kind, name)) },
+                onBack = { navController.back(page) },
+                onOpenItem = { navController.open(page, ItemDetail(it)) },
+                onOpenBrowse = { kind, name -> navController.open(page, Browse(kind, name)) },
             )
         }
         // The player itself is PlayerOverlay, a layer above the whole frame (see AppRoot); this destination draws nothing.
@@ -148,21 +166,21 @@ fun AppNavHost(
         ) {
             Box(Modifier.fillMaxSize())
         }
-        composable<Setup> {
+        composable<Setup> { page ->
             ReadableWidth {
-                SetupRoute(onDone = { navController.finishSetup(homeRoute) }, onBack = { navController.popBackStack() })
+                SetupRoute(onDone = { navController.finishSetup(homeRoute) }, onBack = { navController.back(page) })
             }
         }
-        composable<Welcome> {
-            WelcomeRoute(onDone = { navController.navigate(Setup()) { popUpTo<Welcome> { inclusive = true } } })
+        composable<Welcome> { page ->
+            WelcomeRoute(onDone = { navController.open(page, Setup()) { popUpTo<Welcome> { inclusive = true } } })
         }
-        composable<ProfilePicker> {
+        composable<ProfilePicker> { page ->
             ReadableWidth {
                 ProfilePickerRoute(
-                    onAdd = { navController.navigate(Setup(SetupMode.ADD_PROFILE)) { launchSingleTop = true } },
+                    onAdd = { navController.open(page, Setup(SetupMode.ADD_PROFILE)) { launchSingleTop = true } },
                     // The last one was removed here: only the sign-in is left.
-                    onNoneLeft = { navController.navigate(Setup()) { popUpTo<ProfilePicker> { inclusive = true } } },
-                    onSignIn = { navController.navigate(Setup.unlock(it)) { launchSingleTop = true } },
+                    onNoneLeft = { navController.open(page, Setup()) { popUpTo<ProfilePicker> { inclusive = true } } },
+                    onSignIn = { navController.open(page, Setup.unlock(it)) { launchSingleTop = true } },
                 )
             }
         }
@@ -171,13 +189,16 @@ fun AppNavHost(
 
 /** The player's own actions, used by [PlayerOverlay]: close, and details that replace the player. */
 fun NavHostController.closePlayer() {
-    popBackStack()
+    // While it slides away it still takes taps: a second one must not close the page underneath.
+    if (isOnPlayer()) popBackStack()
 }
 
 /** The details replace the player, so "back" from them returns to where the player was opened from. */
 fun NavHostController.openDetailsFromPlayer(itemId: String) {
-    navigate(ItemDetail(PlayableKey.parse(itemId).libraryItemId)) { popUpTo<Player> { inclusive = true } }
+    if (isOnPlayer()) navigate(ItemDetail(PlayableKey.parse(itemId).libraryItemId)) { popUpTo<Player> { inclusive = true } }
 }
+
+private fun NavHostController.isOnPlayer(): Boolean = currentDestination?.hasRoute<Player>() == true
 
 /**
  * After a sign-in. Re-auth (opened on top of the app): just go back. First setup: Setup is replaced by the user's start
@@ -246,3 +267,32 @@ fun NavHostController.navigateToTab(tab: TopLevelTab) {
         restoreState = true
     }
 }
+
+/** "See all" of "Continue listening": the library itself (not a page left open in it) on its tab "In progress". */
+fun NavHostController.openInProgress() {
+    openTabRoot(TopLevelTab.Library)?.savedStateHandle?.set(LIBRARY_TAB, LibraryTab.InProgress.name)
+}
+
+/** The search page itself with [query] in its field (a voice request that found nothing to play). */
+fun NavHostController.openSearch(query: String) {
+    openTabRoot(TopLevelTab.Search)?.savedStateHandle?.set(SEARCH_QUERY, query)
+}
+
+/** Shows the root page of [tab], whatever the tab had open above it, and returns its entry. */
+private fun NavHostController.openTabRoot(tab: TopLevelTab): NavBackStackEntry? {
+    navigateToTab(tab)
+    val root = activeTabRoot()?.takeIf { it.destination.tabRoot() == tab } ?: return null
+    if (currentBackStackEntry?.id != root.id) popBackStack(root.destination.id, inclusive = false)
+    root.closeDetailPane()
+    return root
+}
+
+/** What a tab's root page is asked to show, kept in its back stack entry until the page has taken it. */
+private const val LIBRARY_TAB = "request.libraryTab"
+private const val SEARCH_QUERY = "request.searchQuery"
+
+@Composable
+private fun SavedStateHandle.request(key: String): String? =
+    remember(this, key) { getStateFlow<String?>(key, null) }.collectAsState().value
+
+private fun SavedStateHandle.answered(key: String) = set<String?>(key, null)

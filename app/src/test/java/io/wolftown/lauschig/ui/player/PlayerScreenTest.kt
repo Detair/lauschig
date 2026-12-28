@@ -188,7 +188,7 @@ class PlayerScreenTest {
         rule.setContent {
             LauschigTheme { PlayerScreen(state.copy(chapters = emptyList()), {}, contents = PlayerContents(queue = { Text("queue content") })) }
         }
-        rule.onNodeWithTag("contentsBanner").assert(hasText("Queue, bookmarks & history", substring = true)).performClick()
+        rule.onNodeWithTag("contentsBanner").assert(hasText("Queue, bookmarks & listening log", substring = true)).performClick()
         rule.onNodeWithText("queue content").assertExists()
     }
 
@@ -240,6 +240,14 @@ class PlayerScreenTest {
         rule.onNodeWithTag("playerCover").performClick()
         rule.onNodeWithText("The Book").performClick()
         assertEquals(3, opened)
+    }
+
+    @Test fun logbookButton_opensTheLog() {
+        var opened = 0
+        rule.setContent { LauschigTheme { PlayerScreen(state, {}, onOpenLogbook = { opened++ }) } }
+        rule.onNodeWithTag("playerLogbook").performClick()
+        rule.onNodeWithContentDescription("Open the listening log").assertExists()
+        assertEquals(1, opened)
     }
 
     @Test fun downloadButton_startsDownload_andSourceShowsStreaming() {
@@ -397,5 +405,23 @@ class PlayerScreenTest {
         assertTrue(actionGridUnderTransport(480.dp))
         assertTrue(!actionGridUnderTransport(479.dp))
         assertTrue(!actionGridUnderTransport(360.dp))
+    }
+
+    @Test fun theTimeLeft_isAFullTouchTarget() {
+        rule.setContent { LauschigTheme { PlayerScreen(state, {}) } }
+        val b = rule.onNodeWithTag("remaining").getUnclippedBoundsInRoot()
+        assertTrue("${b.bottom - b.top}", b.bottom - b.top >= 48.dp)
+    }
+
+    @Test fun speedSlider_hasANameAndSaysTheSpeed() {
+        rule.setContent { LauschigTheme { SpeedControls(1.35f, {}) } }
+        rule.onNodeWithTag("speedSlider")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("Playback speed")))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, formatSpeed(1.35f)))
+    }
+
+    @Test fun theCover_saysWhoseItIs() {
+        rule.setContent { LauschigTheme { PlayerScreen(state, {}, onOpenDetails = {}) } }
+        rule.onNodeWithTag("playerCover").assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("Cover: ${state.title}")))
     }
 }

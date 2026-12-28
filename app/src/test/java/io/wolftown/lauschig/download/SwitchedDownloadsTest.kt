@@ -12,7 +12,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -34,13 +33,11 @@ class SwitchedDownloadsTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val queued = mutableListOf<Triple<String, String, NetworkType?>>()
     private var failing = emptySet<String>()
-    private val manager = object : DownloadManager {
+    private val manager = object : IdleDownloads() {
         override suspend fun enqueue(serverId: String, itemId: String, network: NetworkType?) {
             if (itemId in failing) throw IOException("work manager unavailable")
             queued += Triple(serverId, itemId, network)
         }
-        override suspend fun cancel(serverId: String, itemId: String, deleteFiles: Boolean) {}
-        override fun observe(serverId: String, itemId: String) = flowOf<DownloadProgress?>(null)
     }
     private val file = File(ctx.cacheDir, "switched-${System.nanoTime()}.preferences_pb")
     private val store = PreferenceDataStoreFactory.create(scope = scope) { file }

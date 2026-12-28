@@ -30,10 +30,18 @@ private val Context.keptAccountsDataStore by preferencesDataStore(
  * A signed-out account whose downloads and rows stayed on the device (sign-out with "Downloads behalten"). Only what the
  * question to the next account and the Downloads page need, no credentials. [asked]: that question was answered with
  * "Behalten" – never asked again, but the Downloads page still offers to delete it. [userId]: the ABS user (empty in
- * entries written before it was stored).
+ * entries written before it was stored). [addressIds]: that user at the addresses the account had last
+ * ([Account.addressIds]), by which its next sign-in finds the data again after an address change ([AccountIdentity]).
  */
 @Serializable
-data class KeptAccount(val serverId: String, val username: String, val host: String, val asked: Boolean = false, val userId: String = "")
+data class KeptAccount(
+    val serverId: String,
+    val username: String,
+    val host: String,
+    val asked: Boolean = false,
+    val userId: String = "",
+    val addressIds: Set<String> = emptySet(),
+)
 
 interface KeptAccountStore {
     val accounts: Flow<List<KeptAccount>>

@@ -96,6 +96,7 @@ class TvSettingsScreenTest {
                 gate = gate,
                 protectionStep = step,
                 onProtect = { calls += "protect" },
+                onChangeAddresses = { calls += "addresses" },
                 onChoosePin = { calls += "choosePin" },
                 onGatePin = { gatePins += it },
                 onSignIn = { calls += "signIn:$it" },
@@ -118,7 +119,7 @@ class TvSettingsScreenTest {
     @Test fun theFocusStartsOnTheFirstRow_andEveryRowIsReachable() {
         show()
         row(ROW_PROFILE).assertIsFocused()
-        listOf(ROW_PROTECT, ROW_SCREEN_OFF, ROW_CONNECTION, ROW_SIGN_OUT, ROW_ABOUT).forEach {
+        listOf(ROW_PROTECT, ROW_SCREEN_OFF, ROW_CONNECTION, ROW_ADDRESSES, ROW_SIGN_OUT, ROW_ABOUT).forEach {
             press(Key.DirectionDown)
             row(it).assertIsFocused()
         }
@@ -135,13 +136,15 @@ class TvSettingsScreenTest {
         press(Key.DirectionDown, times = 2)
         press(Key.DirectionCenter) // reconnect
         press(Key.DirectionDown)
+        press(Key.DirectionCenter) // addresses
+        press(Key.DirectionDown)
         press(Key.DirectionCenter) // sign out
         press(Key.DirectionDown)
         row(ROW_ABOUT).assertIsFocused()
         press(Key.DirectionCenter) // about: nothing to do, the focus stays
         row(ROW_ABOUT).assertIsFocused()
-        assertEquals(listOf("switch", "protect", "reconnect", "signOut"), calls)
-        press(Key.DirectionUp, times = 3)
+        assertEquals(listOf("switch", "protect", "reconnect", "addresses", "signOut"), calls)
+        press(Key.DirectionUp, times = 4)
         row(ROW_SCREEN_OFF).assertIsFocused()
         press(Key.DirectionCenter) // screen off: its choice opens
         rule.onNodeWithTag(TAG_SCREEN_OFF_DIALOG).assertExists()
@@ -205,7 +208,7 @@ class TvSettingsScreenTest {
 
     @Test fun signOut_onlyAfterTheQuestion_andTheFocusStartsOnCancel() {
         show()
-        press(Key.DirectionDown, times = 4)
+        press(Key.DirectionDown, times = 5)
         press(Key.DirectionCenter)
         assertEquals(listOf("signOut"), calls)
         signOut = SignOutStep.Confirm(unsynced = 0, downloadBytes = 0)
@@ -222,6 +225,15 @@ class TvSettingsScreenTest {
         rule.onNodeWithTag(TAG_SIGN_OUT_CANCEL).assertIsFocused()
         pressInDialog(Key.DirectionRight)
         rule.onNodeWithTag(TAG_SIGN_OUT_CONFIRM).assertIsFocused()
+        pressInDialog(Key.DirectionCenter)
+        assertEquals(listOf("confirmSignOut"), calls)
+    }
+
+    @Test fun signOut_failed_saysSo_andCanBeTriedAgain() {
+        signOut = SignOutStep.Failed(SignOutStep.Confirm(unsynced = 0, downloadBytes = 0))
+        show()
+        rule.onNodeWithTag(TAG_SIGN_OUT_FAILED).assertExists()
+        pressInDialog(Key.DirectionRight)
         pressInDialog(Key.DirectionCenter)
         assertEquals(listOf("confirmSignOut"), calls)
     }

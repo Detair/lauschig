@@ -18,11 +18,15 @@ import androidx.compose.material3.adaptive.layout.PaneAdaptedValue
 import androidx.compose.material3.adaptive.layout.PaneScaffoldDirective
 import androidx.compose.material3.adaptive.layout.ThreePaneScaffoldValue
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,7 +53,13 @@ import io.wolftown.lauschig.ui.nav.BrowseKind
 import io.wolftown.lauschig.ui.nav.Collection
 import io.wolftown.lauschig.ui.nav.ItemDetail
 import io.wolftown.lauschig.ui.nav.Library
+import io.wolftown.lauschig.ui.nav.Logbook
+import io.wolftown.lauschig.ui.logbook.LogbookRoute
 import io.wolftown.lauschig.ui.nav.Search
+import io.wolftown.lauschig.ui.nav.back
+import io.wolftown.lauschig.ui.nav.open
+import io.wolftown.lauschig.ui.nav.pagePopEnter
+import io.wolftown.lauschig.ui.nav.pagePopExit
 import io.wolftown.lauschig.ui.podcast.ItemDetailEntry
 import kotlinx.serialization.Serializable
 
@@ -149,6 +159,14 @@ fun ListDetailPane(
     paneGraph: NavGraphBuilder.(NavHostController) -> Unit = { appPaneGraph(it) },
 ) {
     val saved = host.savedStateHandle
+    // The list has two places, alone or beside the pane. Movable, it is the same list in both: turning a tablet keeps what
+    // the page remembers (scroll position, expanded sections, an open menu), also when the activity is made anew.
+    val currentList by rememberUpdatedState(list)
+    // Beside the pane the scaffold would keep what the list saves in a place of its own.
+    val savedState = LocalSaveableStateRegistry.current
+    val movableList = remember(savedState) {
+        movableContentOf<PaneOpener> { opener -> CompositionLocalProvider(LocalSaveableStateRegistry provides savedState) { currentList(opener) } }
+    }
     val close by remember(saved) { saved.getStateFlow(CLOSE, false) }.collectAsState()
     if (!twoPane) {
         // No pane to close: a request from the tab bar must not close a later pane's handed-over page.
@@ -162,11 +180,11 @@ fun ListDetailPane(
                 saved[GENERATION] = (saved.get<Int>(GENERATION) ?: 0) + 1
             }
         }
-        list(
+        movableList(
             PaneOpener(
-                openItem = { outer.navigate(ItemDetail(it)) },
-                openBrowse = { k, n -> outer.navigate(Browse(k, n)) },
-                openCollection = { outer.navigate(Collection(it)) },
+                openItem = { outer.open(host, ItemDetail(it)) },
+                openBrowse = { k, n -> outer.open(host, Browse(k, n)) },
+                openCollection = { outer.open(host, Collection(it)) },
             ),
         )
         return
@@ -202,10 +220,14 @@ fun ListDetailPane(
         ListDetailPaneScaffold(
             directive = directive,
             value = ThreePaneScaffoldValue(primary = PaneAdaptedValue.Expanded, secondary = PaneAdaptedValue.Expanded, tertiary = PaneAdaptedValue.Hidden),
-            listPane = { AnimatedPane(Modifier.preferredWidth(listShare).testTag("listPane")) { list(opener) } },
+            listPane = { AnimatedPane(Modifier.preferredWidth(listShare).testTag("listPane")) { movableList(opener) } },
             detailPane = {
                 AnimatedPane(Modifier.testTag("detailPane")) {
-                    NavHost(inner, startDestination = PaneEmpty) {
+                    NavHost(
+                        inner, startDestination = PaneEmpty,
+                        popEnterTransition = { pagePopEnter() }, popExitTransition = { pagePopExit() },
+                        predictivePopEnterTransition = { _ -> pagePopEnter() }, predictivePopExitTransition = { _ -> pagePopExit() },
+                    ) {
                         composable<PaneEmpty> { EmptyPane() }
                         paneGraph(inner)
                     }
@@ -241,21 +263,23 @@ fun AdoptOuterPageIntoPane(outer: NavHostController, twoPane: Boolean = remember
 
 /** The app's pages inside the detail pane; everything they open stays in the pane. */
 fun NavGraphBuilder.appPaneGraph(pane: NavHostController) {
-    composable<ItemDetail> {
+    composable<ItemDetail> { page ->
         ItemDetailEntry(
-            onBack = { pane.popBackStack() },
-            onOpenItem = { pane.navigate(ItemDetail(it)) },
-            onOpenBrowse = { kind, name -> pane.navigate(Browse(kind, name)) },
+            onBack = { pane.back(page) },
+            onOpenItem = { pane.open(page, ItemDetail(it)) },
+            onOpenBrowse = { kind, name -> pane.open(page, Browse(kind, name)) },
+            onOpenLogbook = { pane.open(page, Logbook(it)) },
         )
     }
-    composable<Browse> {
+    composable<Logbook> { page -> LogbookRoute(onBack = { pane.back(page) }) }
+    composable<Browse> { page ->
         BrowseRoute(
-            onBack = { pane.popBackStack() },
-            onOpenItem = { pane.navigate(ItemDetail(it)) },
-            onOpenBrowse = { kind, name -> pane.navigate(Browse(kind, name)) },
+            onBack = { pane.back(page) },
+            onOpenItem = { pane.open(page, ItemDetail(it)) },
+            onOpenBrowse = { kind, name -> pane.open(page, Browse(kind, name)) },
         )
     }
-    composable<Collection> { CollectionRoute(onBack = { pane.popBackStack() }, onOpenItem = { pane.navigate(ItemDetail(it)) }) }
+    composable<Collection> { page -> CollectionRoute(onBack = { pane.back(page) }, onOpenItem = { pane.open(page, ItemDetail(it)) }) }
 }
 
 @Composable

@@ -1,12 +1,13 @@
 package io.wolftown.lauschig.settings
 
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsOn
 import io.wolftown.lauschig.ui.LauschigTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -51,7 +52,29 @@ class SettingsScreenTest {
     @Test fun sleepChime_switch() {
         val chimes = mutableListOf<Boolean>()
         show(PlaybackPrefs(sleepChime = true), PlaybackPrefsActions(onSleepChime = { chimes += it }))
-        rule.onNodeWithTag("sleepChime").performScrollTo().assertIsSelected().performClick()
+        rule.onNodeWithTag("sleepChime").performScrollTo().assertIsOn().performClick()
         assertEquals(listOf(false), chimes)
+    }
+
+    @Test fun compressor_switch() {
+        val set = mutableListOf<Boolean>()
+        show(PlaybackPrefs(speechCompressor = true), PlaybackPrefsActions(onSpeechCompressor = { set += it }))
+        rule.onNodeWithTag("settingsCompressor").performScrollTo().assertIsOn().performClick()
+        assertEquals(listOf(false), set)
+    }
+
+    private fun show(state: SettingsUiState) = rule.setContent {
+        LauschigTheme { SettingsScreen(state, onBack = {}, onOpenCleanup = {}, onNextVolume = {}, onWifiOnly = {}, onCleanupReminder = {}) }
+    }
+
+    @Test fun choicesWithoutEffect_sayWhichSwitchTheyNeed() {
+        show(SettingsUiState(missingVolumes = false, downloadOnPlay = false))
+        rule.onNodeWithText("Only with “Add missing volumes from Audible” switched on.").assertExists()
+        rule.onNodeWithText("Only with “Download when playing” switched on.").assertExists()
+    }
+
+    @Test fun choicesWithEffect_haveTheirUsualHint() {
+        show(SettingsUiState(missingVolumes = true, downloadOnPlay = true))
+        rule.onNodeWithText("Only with", substring = true).assertDoesNotExist()
     }
 }

@@ -7,7 +7,6 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
-import android.os.Build
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -73,20 +72,26 @@ class AndroidNetworkInfo @Inject constructor(
         )
     }
 
+    override fun networkId(): Long? = cm.activeNetwork?.networkHandle
+
+    override fun wifiId(): Long? {
+        // allNetworks is deprecated for callbacks, but a one-off look at the current networks is what this needs.
+        @Suppress("DEPRECATION")
+        return cm.allNetworks.firstOrNull { network ->
+            val caps = cm.getNetworkCapabilities(network) ?: return@firstOrNull false
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) && !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+        }?.networkHandle
+    }
+
     /** Only called when SSID binding is active. Returns null without permission or when not on Wi-Fi. */
     @Suppress("DEPRECATION")
     override suspend fun currentSsid(): String? {
-        if (!hasWifiPermission()) return null
+        // Android counts the Wi-Fi's name as a location and gives it only with the precise one.
+        val allowed = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (!allowed) return null
         val wm = context.applicationContext.getSystemService(WifiManager::class.java) ?: return null
         val ssid = wm.connectionInfo?.ssid ?: return null
         if (ssid == WifiManager.UNKNOWN_SSID) return null
         return ssid.removeSurrounding("\"").ifEmpty { null }
-    }
-
-    private fun hasWifiPermission(): Boolean {
-        fun granted(p: String) =
-            ContextCompat.checkSelfPermission(context, p) == PackageManager.PERMISSION_GRANTED
-        return granted(Manifest.permission.ACCESS_FINE_LOCATION) ||
-            (Build.VERSION.SDK_INT >= 33 && granted(Manifest.permission.NEARBY_WIFI_DEVICES))
     }
 }

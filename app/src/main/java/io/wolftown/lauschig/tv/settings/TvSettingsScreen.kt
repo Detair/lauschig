@@ -13,10 +13,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -29,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -45,41 +48,42 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Button
 import androidx.tv.material3.Icon
 import androidx.tv.material3.ListItem
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Text
-import io.wolftown.lauschig.R
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.wolftown.lauschig.BuildConfig
+import io.wolftown.lauschig.R
+import io.wolftown.lauschig.account.ProfileLockKind
 import io.wolftown.lauschig.connection.ConnectionState
 import io.wolftown.lauschig.connection.ReconnectState
 import io.wolftown.lauschig.settings.AccountSectionViewModel
-import io.wolftown.lauschig.tv.TvSettingsStore
-import io.wolftown.lauschig.tv.rememberTvSettings
-import io.wolftown.lauschig.ui.AppViewModel
-import io.wolftown.lauschig.ui.connection.ConnectionStatusViewModel
-import io.wolftown.lauschig.ui.profiles.ProfilesViewModel
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
-import io.wolftown.lauschig.account.ProfileLockKind
 import io.wolftown.lauschig.settings.SignOutStep
 import io.wolftown.lauschig.tv.HoldsAQuestion
 import io.wolftown.lauschig.tv.TvDimens
-import io.wolftown.lauschig.tv.nav.KeepRailClosed
+import io.wolftown.lauschig.tv.TvSettingsStore
 import io.wolftown.lauschig.tv.common.requestFocusWhenPlaced
+import io.wolftown.lauschig.tv.nav.KeepRailClosed
 import io.wolftown.lauschig.tv.nav.LocalRailHasFocus
 import io.wolftown.lauschig.tv.profiles.PinPage
 import io.wolftown.lauschig.tv.profiles.TvPinPad
 import io.wolftown.lauschig.tv.profiles.TvSignInDialogs
+import io.wolftown.lauschig.tv.rememberTvSettings
+import io.wolftown.lauschig.ui.AppViewModel
+import io.wolftown.lauschig.tv.common.reconnectText
 import io.wolftown.lauschig.ui.common.AnnouncedLine
+import io.wolftown.lauschig.ui.common.rememberLocalNetworkRequest
+import io.wolftown.lauschig.ui.connection.ConnectionStatusViewModel
 import io.wolftown.lauschig.ui.profiles.GatePrompt
+import io.wolftown.lauschig.ui.profiles.ProfilesViewModel
 import io.wolftown.lauschig.ui.profiles.ProtectionStep
 import io.wolftown.lauschig.ui.profiles.label
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 
 /** A row is tagged with this plus its key ([ROW_PROFILE] …). */
 internal const val TAG_SETTINGS_ROW = "tvSettings:"
@@ -87,6 +91,8 @@ internal const val ROW_PROFILE = "profile"
 internal const val ROW_PROTECT = "protect"
 internal const val ROW_SCREEN_OFF = "screenOff"
 internal const val ROW_CONNECTION = "connection"
+internal const val ROW_ADDRESSES = "addresses"
+internal const val ROW_LOCAL_NETWORK = "localNetwork"
 internal const val ROW_SIGN_OUT = "signOut"
 internal const val ROW_ABOUT = "about"
 
@@ -104,6 +110,7 @@ internal const val TAG_SIGN_OUT_DIALOG = "tvSignOutDialog"
 internal const val TAG_SIGN_OUT_CONFIRM = "tvSignOutConfirm"
 internal const val TAG_SIGN_OUT_CANCEL = "tvSignOutCancel"
 internal const val TAG_SIGN_OUT_UNSYNCED = "tvSignOutUnsynced"
+internal const val TAG_SIGN_OUT_FAILED = "tvSignOutFailed"
 internal const val TAG_RECONNECT_RESULT = "tvReconnectResult"
 internal const val TAG_NEW_PIN_SAVING = "tvNewPinSaving"
 
@@ -124,6 +131,8 @@ data class TvSettingsState(
     val versionCode: Int,
     /** "Reconnect" ran or runs: its result is said once more, also when the connection was up before. */
     val reconnect: ReconnectState? = null,
+    /** Android 17+: the server is in the home network, and the app may not go there. */
+    val localNetworkBlocked: Boolean = false,
 ) {
     /** As on the phone: one profile needs no protection, but one that has it can still take it off. */
     val showsProtection: Boolean get() = moreProfiles || protection != ProfileLockKind.NONE
@@ -158,6 +167,8 @@ fun TvSettingsScreen(
     onGatePin: (String) -> Unit = {},
     onSignIn: (serverId: String) -> Unit = {},
     onCancelProtection: () -> Unit = {},
+    onAllowLocalNetwork: () -> Unit = {},
+    onChangeAddresses: () -> Unit = {},
 ) {
     var choosingScreenOff by rememberSaveable { mutableStateOf(false) }
     // A PIN or protection step: requests from outside (voice, the player) wait for it, and the rail stays shut while a PIN is typed.
@@ -168,7 +179,7 @@ fun TvSettingsScreen(
     when {
         gate is GatePrompt.Pin -> PinPage(gate, onGatePin, onCancelProtection, onForgot = { onSignIn(gate.row.serverId) })
         protectionStep is ProtectionStep.NewPin -> NewPinPage(protectionStep, onSetPin, onCancelProtection)
-        else -> SettingsRows(state, rowFocus, onSwitchProfile, onProtect, onScreenOffRow = { choosingScreenOff = true }, onReconnect, onSignOut)
+        else -> SettingsRows(state, rowFocus, onSwitchProfile, onProtect, onScreenOffRow = { choosingScreenOff = true }, onReconnect, onSignOut, onAllowLocalNetwork, onChangeAddresses)
     }
     TvSignInDialogs(gate, onSignIn, onCancelProtection)
     (protectionStep as? ProtectionStep.Choose)?.let { ProtectDialog(it, onChoosePin, onRemovePin, onCancelProtection) }
@@ -188,12 +199,13 @@ fun TvSettingsScreen(
 /**
  * The settings page's data. The account and the sign-out come from the phone's account section, the protection from the
  * profiles, the connection from the app and the connection status ("Reconnect"), "screen off" from the TV's own settings.
- * [onSwitchProfile] opens "who is listening?"; [onSignIn] the sign-in of an account (the way of a forgotten PIN).
+ * [onSwitchProfile] opens "who is listening?"; [onChangeAddresses] the form for the server's addresses; [onSignIn] the sign-in of an account (the way of a forgotten PIN).
  */
 @Composable
 fun TvSettingsRoute(
     onSwitchProfile: () -> Unit,
     onSignIn: (serverId: String) -> Unit,
+    onChangeAddresses: () -> Unit,
     app: AppViewModel = hiltViewModel(),
     account: AccountSectionViewModel = hiltViewModel(),
     profiles: ProfilesViewModel = hiltViewModel(),
@@ -211,6 +223,7 @@ fun TvSettingsRoute(
     val screenOff by settings.screenOffMinutes.collectAsStateWithLifecycle(TvSettingsStore.DEFAULT_SCREEN_OFF_MINUTES)
     val scope = rememberCoroutineScope()
     val cancelProtection = { endProtection(profiles) }
+    val allowLocalNetwork = rememberLocalNetworkRequest(orSettings = true, onAnswered = connection::localNetworkAnswered)
     TvSettingsScreen(
         state = TvSettingsState(
             profileName = info?.username,
@@ -218,6 +231,7 @@ fun TvSettingsRoute(
             online = online is ConnectionState.Online,
             checking = firstCheck || status.reconnect == ReconnectState.Running,
             reconnect = status.reconnect,
+            localNetworkBlocked = status.localNetworkBlocked,
             protection = rows?.firstOrNull { it.active }?.protection ?: ProfileLockKind.NONE,
             moreProfiles = (rows?.size ?: 0) > 1,
             screenOffMinutes = screenOff,
@@ -230,6 +244,8 @@ fun TvSettingsRoute(
         onRemovePin = { profiles.chooseProtection(ProfileLockKind.NONE) },
         onScreenOff = screenOffSetter(settings, scope),
         onReconnect = connection::reconnect,
+        onAllowLocalNetwork = allowLocalNetwork,
+        onChangeAddresses = onChangeAddresses,
         onSignOut = account::startSignOut,
         onConfirmSignOut = account::confirm,
         onCancelSignOut = account::cancel,
@@ -275,6 +291,8 @@ private fun SettingsRows(
     onScreenOffRow: () -> Unit,
     onReconnect: () -> Unit,
     onSignOut: () -> Unit,
+    onAllowLocalNetwork: () -> Unit,
+    onChangeAddresses: () -> Unit,
 ) {
     val connectionStatus = stringResource(
         when {
@@ -301,6 +319,12 @@ private fun SettingsRows(
             trailing = stringResource(R.string.connection_reconnect),
             onClick = onReconnect,
         ),
+        SettingsRow(ROW_ADDRESSES, Icons.Rounded.Edit, stringResource(R.string.address_change_title), stringResource(R.string.address_change_hint), onClick = onChangeAddresses)
+            .takeIf { state.host != null },
+        SettingsRow(
+            ROW_LOCAL_NETWORK, Icons.Rounded.Warning, stringResource(R.string.connection_local_network), stringResource(R.string.connection_local_network_hint),
+            onClick = onAllowLocalNetwork,
+        ).takeIf { state.localNetworkBlocked },
         SettingsRow(ROW_SIGN_OUT, Icons.AutoMirrored.Rounded.Logout, stringResource(R.string.sign_out), stringResource(R.string.tv_settings_sign_out_hint), onClick = onSignOut),
         // Nothing to do here, but in the list like the rest, so that the version is read out when the focus reaches it.
         SettingsRow(
@@ -347,11 +371,7 @@ private fun SettingsRows(
             if (row.key == ROW_CONNECTION) {
                 // Always there, so that a new result is read out (AnnouncedLine), even if the line above did not change.
                 AnnouncedLine(
-                    when (val r = state.reconnect) {
-                        null -> null
-                        ReconnectState.Running -> stringResource(R.string.connection_reconnecting)
-                        is ReconnectState.Done -> stringResource(if (r.online) R.string.connection_reconnect_online else R.string.tv_settings_reconnect_offline)
-                    },
+                    reconnectText(state.reconnect),
                     tag = TAG_RECONNECT_RESULT,
                     modifier = Modifier.widthIn(max = 720.dp).padding(start = 72.dp),
                     style = MaterialTheme.typography.bodyMedium,
@@ -371,7 +391,7 @@ private fun screenOffText(minutes: Int): String =
 @Composable
 private fun ScreenOffDialog(current: Int, onChoose: (Int) -> Unit, onCancel: () -> Unit) {
     // A value the TV no longer offers: the focus on the default, which is where most people want to be.
-    val start = SCREEN_OFF_CHOICES.indexOf(current).takeIf { it >= 0 } ?: SCREEN_OFF_CHOICES.indexOf(DEFAULT_CHOICE)
+    val start = SCREEN_OFF_CHOICES.indexOf(current).takeIf { it >= 0 } ?: SCREEN_OFF_CHOICES.indexOf(TvSettingsStore.DEFAULT_SCREEN_OFF_MINUTES)
     val focus = remember { FocusRequester() }
     AlertDialog(
         onDismissRequest = onCancel,
@@ -405,8 +425,6 @@ private fun ScreenOffDialog(current: Int, onChoose: (Int) -> Unit, onCancel: () 
         modifier = Modifier.testTag(TAG_SCREEN_OFF_DIALOG),
     )
 }
-
-private const val DEFAULT_CHOICE = 5
 
 /** After the current protection was passed: set (or change) the PIN, or take it off. The device lock is not offered (TV spec E12). */
 @Composable
@@ -521,6 +539,10 @@ private fun SignOutDialog(step: SignOutStep, host: String?, onConfirm: () -> Uni
             when (step) {
                 SignOutStep.Checking -> Busy(stringResource(R.string.sign_out_syncing))
                 SignOutStep.SigningOut -> Busy(null)
+                is SignOutStep.Failed -> Text(
+                    stringResource(R.string.sign_out_failed), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.testTag(TAG_SIGN_OUT_FAILED),
+                )
                 is SignOutStep.Confirm -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
                         if (host.isNullOrBlank()) stringResource(R.string.tv_sign_out_message_no_host) else stringResource(R.string.sign_out_message, host),
@@ -540,8 +562,8 @@ private fun SignOutDialog(step: SignOutStep, host: String?, onConfirm: () -> Uni
             }
         },
         confirmButton = {
-            Button(onClick = onConfirm, enabled = step is SignOutStep.Confirm, modifier = Modifier.testTag(TAG_SIGN_OUT_CONFIRM)) {
-                Text(stringResource(R.string.sign_out_confirm))
+            Button(onClick = onConfirm, enabled = step is SignOutStep.Confirm || step is SignOutStep.Failed, modifier = Modifier.testTag(TAG_SIGN_OUT_CONFIRM)) {
+                Text(stringResource(if (step is SignOutStep.Failed) R.string.detail_download_retry else R.string.sign_out_confirm))
             }
         },
         dismissButton = {

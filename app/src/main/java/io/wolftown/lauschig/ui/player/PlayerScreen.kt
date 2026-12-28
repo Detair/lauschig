@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Pause
@@ -35,7 +37,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -64,18 +65,21 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.wolftown.lauschig.R
 import io.wolftown.lauschig.local.DeviceLibrary
 import io.wolftown.lauschig.playback.PlayableKey
 import io.wolftown.lauschig.settings.RemainingTime
+import io.wolftown.lauschig.ui.common.AppMessageSnackbar
+import io.wolftown.lauschig.ui.common.AppMessagesHolder
 import io.wolftown.lauschig.ui.common.CoverArt
 import io.wolftown.lauschig.ui.common.CoverShapes
 import io.wolftown.lauschig.ui.common.DownloadIconButton
@@ -85,28 +89,33 @@ import io.wolftown.lauschig.ui.common.LocalBackdropReach
 import io.wolftown.lauschig.ui.common.LocalServerBaseUrl
 import io.wolftown.lauschig.ui.common.ProgressMenuButton
 import io.wolftown.lauschig.ui.common.QuickDownload
+import io.wolftown.lauschig.ui.common.ScrollingSheet
 import io.wolftown.lauschig.ui.common.coverModel
 import io.wolftown.lauschig.ui.detail.rememberNotificationPermissionOnce
 import io.wolftown.lauschig.ui.extras.BookmarksContent
-import io.wolftown.lauschig.ui.extras.HistoryContent
+import io.wolftown.lauschig.ui.extras.LogbookContent
 import io.wolftown.lauschig.ui.extras.QueueContent
+import io.wolftown.lauschig.ui.theme.Spacing
 import io.wolftown.lauschig.ui.theme.TINT_FADE_MS
 import io.wolftown.lauschig.ui.theme.controlColorOn
 import io.wolftown.lauschig.ui.theme.coverTintTarget
-import kotlinx.coroutines.delay
 import java.text.NumberFormat
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 @Composable
 fun PlayerRoute(
     onClose: () -> Unit,
     onOpenDetails: (itemId: String) -> Unit,
     modifier: Modifier = Modifier,
+    /** The listening log page, filtered to the playing title (its playable key). */
+    onOpenLogbook: (key: String) -> Unit = {},
     viewModel: PlayerViewModel = hiltViewModel(),
     actions: ItemActionsViewModel = hiltViewModel(),
     comfortViewModel: ComfortViewModel = hiltViewModel(),
+    messages: AppMessagesHolder = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val comfort by comfortViewModel.state.collectAsStateWithLifecycle()
@@ -117,9 +126,12 @@ fun PlayerRoute(
         state, onClose, modifier,
         // The player's id is the playable key; details open on the library item (the podcast for an episode).
         onOpenDetails = { itemId?.let { onOpenDetails(PlayableKey.parse(it).libraryItemId) } },
+        onOpenLogbook = { itemId?.let(onOpenLogbook) },
         download = download,
         onDownload = { itemId?.let { actions.download(it); askNotifications() } },
         onDeleteDownload = { itemId?.let(actions::deleteDownload) },
+        onPauseDownload = { itemId?.let(actions::pauseDownload) },
+        onDownloadOverMobile = { itemId?.let(actions::downloadOverMobile) },
         topActions = { itemId?.let { ProgressMenuButton(it, viewModel = actions) } },
         castControl = { CastControl(itemId) },
         finished = { itemId?.let { FinishedCard(it, { id -> onOpenDetails(PlayableKey.parse(id).libraryItemId) }, Modifier.padding(vertical = 8.dp), viewModel = actions) } },
@@ -134,7 +146,8 @@ fun PlayerRoute(
         contents = PlayerContents(
             queue = { done -> QueueContent(done) },
             bookmarks = { done -> itemId?.let { BookmarksContent(it, state.chapterStartSec + state.chapterPositionSec, done) } },
-            history = { done -> itemId?.let { HistoryContent(it, done) } },
+            history = { done -> itemId?.let { key -> LogbookContent(key, done, onShowAll = { done(); onOpenLogbook(key) }) } },
+            messages = { host -> AppMessageSnackbar(messages.messages, host) },
         ),
         comfort = {
             ComfortButtons(
@@ -213,9 +226,13 @@ fun PlayerScreen(
     onChapter: (Int) -> Unit = {},
     onSpeed: (Float) -> Unit = {},
     onOpenDetails: () -> Unit = {},
+    /** The listening log of the playing title (the top bar's log button). */
+    onOpenLogbook: () -> Unit = {},
     download: QuickDownload = QuickDownload.None,
     onDownload: () -> Unit = {},
     onDeleteDownload: () -> Unit = {},
+    onPauseDownload: () -> Unit = {},
+    onDownloadOverMobile: () -> Unit = {},
     topActions: @Composable () -> Unit = {},
     /** The Cast button ([CastControl]); it also starts Cast when the player opens, so it is there with or without a title. */
     castControl: @Composable () -> Unit = {},
@@ -268,12 +285,18 @@ fun PlayerScreen(
             }
             castControl()
             if (state.itemId != null) {
-                if (!DeviceLibrary.isLocalKey(state.itemId)) DownloadIconButton(download, onDownload = onDownload, onDelete = onDeleteDownload)
+                if (!DeviceLibrary.isLocalKey(state.itemId)) {
+                    DownloadIconButton(download, onDownload = onDownload, onDelete = onDeleteDownload, onPause = onPauseDownload, onMobile = onDownloadOverMobile)
+                }
+                IconButton(onClick = onOpenLogbook, modifier = Modifier.testTag("playerLogbook")) {
+                    Icon(Icons.Rounded.History, stringResource(R.string.logbook_open))
+                }
                 IconButton(onClick = onOpenDetails, modifier = Modifier.testTag("playerDetails")) { Icon(Icons.Rounded.Info, detailsLabel) }
                 topActions()
             }
         }
     }
+    val coverLabel = stringResource(R.string.cover_of, state.title)
     val cover: @Composable () -> Unit = {
         CoverArt(
             art, state.title,
@@ -281,6 +304,7 @@ fun PlayerScreen(
                 .shadow(16.dp, CoverShapes.Player, ambientColor = CoverShadow, spotColor = CoverShadow)
                 .clip(CoverShapes.Player)
                 .clickable(onClickLabel = detailsLabel, onClick = onOpenDetails)
+                .semantics { contentDescription = coverLabel }
                 .testTag("playerCover"),
             shape = CoverShapes.Player,
             initialsStyle = MaterialTheme.typography.displaySmall,
@@ -347,7 +371,7 @@ fun PlayerScreen(
                 value = dragging ?: pending ?: state.chapterProgress,
                 onValueChange = { dragging = it },
                 onValueChangeFinished = { dragging?.let { onSeekInChapter(it); pending = it }; dragging = null },
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp).semantics { contentDescription = sliderLabel }.testTag("chapterSlider"),
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = sliderLabel }.testTag("chapterSlider"),
             )
             // Two timestamps: the chapter's elapsed time on the left, the time left on the right – of the chapter or of
             // the whole book, a tap switches (and is kept). Without chapters both are the book's: no word, no switch. Both
@@ -375,7 +399,7 @@ fun PlayerScreen(
                         .clip(MaterialTheme.shapes.small)
                         .then(if (split) Modifier.clickable(onClickLabel = toggleLabel, role = Role.Button, onClick = onToggleRemaining) else Modifier)
                         .semantics(mergeDescendants = true) { contentDescription = description }
-                        .heightIn(min = 40.dp)
+                        .heightIn(min = 48.dp)
                         .padding(start = 8.dp)
                         .testTag("remaining"),
                     verticalAlignment = Alignment.CenterVertically,
@@ -394,7 +418,8 @@ fun PlayerScreen(
         }
     }
     val controls: @Composable () -> Unit = {
-        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+        // No gap above: the timestamps' touch target already brings one.
+        Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onPrevious, enabled = hasChapters, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.Rounded.SkipPrevious, stringResource(R.string.player_previous_chapter), Modifier.size(32.dp))
             }
@@ -519,7 +544,9 @@ fun PlayerScreen(
     }
 
     if (showSpeed) {
-        ModalBottomSheet(onDismissRequest = { showSpeed = false }) { SpeedSheet(state.speed, onSpeed, casting = state.castDevice != null) }
+        ScrollingSheet(stringResource(R.string.player_speed_title), onDismiss = { showSpeed = false }, contentPadding = Spacing.l) {
+            SpeedControls(state.speed, onSpeed, casting = state.castDevice != null)
+        }
     }
     contentsTab?.let { tab ->
         ContentsSheet(tab, state.chapters, onChapter, contents, onDismiss = { contentsTab = null }, titleKey = state.itemId)
@@ -582,11 +609,11 @@ private fun CoverFitColumn(
 }
 
 @Composable
-private fun SpeedSheet(speed: Float, onSpeed: (Float) -> Unit, casting: Boolean) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
-        Text(stringResource(R.string.player_speed_title), style = MaterialTheme.typography.titleMedium)
+internal fun SpeedControls(speed: Float, onSpeed: (Float) -> Unit, casting: Boolean = false) {
+    val name = stringResource(R.string.player_speed_title)
+    Column(Modifier.fillMaxWidth()) {
         Text(formatSpeed(speed), style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(vertical = 8.dp).testTag("speedValue"))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PlayerViewModel.PRESETS.forEach { p ->
                 FilterChip(selected = speed == p, onClick = { onSpeed(p) }, label = { Text(formatSpeed(p)) }, modifier = Modifier.testTag("preset$p"))
             }
@@ -597,7 +624,8 @@ private fun SpeedSheet(speed: Float, onSpeed: (Float) -> Unit, casting: Boolean)
             onValueChange = onSpeed,
             valueRange = PlayerViewModel.MIN_SPEED..PlayerViewModel.MAX_SPEED,
             steps = steps,
-            modifier = Modifier.testTag("speedSlider"),
+            // TalkBack: what it is and "1,35×" instead of a percentage of the range.
+            modifier = Modifier.semantics { contentDescription = name; stateDescription = formatSpeed(speed) }.testTag("speedSlider"),
         )
         if (casting) {
             Text(

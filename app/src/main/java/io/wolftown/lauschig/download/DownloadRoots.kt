@@ -1,10 +1,9 @@
 package io.wolftown.lauschig.download
 
+import io.wolftown.lauschig.scope.guardedScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import java.io.File
@@ -88,7 +87,7 @@ class VolumeDownloadRoots(
         private val loaded = CompletableDeferred<Unit>()
 
         init {
-            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            guardedScope(Dispatchers.IO).launch {
                 // Whatever goes wrong reading the store, no download may wait for it: they go to the internal storage.
                 try {
                     storagePath.collect { value = it; loaded.complete(Unit) }

@@ -11,7 +11,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -60,5 +59,5 @@ class NextVolumePrefetcher @Inject constructor(
 suspend fun nextVolume(items: ItemDao, serverId: String, itemId: String) = items.get(serverId, itemId)?.let { cur ->
     val name = cur.seriesName?.takeIf { it.isNotBlank() } ?: return@let null
     val key = cur.seriesSortKey ?: return@let null
-    items.nextInSeries(serverId, name, key)
+    items.nextInSeries(serverId, cur.libraryId, name, key)
 }

@@ -12,6 +12,7 @@ plugins {
 android {
     namespace = "io.wolftown.lauschig.core.database"
     compileSdk = 37
+    compileSdkMinor = 1 // as :app
 
     defaultConfig {
         minSdk = 28
@@ -46,8 +47,6 @@ room {
 
 dependencies {
     api(project(":core:model"))
-    // BookmarkDao.mergeFromServer takes the server's BookmarkDto list.
-    api(project(":abs-api"))
 
     api(libs.androidx.room.runtime)
     api(libs.androidx.room.ktx)
@@ -60,5 +59,4 @@ dependencies {
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.turbine)
     testImplementation(libs.kotlinx.coroutines.test)
-    testImplementation(libs.androidx.room.testing)
 }

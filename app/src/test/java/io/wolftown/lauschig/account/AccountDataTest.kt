@@ -119,7 +119,7 @@ class AccountDataTest {
         }
         // Device-library rows without a serverId column (folders, scan results) are not account data either.
         sql().execSQL("INSERT INTO local_folders (uri, name, addedAt, lastScanAt) VALUES ('content://t', 'Hörbücher', 1, 1)")
-        sql().execSQL("INSERT INTO local_titles (id, folderUri, groupKey, relativePath, signature, scannedAt) VALUES ('local:x', 'content://t', 'g', 'p', 's', 1)")
+        sql().execSQL("INSERT INTO local_titles (id, folderUri, groupKey, relativePath, signature) VALUES ('local:x', 'content://t', 'g', 'p', 's')")
 
         data.purge(a)
 

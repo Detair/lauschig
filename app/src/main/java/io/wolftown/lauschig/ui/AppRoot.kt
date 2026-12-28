@@ -12,7 +12,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hasRoute
 import io.wolftown.lauschig.AppPages
@@ -21,10 +22,16 @@ import io.wolftown.lauschig.connection.ConnectionState
 import io.wolftown.lauschig.links.LinkTarget
 import io.wolftown.lauschig.links.LinkViewModel
 import io.wolftown.lauschig.settings.Appearance
+import io.wolftown.lauschig.settings.TopLevelTab
 import io.wolftown.lauschig.ui.adaptive.rememberNavigationRail
+import io.wolftown.lauschig.ui.common.AppMessageSnackbar
+import io.wolftown.lauschig.ui.common.AppMessagesHolder
+import io.wolftown.lauschig.ui.common.LocalNetworkQuestion
+import io.wolftown.lauschig.ui.common.LocalNetworkViewModel
 import io.wolftown.lauschig.ui.common.LocalOfflineDimming
 import io.wolftown.lauschig.ui.common.LocalServerBaseUrl
 import io.wolftown.lauschig.ui.common.PositionJumpSnackbar
+import io.wolftown.lauschig.ui.common.PositionJumpViewModel
 import io.wolftown.lauschig.ui.nav.AccountPages
 import io.wolftown.lauschig.ui.nav.AccountPagesScope
 import io.wolftown.lauschig.ui.nav.AppNavHost
@@ -33,6 +40,7 @@ import io.wolftown.lauschig.ui.nav.BrowseKind
 import io.wolftown.lauschig.ui.nav.Cleanup
 import io.wolftown.lauschig.ui.nav.ConnectionStatus
 import io.wolftown.lauschig.ui.nav.ItemDetail
+import io.wolftown.lauschig.ui.nav.Logbook
 import io.wolftown.lauschig.ui.nav.Player
 import io.wolftown.lauschig.ui.nav.PlayerOverlay
 import io.wolftown.lauschig.ui.nav.Setup
@@ -43,6 +51,7 @@ import io.wolftown.lauschig.ui.nav.isOnSetup
 import io.wolftown.lauschig.ui.nav.isOnYearReview
 import io.wolftown.lauschig.ui.nav.navigateToTab
 import io.wolftown.lauschig.ui.nav.openDetailsFromPlayer
+import io.wolftown.lauschig.ui.nav.openSearch
 import io.wolftown.lauschig.ui.nav.rememberPlayerLayer
 import io.wolftown.lauschig.ui.nav.route
 import io.wolftown.lauschig.ui.nav.underPlayer
@@ -57,9 +66,7 @@ import io.wolftown.lauschig.ui.profiles.profileOutcomeText
 import io.wolftown.lauschig.ui.setup.SsoReturnViewModel
 import io.wolftown.lauschig.whatsnew.WhatsNewSheet
 import io.wolftown.lauschig.whatsnew.WhatsNewViewModel
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
 /** What to do with a request from outside (a notification, a widget tap, a link) right now. */
 enum class IncomingGate { WAIT, DROP, OPEN }
@@ -73,9 +80,6 @@ fun incomingGate(signedIn: Boolean?): IncomingGate = when (signedIn) {
     false -> IncomingGate.DROP
     true -> IncomingGate.OPEN
 }
-
-/** How long a widget tap waits for the service's title before it stays on the start screen. */
-private const val PLAYER_OPEN_WAIT_MS = 2_000L
 
 /** Wires ViewModel state, navigation and the shell together; hosts the mini player above the bottom bar. */
 @Composable
@@ -93,6 +97,9 @@ fun AppRoot(
     onOpenHandled: () -> Unit = {},
     linkRequest: String? = null,
     onLinkHandled: () -> Unit = {},
+    /** Words to open the search with (a voice request that found nothing to play). */
+    searchRequest: String? = null,
+    onSearchHandled: () -> Unit = {},
     links: LinkViewModel = hiltViewModel(),
     whatsNew: WhatsNewViewModel = hiltViewModel(),
     previousAccount: PreviousAccountViewModel = hiltViewModel(),
@@ -100,8 +107,12 @@ fun AppRoot(
     pagesScope: AccountPagesScope = hiltViewModel(),
     profiles: ProfilesViewModel = hiltViewModel(),
     ssoReturn: SsoReturnViewModel = hiltViewModel(),
+    localNetwork: LocalNetworkViewModel = hiltViewModel(),
     /** An account is signed in (null: not read yet); false while running = signed out, only the sign-in is left. */
     signedIn: Boolean? = null,
+    logbookJumps: io.wolftown.lauschig.ui.logbook.LogbookJumpsHolder = hiltViewModel(),
+    appMessages: AppMessagesHolder = hiltViewModel(),
+    jumps: PositionJumpViewModel = hiltViewModel(),
 ) {
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
@@ -138,9 +149,7 @@ fun AppRoot(
                             onOpenHandled()
                         }
                         MainActivity.OPEN_PLAYER -> {
-                            // From the widget: the service may hold a title the app has not seen yet (it was started from the widget).
-                            viewModel.player.adoptFromService()
-                            val loaded = withTimeoutOrNull(PLAYER_OPEN_WAIT_MS) { viewModel.player.state.first { it.itemId != null } } != null
+                            val loaded = viewModel.awaitLoadedTitle()
                             if (loaded && navController.currentDestination?.hasRoute<Setup>() != true) navController.navigate(Player) { launchSingleTop = true }
                             onOpenHandled()
                         }
@@ -160,6 +169,20 @@ fun AppRoot(
                         is LinkTarget.Message -> scope.launch { snackbarHost.showSnackbar(resources.getString(target.text)) }
                     }
                     onLinkHandled()
+                }
+
+                LaunchedEffect(searchRequest, signedIn) {
+                    val words = searchRequest ?: return@LaunchedEffect
+                    when (incomingGate(signedIn)) {
+                        IncomingGate.WAIT -> return@LaunchedEffect
+                        IncomingGate.DROP -> Unit
+                        // Not over a sign-in that is open on top of the app (another profile).
+                        IncomingGate.OPEN -> if (navController.currentDestination?.hasRoute<Setup>() != true) {
+                            navController.closePlayer()
+                            navController.openSearch(words)
+                        }
+                    }
+                    onSearchHandled()
                 }
 
                 // Back from the browser with no form there to take it (a process death and no saved page): one opens for it.
@@ -225,7 +248,10 @@ fun AppRoot(
                     snackbarHostState = snackbarHost,
                     onClose = navController::closePlayer,
                 ) {
-                    PlayerRoute(onClose = navController::closePlayer, onOpenDetails = navController::openDetailsFromPlayer)
+                    PlayerRoute(
+                        onClose = navController::closePlayer, onOpenDetails = navController::openDetailsFromPlayer,
+                        onOpenLogbook = { navController.navigate(Logbook(it)) { launchSingleTop = true } },
+                    )
                 }
                 // Once after an update (never on a first install or over the sign-in).
                 val news by whatsNew.pending.collectAsStateWithLifecycle()
@@ -235,6 +261,13 @@ fun AppRoot(
                 val deletingPrevious by previousAccount.deleting.collectAsStateWithLifecycle()
                 val previousFailed by previousAccount.deleteFailed.collectAsStateWithLifecycle()
                 previous?.let { if (!onSetup) PreviousAccountDialog(it, deletingPrevious, previousAccount::delete, previousAccount::keep, previousFailed) }
+                // Android 17+: an account from before the update, or a server that turns out to be at home. One question at a time.
+                LifecycleResumeEffect(localNetwork) {
+                    localNetwork.onResumed()
+                    onPauseOrDispose {}
+                }
+                val askLocalNetwork by localNetwork.question.collectAsStateWithLifecycle()
+                if (askLocalNetwork && !onSetup && news.isEmpty() && previous == null) LocalNetworkQuestion(localNetwork::answered)
                 ProfilesHost(
                     profiles,
                     open = profilesOpen,
@@ -255,7 +288,9 @@ fun AppRoot(
                     profiles.shown(outcome)
                 }
             }
-            PositionJumpSnackbar(viewModel.jumpBus, viewModel.player, serverId, snackbarHost)
+            PositionJumpSnackbar(viewModel.jumpBus, viewModel.player, serverId, snackbarHost, jumps::titleOf, jumps::goBack)
+            io.wolftown.lauschig.ui.logbook.LogbookJumpSnackbar(logbookJumps.jumps, snackbarHost)
+            AppMessageSnackbar(appMessages.messages, snackbarHost)
             downloadPrompt?.let {
                 DownloadPromptDialog(it, viewModel::answerMetered, viewModel::answerContention, viewModel::dismissPrompt)
             }

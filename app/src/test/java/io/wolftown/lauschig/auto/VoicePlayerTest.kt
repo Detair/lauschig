@@ -12,14 +12,13 @@ import io.wolftown.lauschig.db.LauschigDatabase
 import io.wolftown.lauschig.net.ApiProvider
 import io.wolftown.lauschig.net.FakeAccountStore
 import io.wolftown.lauschig.playback.FakeLastPlayedStore
+import io.wolftown.lauschig.playback.IdlePlayer
 import io.wolftown.lauschig.playback.LastTitleStarter
-import io.wolftown.lauschig.playback.PlayerController
-import io.wolftown.lauschig.playback.PlayerUiState
+import io.wolftown.lauschig.scope.guardedScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -41,22 +40,15 @@ class VoicePlayerTest {
     private val accounts = FakeAccountStore().apply { acc.value = Account(S, "u", "n", false, ServerAddresses(null, null), emptySet()) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
     private val plays = mutableListOf<String>()
-    private val player = object : PlayerController {
-        override val state = MutableStateFlow(PlayerUiState())
+    private val player = object : IdlePlayer() {
         override fun play(serverId: String, itemId: String, startSec: Double?) { plays += itemId }
-        override fun togglePlayPause() {}
-        override fun pause() {}
-        override fun seekBy(deltaSec: Int) {}
-        override fun seekTo(globalSec: Double) {}
-        override fun seekToChapter(index: Int) {}
-        override fun setSpeed(speed: Float) {}
     }
 
     private fun voice(): VoicePlayer {
         val library = CarLibrary(db.itemDao(), db.libraryDao(), db.progressDao(), db.episodeDao(), db.downloadDao(), db.catalogDao(), Catalog(), TestCarTexts)
         val api = ApiProvider(flowOf(ConnectionState.Online("https://abs.example.org/".toHttpUrl(), ConnectionState.Via.LOCAL)), OkHttpClient(), accounts, scope)
         val last = LastTitleStarter(accounts, FakeLastPlayedStore(), db.progressDao(), db.itemDao(), db.episodeDao(), player)
-        return VoicePlayer(CarSearch(library), accounts, api, last, player)
+        return VoicePlayer(CarSearch(library), accounts, api, last, player, guardedScope(Dispatchers.Main.immediate))
     }
 
     @After fun tearDown() {
@@ -82,12 +74,13 @@ class VoicePlayerTest {
         assertEquals(1, playing)
     }
 
-    @Test fun nothingFound_playsNothing_andSaysNothing() {
+    @Test fun nothingFound_playsNothing_andNamesTheWords() {
         runBlocking { CarTestData.seed(db) }
         var playing = 0
-        voice().playFromSearch("zzz unbekannt", null) { playing++ }
-        // Nothing to wait for that would say it is over: a second is far more than the search over the seeded titles takes.
-        runUntil(maxMs = 1_000) { false }
+        val missed = mutableListOf<String>()
+        voice().playFromSearch(" zzz unbekannt ", null, onNothing = { missed += it }) { playing++ }
+        runUntil { missed.isNotEmpty() }
+        assertEquals(listOf("zzz unbekannt"), missed)
         assertEquals(emptyList<String>(), plays)
         assertEquals(0, playing)
     }

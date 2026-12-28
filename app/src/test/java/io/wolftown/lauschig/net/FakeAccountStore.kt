@@ -3,6 +3,7 @@ package io.wolftown.lauschig.net
 import io.wolftown.lauschig.account.Account
 import io.wolftown.lauschig.account.AccountStore
 import io.wolftown.lauschig.account.Credentials
+import io.wolftown.lauschig.connection.ServerAddresses
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
@@ -36,15 +37,27 @@ class FakeAccountStore : AccountStore {
             aside.value = aside.value.map { if (it.account.serverId == serverId) it.copy(access = access, refresh = refresh, reauth = false) else it }
         }
     }
+    override suspend fun updateAddresses(serverId: String, addresses: ServerAddresses, allowCleartext: Set<String>, allowInsecureTls: Set<String>): Boolean {
+        if (failUpdate) throw java.io.IOException("disk full")
+        fun Account.moved() = copy(addresses = addresses, allowCleartext = allowCleartext, allowInsecureTls = allowInsecureTls)
+        val active = acc.value
+        if (active?.serverId == serverId) {
+            acc.value = active.moved()
+            return true
+        }
+        val known = aside.value.any { it.account.serverId == serverId }
+        aside.value = aside.value.map { if (it.account.serverId == serverId) it.copy(account = it.account.moved()) else it }
+        return known
+    }
     override suspend fun markNeedsReauth(serverId: String) {
         if (acc.value?.serverId == serverId) reauth.value = true
         else aside.value = aside.value.map { if (it.account.serverId == serverId) it.copy(reauth = true) else it }
     }
     /** The flag of the last [clear], null if it was never called. */
-    var clearedKeeping: Boolean? = null
+    var cleared = false
     /** Called on [clear] (tests that record the order of a sign-out). */
     var onClear: () -> Unit = {}
-    override suspend fun clear(keepDownloads: Boolean) { onClear(); acc.value = null; access = null; refresh = null; clearedKeeping = keepDownloads }
+    override suspend fun clear() { onClear(); acc.value = null; access = null; refresh = null; cleared = true }
 
     private fun active(): Aside? = acc.value?.let { Aside(it, access, refresh, reauth.value) }
 

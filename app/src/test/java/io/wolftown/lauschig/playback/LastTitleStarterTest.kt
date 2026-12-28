@@ -8,7 +8,6 @@ import io.wolftown.lauschig.connection.ServerAddresses
 import io.wolftown.lauschig.db.LauschigDatabase
 import io.wolftown.lauschig.local.DeviceLibrary
 import io.wolftown.lauschig.net.FakeAccountStore
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -27,15 +26,8 @@ class LastTitleStarterTest {
     private val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(), LauschigDatabase::class.java).allowMainThreadQueries().build()
     private val accounts = FakeAccountStore().apply { acc.value = Account(s, "u", "n", false, ServerAddresses(null, null), emptySet()) }
     private val plays = mutableListOf<String>()
-    private val player = object : PlayerController {
-        override val state = MutableStateFlow(PlayerUiState())
+    private val player = object : IdlePlayer() {
         override fun play(serverId: String, itemId: String, startSec: Double?) { plays += itemId }
-        override fun togglePlayPause() {}
-        override fun pause() {}
-        override fun seekBy(deltaSec: Int) {}
-        override fun seekTo(globalSec: Double) {}
-        override fun seekToChapter(index: Int) {}
-        override fun setSpeed(speed: Float) {}
     }
 
     private val store = FakeLastPlayedStore()

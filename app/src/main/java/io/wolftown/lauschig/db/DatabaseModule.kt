@@ -35,4 +35,5 @@ object DatabaseModule {
     @Provides fun localLibraryDao(db: LauschigDatabase) = db.localLibraryDao()
     @Provides fun listeningSessionDao(db: LauschigDatabase) = db.listeningSessionDao()
     @Provides fun achievementSeenDao(db: LauschigDatabase) = db.achievementSeenDao()
+    @Provides fun listenLogDao(db: LauschigDatabase) = db.listenLogDao()
 }

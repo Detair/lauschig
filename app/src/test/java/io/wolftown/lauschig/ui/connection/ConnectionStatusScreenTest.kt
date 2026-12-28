@@ -1,5 +1,14 @@
 package io.wolftown.lauschig.ui.connection
 
+import io.wolftown.lauschig.connection.ReconnectState
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.LiveRegionMode
+import org.junit.Assert.assertEquals
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
@@ -58,5 +67,35 @@ class ConnectionStatusScreenTest {
         rule.onNodeWithTag("connectionScreen").assertExists()
         rule.onNodeWithTag("showServerQr").assertDoesNotExist()
         rule.onNodeWithText("Server addresses as QR code").assertDoesNotExist()
+    }
+
+    @Test fun theLocalNetworkAndTheBinding_showWhenThereIsSomethingToDo() {
+        var allows = 0
+        var changes = 0
+        var state by mutableStateOf(ConnectionStatusUi(signedIn = true))
+        rule.setContent {
+            LauschigTheme { ConnectionStatusScreen(state, {}, {}, {}, onAllowLocalNetwork = { allows++ }, onChangeAddresses = { changes++ }) }
+        }
+        rule.onNodeWithTag("connectionLocalNetwork").assertDoesNotExist()
+        rule.onNodeWithTag("connectionBinding").assertDoesNotExist()
+        state = state.copy(localNetworkBlocked = true, bindingAdvised = true)
+        rule.onNodeWithTag("connectionLocalNetwork").performClick()
+        rule.onNodeWithTag("connectionBinding").performClick()
+        rule.onNodeWithTag("connectionChangeAddresses").performClick()
+        assertEquals(1, allows)
+        assertEquals(2, changes)
+        state = ConnectionStatusUi(signedIn = false)
+        rule.onNodeWithTag("connectionChangeAddresses").assertDoesNotExist()
+    }
+
+    /** The line is there before there is a result: only then does TalkBack read it out. */
+    @Test fun theReconnectResult_isAnnounced() {
+        var state by mutableStateOf(ConnectionStatusUi(signedIn = true))
+        rule.setContent { LauschigTheme { ConnectionStatusScreen(state, {}, {}, {}) } }
+        val line = rule.onNodeWithTag("reconnectResult").assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        line.assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription))
+        state = state.copy(reconnect = ReconnectState.Running)
+        rule.waitForIdle()
+        line.assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.ContentDescription))
     }
 }

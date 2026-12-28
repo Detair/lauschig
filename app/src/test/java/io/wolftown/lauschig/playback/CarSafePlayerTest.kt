@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
+import androidx.media3.common.util.Util
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -22,6 +23,8 @@ class CarSafePlayerTest {
         var commands: Player.Commands = Player.Commands.Builder()
             .addAll(Player.COMMAND_PLAY_PAUSE, Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM, Player.COMMAND_SEEK_TO_MEDIA_ITEM)
             .build()
+        var state = Player.STATE_READY
+        var defaultSeeks = 0
         val seeks = mutableListOf<Pair<Int, Long>>()
         val directVolumes = mutableListOf<Float>()
         val listeners = mutableListOf<Player.Listener>()
@@ -39,6 +42,8 @@ class CarSafePlayerTest {
                 "getMediaItemAt" -> item(args!![0] as Int)
                 "getAvailableCommands" -> commands
                 "isCommandAvailable" -> commands.contains(args!![0] as Int)
+                "getPlaybackState" -> state
+                "seekToDefaultPosition" -> { defaultSeeks++; null }
                 "seekTo" -> { if (args?.size == 2) seeks += (args[0] as Int) to (args[1] as Long); null }
                 "setVolume" -> { directVolumes += args!![0] as Float; null }
                 "addListener" -> { listeners += args!![0] as Player.Listener; null }
@@ -174,5 +179,23 @@ class CarSafePlayerTest {
         val fake = Fake().apply { durations = emptyList() }
         val safe = CarSafePlayer(fake.player, 10_000, 30_000)
         assertEquals(false, safe.isCommandAvailable(Player.COMMAND_SET_VOLUME))
+    }
+
+    /** A play key after the end (headset, notification, widget, app) starts the book again, not its last file. */
+    @Test fun playAfterTheEnd_startsAtTheFirstFile() {
+        val f = Fake().apply {
+            durations = listOf(600_000L, 300_000L, 200_000L); index = 2; position = 200_000; state = Player.STATE_ENDED
+            commands = commands.buildUpon().add(Player.COMMAND_SEEK_TO_DEFAULT_POSITION).build()
+        }
+        Util.handlePlayButtonAction(CarSafePlayer(f.player, 30_000, 30_000))
+        assertEquals(listOf(0 to 0L), f.seeks)
+        assertEquals(0, f.defaultSeeks)
+    }
+
+    @Test fun seekToDefaultPosition_beforeTheEnd_isThePlayersOwn() {
+        val f = Fake().apply { durations = listOf(600_000L, 300_000L); index = 1 }
+        CarSafePlayer(f.player, 30_000, 30_000).seekToDefaultPosition()
+        assertTrue(f.seeks.isEmpty())
+        assertEquals(1, f.defaultSeeks)
     }
 }

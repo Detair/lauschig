@@ -14,6 +14,7 @@
     <string name="reauth_banner">Session expired – please sign in again</string>
     <string name="reauth_action">Sign in again</string>
     <string name="position_jump">Continued on another device. Go back to %1$s?</string>
+    <string name="position_jump_title">“%1$s” continued on another device. Go back to %2$s?</string>
     <string name="position_jump_undo">Undo</string>
     <string name="start_continue">Continue listening</string>
     <string name="start_downloaded">Downloaded</string>
@@ -25,13 +26,13 @@
     <string name="start_progress_percent">%1$d %%</string>
     <string name="start_continue_left">%1$s left</string>
     <string name="setup_title">Connect to Audiobookshelf</string>
-    <string name="setup_intro">Enter your server address. You can set a local address for home and a public one for on the go.</string>
-    <string name="setup_local_address">Local address (optional)</string>
+    <string name="setup_intro">Enter where your Audiobookshelf server is: its address at home, the one for away from home, or both. Choose http or https, then enter only the address.</string>
+    <string name="setup_local_address">Address at home</string>
     <string name="setup_local_placeholder">192.168.1.10:13378</string>
-    <string name="setup_public_address">Public address (optional)</string>
-    <string name="setup_public_placeholder">https://abs.example.org</string>
-    <string name="setup_ssid_binding">Only use the local address on these Wi-Fi networks</string>
-    <string name="setup_ssid_unreadable">The current Wi-Fi network could not be read. Allow location access and connect to your home Wi-Fi to use this option.</string>
+    <string name="setup_public_address">Address away from home</string>
+    <string name="setup_public_placeholder">abs.example.org</string>
+    <string name="setup_ssid_binding">Only use the address at home on these Wi-Fi networks</string>
+    <string name="setup_ssid_unreadable">The current Wi-Fi network could not be read. Connect to your home Wi-Fi and switch on your device\'s location: Android only gives out the Wi-Fi name with it.</string>
     <string name="setup_username">Username</string>
     <string name="setup_password">Password</string>
     <string name="password_show">Show password</string>
@@ -41,6 +42,8 @@
     <string name="setup_cleartext_title">Unencrypted connection</string>
     <string name="setup_cleartext_message">This address uses http:// and is unencrypted. Your password and listening data can be read by others on the network.\n\n%1$s\n\nOnly continue on a network you trust.</string>
     <string name="setup_cleartext_confirm">Use unencrypted</string>
+    <string name="setup_insecure_tls">Accept certificate errors</string>
+    <string name="setup_insecure_tls_warning">The app then no longer checks that it is really talking to your server. Only for your own server with a self-signed certificate. Addresses with a valid certificate are still checked.</string>
     <string name="setup_error_invalid_address">That address is not valid.</string>
     <string name="setup_error_unreachable">The server could not be reached.</string>
     <string name="setup_error_wrong_login">Username or password is wrong.</string>
@@ -48,6 +51,62 @@
     <string name="setup_error_save_failed">The account could not be saved.</string>
     <string name="setup_error_sso_redirect">Your server does not allow Lauschig for SSO yet. An admin has to add lauschig://oauth under Settings → Authentication → “Allowed Mobile Redirect URIs” in Audiobookshelf.</string>
     <string name="setup_error_sso_failed">SSO sign-in failed. Please try again.</string>
+    <string name="setup_one_address">At least one of the two addresses is needed.</string>
+    <string name="setup_ssid_denied">To recognize your home Wi-Fi, the app needs access to the precise location. Android asks for it, the app does not use the location itself.</string>
+    <string name="setup_ssid_approximate">The approximate location is not enough to recognize the Wi-Fi. Allow the precise location for the app.</string>
+    <string name="setup_ssid_current">Wi-Fi: %1$s</string>
+    <string name="setup_ssid_advised">Recommended for http: the unencrypted address is then only used in your own Wi-Fi.</string>
+    <string name="app_settings_open">Open app settings</string>
+    <string name="setup_check_server">Check server</string>
+    <string name="setup_check_running">Looking for the server …</string>
+    <string name="setup_check_found">Server found.</string>
+    <string name="setup_check_found_unencrypted">Server found. The connection is not encrypted.</string>
+    <string name="setup_check_unconfirmed">This address is not encrypted. The app only asks there once you agree.</string>
+    <string name="setup_check_certificate">The server\'s certificate is not accepted.</string>
+    <string name="setup_check_other_answer">Something answers there, but not an Audiobookshelf server. Check http or https, port and path.</string>
+    <string name="setup_check_no_answer">No answer at this address.</string>
+    <string name="setup_check_not_allowed">The app may not access your home network, so it cannot reach the server there.</string>
+    <string name="setup_check_not_here">The address at home is not used on this network.</string>
+    <string name="setup_error_missing_address">Enter at least one server address.</string>
+    <string name="setup_error_missing_username">Enter your username.</string>
+    <string name="setup_error_missing_password">Enter your password.</string>
+    <string name="setup_error_redirect_https">The server redirects to https. Choose https for this address.</string>
+    <string name="setup_error_redirect">The server redirects to another address. Enter that one directly.</string>
+    <string name="setup_error_not_audiobookshelf">Something answers at this address, but not an Audiobookshelf server. Check http or https, port and path.</string>
+    <string name="setup_error_too_many_tries">Too many attempts. Wait a few minutes and try again.</string>
+    <string name="setup_error_server">The server answered with an error. Try again later.</string>
+    <string name="setup_error_local_not_home">The address at home is only used in your home Wi-Fi, and you are not connected to it. No other address answered.</string>
+    <string name="setup_error_local_wifi_unknown">The app cannot tell whether this is your home Wi-Fi. Allow the precise location and switch on your device\'s location.</string>
+    <string name="setup_error_local_mobile_data">The address at home is not used over mobile data. No other address answered.</string>
+    <string name="setup_error_local_not_allowed">The app may not access your home network, and no other address answered. Try again and allow the access.</string>
+    <string name="local_network_title">Access to your home network</string>
+    <string name="local_network_message">Your server or TV is in your home network. Android now asks whether Lauschig may find and connect to devices nearby. Allow it so that the app reaches them at home.\n\nWithout it the app only uses your server\'s address away from home. Downloaded titles keep working.</string>
+    <string name="local_network_continue">Continue</string>
+    <string name="local_network_later">Not now</string>
+    <string name="local_network_allow">Allow access</string>
+    <string name="address_change_title">Change server address</string>
+    <string name="address_change_hint">If your server has moved or has one more address</string>
+    <string name="address_change_intro">Change where the app finds your server. Downloads, listening progress and settings stay. This only applies to this profile.</string>
+    <string name="address_change_save">Save</string>
+    <string name="address_change_sign_in">Sign in again</string>
+    <string name="address_change_unchecked_title">Address not checked</string>
+    <string name="address_change_unchecked_message">Nothing answers at this address right now, or it is not used on this network:\n\n%1$s\n\nThe app found your server at the other address. Only save if you are sure that the address is right.</string>
+    <string name="address_change_unchecked_confirm">Save anyway</string>
+    <string name="setup_error_other_server">Another Audiobookshelf server answers there. Nothing has changed.</string>
+    <string name="setup_error_session_refused">An Audiobookshelf server answers there, but it does not accept this device\'s sign-in. Check the address. If it is right, sign in again; with the same account everything stays.</string>
+    <string name="setup_error_address_taken">There already is a profile with your account at this address on this device. Nothing has changed.</string>
+    <string name="connection_local_network">No access to the home network</string>
+    <string name="connection_local_network_hint">Android does not let the app reach your server at home. Tap to allow it.</string>
+    <string name="connection_binding">Tie the local address to your Wi-Fi</string>
+    <string name="connection_binding_hint">Recommended for http: the unencrypted address is then only used in your own Wi-Fi. Tap to set it up.</string>
+    <string name="connection_wifi_unknown">Only tried on the home Wi-Fi (%1$s). The name of this Wi-Fi cannot be read right now.</string>
+    <string name="connection_not_on_mobile_data">Not used over mobile data</string>
+    <string name="connection_not_allowed">Not used: no access to the home network</string>
+    <string name="connection_other_server">Not used here: another server answers on this network</string>
+    <string name="tv_phone_not_allowed">So that your phone can reach the TV, Lauschig needs access to your home network. Android asks about devices nearby.</string>
+    <string name="tvsetup_note_local_network">Without access to the home network the phone cannot reach the TV. You can also set up the TV with the remote.</string>
+    <string name="tvsetup_error_certificate">Your server uses a certificate the TV does not accept. Set up the TV with the remote and turn on “Accept certificate errors” there.</string>
+    <string name="tvsetup_error_server">The server answered with an error. Try again later.</string>
     <string name="setup_sso_default">Sign in with SSO</string>
     <string name="library_tab_in_progress">In progress</string>
     <string name="library_tab_finished">Finished</string>
@@ -60,9 +119,15 @@
     <string name="library_empty_series">Titles that belong to a series show up here, sorted by series.</string>
     <string name="library_refresh">Refresh library</string>
     <string name="library_refreshing">Refreshing library…</string>
+    <string name="library_refresh_offline">Your server cannot be reached right now.</string>
+    <string name="library_refresh_slow">Your server is taking longer than usual. Your library keeps refreshing in the background.</string>
+    <string name="library_first_load">Loading your library…</string>
+    <string name="library_load_failed">Your library could not be loaded</string>
+    <string name="library_load_failed_hint">Your server did not answer in time, or not as expected. Lauschig keeps trying in the background.</string>
     <string name="filter_empty">No titles with this filter</string>
     <string name="filter_reset">Reset filter</string>
     <string name="state_loading">Loading…</string>
+    <string name="state_retry">Try again</string>
     <string name="filter_all">All</string>
     <string name="filter_audiobooks">Audiobooks</string>
     <string name="filter_radio_plays">Radio plays</string>
@@ -101,6 +166,10 @@
     <string name="detail_queued_cancel_message">The title is still waiting and will not be downloaded.</string>
     <string name="detail_queued_cancel_confirm">Cancel</string>
     <string name="detail_queued_cancel_dismiss">Keep waiting</string>
+    <string name="download_waits_for_wifi">Waiting for Wi-Fi</string>
+    <string name="download_waits_for_wifi_message">The title is downloaded as soon as this device is on Wi-Fi.</string>
+    <string name="download_over_mobile_now">Download now over mobile data</string>
+    <string name="download_waiting_options">Load over mobile data or cancel</string>
     <string name="detail_download_offline">Available when online</string>
     <string name="detail_delete_title">Delete download?</string>
     <string name="detail_delete_message">The downloaded files are removed from this device. Your progress is kept.</string>
@@ -113,6 +182,7 @@
     <string name="detail_description_less">Less</string>
     <string name="detail_chapters">Chapters</string>
     <string name="detail_chapters_offline_hint">Chapters available once online</string>
+    <string name="detail_chapters_failed">The chapters could not be loaded.</string>
     <string name="detail_not_found">This book is not available.</string>
     <string name="detail_current_chapter_position">%1$s / %2$s</string>
     <string name="player_play">Play</string>
@@ -142,6 +212,7 @@
     <string name="source_local">Downloaded</string>
     <string name="source_device">On this device</string>
     <string name="cover_actions">Open menu</string>
+    <string name="cover_of">Cover: %1$s</string>
     <string name="player_loading">Loading…</string>
     <string name="progress_menu">More actions</string>
     <string name="progress_mark_finished">Mark as finished</string>
@@ -165,6 +236,8 @@
     <string name="settings_next_suggest_hint">At the end of a volume, offer the next one.</string>
     <string name="settings_next_prefetch">Download in advance</string>
     <string name="settings_next_prefetch_hint">Also download the next volume once 80 % of the current one is heard.</string>
+    <string name="settings_section_libraries">Libraries</string>
+    <string name="settings_library_kind_hint">Decides under which filter its titles appear</string>
     <string name="settings_section_downloads">Downloads</string>
     <string name="settings_wifi_only">Only over Wi-Fi</string>
     <string name="settings_wifi_only_hint">Applies to downloads started afterwards.</string>
@@ -240,6 +313,7 @@
     <string name="settings_missing_volumes_hint">Looks volumes up in the public Audible catalog. The ASINs of your books and your IP address go to Audible, no account data. Off until you agree.</string>
     <string name="settings_audible_region">Audible region</string>
     <string name="settings_audible_region_hint">Catalog used for the lookup.</string>
+    <string name="settings_audible_region_off">Only with “Add missing volumes from Audible” switched on.</string>
     <string name="settings_section_rmab">ReadMeABook</string>
     <string name="rmab_connect">Connect</string>
     <string name="rmab_hint">Connect your ReadMeABook account to request missing volumes.</string>
@@ -290,6 +364,7 @@
     <string name="podcast_more_when_online">More episodes once online</string>
     <string name="podcast_no_episodes">No episodes to show.</string>
     <string name="podcast_not_found">This podcast is not available.</string>
+    <string name="podcast_load_failed">The episodes could not be loaded.</string>
     <string name="podcast_episode_heard">Heard</string>
     <string name="podcast_episode_left">%1$s left</string>
     <string name="settings_auto_download">Download new episodes automatically</string>
@@ -297,7 +372,7 @@
     <string name="settings_auto_download_off">Off</string>
     <string name="settings_auto_download_newest">Newest %1$d</string>
     <string name="settings_auto_delete">Delete heard downloads automatically</string>
-    <string name="settings_auto_delete_hint">Only the files go; your progress and listening history stay. Titles you keep on the clean-up page and titles from your folders are never deleted.</string>
+    <string name="settings_auto_delete_hint">Only the files go; your progress and listening log stay. Titles you keep on the clean-up page and titles from your folders are never deleted.</string>
     <string name="settings_auto_delete_never">Never</string>
     <string name="settings_auto_delete_immediately">Right away</string>
     <plurals name="settings_auto_delete_after_days">
@@ -341,6 +416,7 @@
     <string name="settings_download_on_play_hint">Streamed titles are downloaded in the background.</string>
     <string name="settings_metered_on_play">Over mobile data</string>
     <string name="settings_metered_on_play_hint">When playing would download over mobile data.</string>
+    <string name="settings_metered_on_play_off">Only with “Download when playing” switched on.</string>
     <string name="settings_metered_ask">Ask</string>
     <string name="settings_metered_always">Always</string>
     <string name="settings_metered_wifi">Wi-Fi only</string>
@@ -392,10 +468,12 @@
     <string name="queue_added">Added to the queue</string>
     <string name="queue_empty">Nothing queued. Add titles with “Play next”.</string>
     <string name="queue_hint">Starts automatically when the current title ends.</string>
-    <string name="queue_move_up">Move up</string>
-    <string name="queue_move_down">Move down</string>
-    <string name="queue_remove">Remove from queue</string>
+    <string name="queue_move_up">Move “%1$s” up</string>
+    <string name="queue_move_down">Move “%1$s” down</string>
+    <string name="queue_remove">Remove “%1$s” from the queue</string>
     <string name="queue_clear">Clear queue</string>
+    <string name="queue_cleared">Queue cleared</string>
+    <string name="queue_replaced">Queue replaced</string>
     <string name="bookmarks_title">Bookmarks</string>
     <string name="bookmark_add_here">Bookmark at %s</string>
     <string name="bookmark_new">New bookmark at %s</string>
@@ -405,22 +483,41 @@
     <string name="bookmark_cancel">Cancel</string>
     <string name="bookmark_edit">Edit note</string>
     <string name="bookmark_delete">Delete bookmark</string>
+    <string name="bookmark_deleted">Bookmark deleted</string>
     <string name="bookmarks_empty">No bookmarks yet.</string>
     <string name="bookmarks_local_only">Episode bookmarks stay on this device.</string>
-    <string name="history_title">Listening history</string>
     <string name="history_total">%s listened in total</string>
     <string name="history_range">%1$s → %2$s</string>
     <string name="history_listened">%s listened</string>
     <string name="history_this_device">This device</string>
-    <string name="history_empty">No listening history yet.</string>
-    <string name="history_offline_hint">Offline: showing what is stored on this device.</string>
     <string name="history_show_more">Show more</string>
     <string name="history_duration_h_m">%1$d h %2$d min</string>
     <string name="history_duration_m">%d min</string>
     <string name="history_duration_s">%d s</string>
+    <string name="logbook_title">Listening log</string>
+    <string name="logbook_open">Open the listening log</string>
+    <string name="logbook_today">Today</string>
+    <string name="logbook_yesterday">Yesterday</string>
+    <string name="logbook_only_this_title">Only this title</string>
+    <string name="logbook_load_older">Load older</string>
+    <string name="logbook_empty">Nothing heard yet.</string>
+    <string name="logbook_empty_hint">What you listen to shows up here as an entry.</string>
+    <string name="logbook_offline_hint">Offline: entries from other devices may be missing.</string>
+    <string name="logbook_from_start">Listen from the start of this entry</string>
+    <string name="logbook_from_end">Listen from the end of this entry</string>
+    <string name="logbook_unknown_title">This title is no longer on this device.</string>
+    <string name="logbook_jumped">Jumped to %s</string>
+    <string name="logbook_undo">Undo</string>
+    <string name="logbook_time_range">%1$s – %2$s</string>
+    <string name="logbook_approx">about %s</string>
+    <string name="logbook_sleep_timer">Sleep timer</string>
+    <string name="logbook_finished">Heard to the end</string>
+    <string name="logbook_show_all">Show all</string>
+    <string name="logbook_settings_hint">Everything you heard, and the place to go back to</string>
+    <string name="logbook_unknown">Unknown title</string>
     <string name="player_bookmarks">Bookmarks</string>
     <string name="player_queue">Queue</string>
-    <string name="player_history">History</string>
+    <string name="player_history">Listening log</string>
     <string name="player_tile_speed">Speed</string>
     <string name="player_tile_sleep">Sleep</string>
     <string name="player_tile_sound">Sound</string>
@@ -431,7 +528,7 @@
     <string name="player_sound_description">Sound: %1$s</string>
     <string name="player_contents">Chapters &amp; queue</string>
     <string name="player_contents_current">Now: ch. %1$d / %2$d</string>
-    <string name="player_contents_no_chapters">Queue, bookmarks &amp; history</string>
+    <string name="player_contents_no_chapters">Queue, bookmarks &amp; listening log</string>
     <string name="player_contents_chapters_empty">This title has no chapters.</string>
     <string name="chapter_search_hint">Search chapters</string>
     <string name="chapter_search_nothing">No chapter for “%s”</string>
@@ -602,6 +699,8 @@
     <string name="connection_last_sync_never">Progress not synced yet on this device</string>
     <string name="connection_pending">Waiting to be sent – progress: %1$d, listening sessions: %2$d</string>
     <string name="connection_no_socket">Lauschig keeps no live (socket) connection to the server; it syncs over HTTP.</string>
+    <string name="connection_insecure_tls">Certificate is not checked</string>
+    <string name="connection_insecure_tls_hint">“Accept certificate errors” is on for this account\'s https addresses.</string>
     <string name="connection_reconnect">Reconnect</string>
     <string name="connection_reconnecting">Checking all addresses …</string>
     <string name="connection_reconnect_online">Connected.</string>
@@ -744,13 +843,14 @@
     <string name="sign_out_confirm">Sign out</string>
     <string name="sign_out_cancel">Cancel</string>
     <string name="sign_out_running">Signing out …</string>
+    <string name="sign_out_failed">Signing out did not work. Please try again.</string>
     <plurals name="sign_out_unsynced_lost">
         <item quantity="one">%1$d change is not on the server yet and will be lost when you sign out.</item>
         <item quantity="other">%1$d changes are not on the server yet and will be lost when you sign out.</item>
     </plurals>
     <plurals name="sign_out_unsynced_kept">
-        <item quantity="one">%1$d change is not on the server yet. It is uploaded when you sign in with this account again.</item>
-        <item quantity="other">%1$d changes are not on the server yet. They are uploaded when you sign in with this account again.</item>
+        <item quantity="one">%1$d change is not on the server yet. It is uploaded when you sign in with this account at the same address again.</item>
+        <item quantity="other">%1$d changes are not on the server yet. They are uploaded when you sign in with this account at the same address again.</item>
     </plurals>
     <string name="previous_account_title">Downloads of another account</string>
     <string name="previous_account_message">Downloads of %1$s (%2$s, %3$s) are still on this device. Delete them?</string>
@@ -852,6 +952,18 @@
     <string name="cast_sound_unavailable_description">Sound: not available while casting</string>
     <string name="cast_speed_limit">Cast devices play at 2× at most.</string>
     <string name="cast_understood">Got it</string>
+    <string-array name="whatsnew_0_9_0">
+        <item>New: listening log. It shows everything you heard and takes you back to the start of an entry. In the player, on a title and in Settings</item>
+        <item>Entering an address: pick http or https and type only the address. The empty field shows an example</item>
+        <item>Own server with a self-signed certificate: switch on \"Accept certificate errors\" when signing in. It is off by default</item>
+        <item>With a local and a public address, Lauschig now re-checks regularly and switches when one fails or comes back</item>
+    </string-array>
+    <string-array name="whatsnew_0_8_0">
+        <item>New: set up a TV with the phone. On the phone: Settings, \"Set up TV\", scan the code the TV shows</item>
+        <item>Your password goes only to your server, never to the TV. The TV gets its own sign-in</item>
+        <item>The TV asks before it uses the sign-in. Typing with the remote still works</item>
+        <item>This works in the home network and for accounts with a password, not yet with SSO</item>
+    </string-array>
     <string-array name="whatsnew_0_7_0">
         <item>New: Lauschig also runs on Google TV and Android TV, with its own interface for the remote</item>
         <item>On the TV: start page, library, search and a player with chapters, speed and sleep timer</item>
@@ -1183,6 +1295,7 @@
     <string name="setup_unlock_title">Remove the protection</string>
     <string name="setup_unlock_intro">Sign in as %1$s. The protection of this profile is then removed and you switch to it.</string>
     <string name="setup_error_unlock_other">That is a different account. Nothing has changed.</string>
+    <string name="setup_error_certificate">The server\'s certificate was not accepted. If it is self-signed, you can turn on “Accept certificate errors” above.</string>
     <plurals name="pin_wrong">
         <item quantity="one">Wrong PIN. One more try before a wait.</item>
         <item quantity="other">Wrong PIN. %d more tries before a wait.</item>
@@ -1219,6 +1332,12 @@
     <string name="tv_home_empty">Your library is empty. Titles added on the server appear here.</string>
     <string name="tv_home_offline">The server cannot be reached, and nothing of your library is on this TV yet.</string>
     <string name="tv_retry">Try again</string>
+    <string name="tv_play_locked">First choose in Lauschig who is listening.</string>
+    <string name="tv_offline_hint">The server cannot be reached. Titles play again once it can.</string>
+    <string name="tv_now_playing">Now playing</string>
+    <string name="tv_player_other_title_error">“%1$s” does not start. %2$s</string>
+    <string name="tv_position_jump">Continued on another device.</string>
+    <string name="tv_position_jump_back">Go back to %1$s</string>
     <string name="tv_pin_delete">Delete</string>
     <plurals name="tv_pin_entered">
         <item quantity="one">%d digit entered</item>
@@ -1230,6 +1349,7 @@
     <string name="tv_library_sort">Sort by</string>
     <string name="tv_item_from_start">From the start</string>
     <string name="tv_item_offline">The server cannot be reached. On the TV, titles play only while it can.</string>
+    <string name="tv_item_offline_loaded">The server cannot be reached. This title is still in the player and plays as far as it is loaded.</string>
     <string name="tv_item_podcast">Podcasts are not on the TV yet. Listen to them on your phone.</string>
     <string name="tv_item_description">Description</string>
     <string name="tv_browse_empty">Nothing here.</string>
@@ -1266,4 +1386,65 @@
     <string name="tv_sign_out_message_no_host">This TV will be signed out.</string>
     <string name="tv_settings_pin_saving">Saving the PIN …</string>
     <string name="tv_player_chapter_progress">Progress in the chapter</string>
+    <string name="tv_phone_title">Set up with your phone</string>
+    <string name="tv_phone_step_open">Open Lauschig on your phone. Go to Settings, then “Set up TV”.</string>
+    <string name="tv_phone_step_scan">Scan this code.</string>
+    <string name="tv_phone_step_compare">Check that the number matches. Then enter your password on the phone.</string>
+    <string name="tv_phone_step_4">Confirm the setup here on the TV.</string>
+    <string name="tv_phone_same_network">Your phone and TV must be on the same home network.</string>
+    <string name="tv_phone_type">Type with the remote</string>
+    <string name="tv_phone_new_code">New code</string>
+    <string name="tv_phone_signing_in">The TV is signing in …</string>
+    <string name="tv_phone_no_network">The TV is not on a home network by Wi-Fi or cable.</string>
+    <string name="tv_phone_expired">The code has expired.</string>
+    <string name="tv_phone_too_many">Too many failed attempts. This code no longer works.</string>
+    <string name="tv_phone_unreachable">The TV cannot reach the server.</string>
+    <string name="tv_phone_refused">The server refused the sign-in.</string>
+    <string name="tv_phone_failed">That did not work.</string>
+    <string name="tv_phone_qr_description">Code to scan with the phone</string>
+    <string name="tv_phone_number_description">Number to compare: %1$s</string>
+    <!-- Set up a TV with the phone (docs/tv-einrichtung-mit-dem-handy.md) -->
+    <string name="tvsetup_title">Set up TV</string>
+    <string name="tvsetup_entry_hint">Sign in Lauschig on a TV with this phone</string>
+    <string name="tvsetup_intro_scan">Scan the code the TV shows.</string>
+    <string name="tvsetup_intro_password">Then enter your password here.</string>
+    <string name="tvsetup_intro_own">The TV gets its own sign-in. Your password goes only to your server, never to the TV.</string>
+    <string name="tvsetup_scan">Scan code</string>
+    <string name="tvsetup_scan_hint">Point the camera at the code on the TV.</string>
+    <string name="tvsetup_scan_no_camera">The camera cannot be used. Close this page and set up the TV with the remote.</string>
+    <string name="tvsetup_note_camera_refused">Without the camera the code cannot be scanned. You can also set up the TV with the remote.</string>
+    <string name="tvsetup_note_not_a_tv_code">That is not a code from a TV.</string>
+    <string name="tvsetup_note_server_code">That is the code of a server, not of a TV.</string>
+    <string name="tvsetup_note_other_version">This code is from another version of Lauschig. Update the app on both devices.</string>
+    <string name="tvsetup_note_not_home_network">The TV\'s address is not in a home network. Lauschig only sends within your home network.</string>
+    <string name="tvsetup_confirm_question">Set up this TV (number %1$s) with the server %2$s and the account %3$s?</string>
+    <string name="tvsetup_confirm_compare">Check that the TV shows the same number. If it does not, stop here.</string>
+    <string name="tvsetup_number_description">Number: %1$s</string>
+    <string name="tvsetup_servers">Server addresses</string>
+    <string name="tvsetup_password">Password</string>
+    <string name="tvsetup_sso_hint">Accounts that only sign in with SSO cannot set up a TV yet.</string>
+    <string name="tvsetup_send">Set up TV</string>
+    <string name="tvsetup_working">Setting up the TV …</string>
+    <string name="tvsetup_confirm_on_tv">Now confirm the setup on the TV.</string>
+    <string name="tvsetup_session_may_be_open">The app could not check whether the sign-in for the TV has ended.</string>
+    <string name="tvsetup_error_wrong_password">The password is wrong.</string>
+    <string name="tvsetup_error_server_unreachable">The app is not connected to the server right now. Check the connection and try again.</string>
+    <string name="tvsetup_error_no_home_network">This phone is not on a home network by Wi-Fi or cable. Mobile data and VPN do not count.</string>
+    <string name="tvsetup_error_tv_unreachable">The phone cannot reach the TV. Phone and TV must be on the same home network. If the TV shows a new code, scan that one.</string>
+    <string name="tvsetup_error_code_expired">The TV did not take it. The code may have expired. Scan the new code.</string>
+    <string name="tvsetup_error_tv_cannot_reach_server">The TV cannot reach the server.</string>
+    <string name="tvsetup_error_tv_refused">The server refused the TV\'s sign-in.</string>
+    <string name="tvsetup_error_declined_on_tv">The setup was cancelled or not confirmed on the TV.</string>
+    <string name="tvsetup_error_no_reply">The TV did not answer. To be safe, the sign-in for the TV was ended. If the TV is signed in anyway, sign it out in its settings and set it up again.</string>
+    <string name="tvsetup_error_failed">That did not work.</string>
+    <string name="tvsetup_done">The TV is set up.</string>
+    <string name="tvsetup_done_button">Done</string>
+    <string name="tvsetup_again">Scan again</string>
+    <string name="tv_phone_confirm_title">Set up this TV?</string>
+    <string name="tv_phone_confirm_intro">A phone wants to set up this TV with this server:</string>
+    <string name="tv_setup_server">Server</string>
+    <string name="tv_phone_confirm_not_encrypted">(not encrypted)</string>
+    <string name="tv_phone_confirm_advice">If you did not just start this on your phone, cancel.</string>
+    <string name="tv_phone_confirm">Set up</string>
+    <string name="tv_phone_declined">Setup was cancelled. Nothing was sent to the server.</string>
 </resources>

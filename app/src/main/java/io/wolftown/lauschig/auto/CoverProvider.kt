@@ -13,6 +13,9 @@ import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
+import io.wolftown.lauschig.covers.CoverRef
+import io.wolftown.lauschig.covers.CoverStore
+import io.wolftown.lauschig.covers.CoverUris
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileNotFoundException

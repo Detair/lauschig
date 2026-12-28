@@ -11,7 +11,6 @@ import io.wolftown.lauschig.absapi.me.LocalSessionResult
 import io.wolftown.lauschig.absapi.me.LocalSessionsBody
 import io.wolftown.lauschig.absapi.me.LocalSessionsResult
 import io.wolftown.lauschig.absapi.me.MediaProgressDto
-import io.wolftown.lauschig.absapi.me.MeApi
 import io.wolftown.lauschig.absapi.me.ProgressUpdate
 import io.wolftown.lauschig.connection.ConnectionState
 import io.wolftown.lauschig.db.LauschigDatabase
@@ -44,6 +43,7 @@ private class FakeMe : StubMeApi() {
     var failOnPatch = false
     var failIds: Set<String> = emptyList<String>().toSet()
     var emptyResults = false
+    var whileUploading: suspend () -> Unit = {}
     var events = mutableListOf<String>()
 
     override suspend fun me() = AbsUser("u", "n", "user", mediaProgress = server).also { events += "me" }
@@ -60,6 +60,7 @@ private class FakeMe : StubMeApi() {
     }
     override suspend fun syncLocalSessions(body: LocalSessionsBody): LocalSessionsResult {
         uploads += body
+        whileUploading()
         events += "sessions"
         return LocalSessionsResult(
             if (emptyResults) emptyList() else body.sessions.map { LocalSessionResult(it.id, it.id !in failIds) },
@@ -82,7 +83,8 @@ class ProgressSyncTest {
     @After fun tearDown() = db.close()
 
     private val stamps = InMemorySyncStamps()
-    private fun sync() = ProgressSync({ flowOf(me) }, db.progressDao(), db.sessionDao(), db.itemDao(), db.episodeDao(), { device }, stamps = stamps)
+    private var now = 50_000L
+    private fun sync() = ProgressSync({ flowOf(me) }, db.progressDao(), db.sessionDao(), db.itemDao(), db.episodeDao(), { device }, stamps = stamps, clock = { now })
 
     private fun srv(id: String, t: Double, last: Long, fin: Boolean = false, ep: String? = null) =
         MediaProgressDto(id, ep, t, 100.0, t / 100.0, fin, last)
@@ -121,7 +123,7 @@ class ProgressSyncTest {
         val (item, ep, u) = me.episodePatches.single()
         assertEquals("pod", item)
         assertEquals("ep1", ep)
-        assertEquals(50.0, u.currentTime, 0.0)
+        assertEquals(50.0, u.currentTime!!, 0.0)
         assertTrue(me.patches.isEmpty())
         assertFalse(db.progressDao().get(s, key)!!.dirty)
     }
@@ -151,10 +153,14 @@ class ProgressSyncTest {
         db.progressDao().saveLocal(s, "a", 30.0, 100.0, true, 9_000)
         me.server = listOf(srv("a", 10.0, 5_000))
         sync().sync(s)
-        val u = me.patches.single().second
-        assertEquals(1.0, u.progress, 0.0)
-        assertEquals(30.0, u.currentTime, 0.0)
-        assertTrue(u.isFinished)
+        // The position first, by itself: together the server would take the move for "heard again".
+        val (moved, finished) = me.patches.map { it.second }
+        assertEquals(30.0, moved.currentTime!!, 0.0)
+        assertEquals(null, moved.isFinished)
+        assertEquals(5_000L, moved.lastUpdate)
+        assertEquals(1.0, finished.progress, 0.0)
+        assertEquals(null, finished.currentTime)
+        assertEquals(true, finished.isFinished)
     }
 
     @Test fun newerLocalProgress_isPushed_andNotOverwritten() = runTest {
@@ -198,6 +204,46 @@ class ProgressSyncTest {
         me.failIds = setOf("s2")
         sync().sync(s)
         assertEquals(listOf("s2"), db.sessionDao().unsynced(s).map { it.id })
+    }
+
+    /** Paused while the session is on its way: what was heard since is sent with the next run. */
+    @Test fun session_savedAgainWhileUploading_isSentAgain() = runTest {
+        db.sessionDao().upsert(session("s1"))
+        me.whileUploading = { db.sessionDao().upsert(session("s1").copy(currentTimeSec = 18.0, timeListeningSec = 18.0, updatedAt = 10_000)) }
+        sync().sync(s)
+        assertEquals(listOf("s1"), db.sessionDao().unsynced(s).map { it.id })
+        me.whileUploading = {}
+        sync().sync(s)
+        assertEquals(18.0, me.uploads.last().sessions.single().timeListening, 0.0)
+        assertTrue(db.sessionDao().unsynced(s).isEmpty())
+    }
+
+    /** The title is gone from the server: its session changed nothing there, so nothing is fetched a second time. */
+    @Test fun sessionsTheServerRefuses_doNotFetchTheProgressAgain() = runTest {
+        db.sessionDao().upsert(session("s1"))
+        me.failIds = setOf("s1")
+        sync().sync(s)
+        assertEquals(listOf("me", "sessions"), me.events)
+    }
+
+    /** Refused for a week: not sent any more, but kept on the device for its statistics. */
+    @Test fun sessionsTheServerKeepsRefusing_areGivenUpAfterAWeek() = runTest {
+        val day = 24 * 3_600_000L
+        db.sessionDao().upsert(session("s1"))
+        me.failIds = setOf("s1")
+        now = 100 * day // long offline: an old session gets its week like a new one
+        sync().sync(s)
+        now += 6 * day
+        sync().sync(s)
+        assertEquals(2, me.uploads.size)
+        now += 2 * day
+        sync().sync(s)
+        assertEquals(2, me.uploads.size)
+        assertEquals(listOf("s1"), db.sessionDao().unsynced(s).map { it.id }) // never claimed to be on the server
+        // Others still go.
+        db.sessionDao().upsert(session("s2"))
+        sync().sync(s)
+        assertEquals(listOf("s2"), me.uploads.last().sessions.map { it.id })
     }
 
     @Test fun session_resultWithoutIds_marksAllOnHttpSuccess() = runTest {

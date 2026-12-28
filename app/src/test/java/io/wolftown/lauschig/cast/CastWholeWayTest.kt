@@ -88,7 +88,7 @@ class CastWholeWayTest {
         override fun currentKey() = output.currentMediaItem?.titleKey()
         override fun hasMedia() = output.mediaItemCount > 0
         override fun setOnError(onError: (Int) -> Unit) = Unit
-        override fun streamBase(): String? = (0 until output.mediaItemCount).firstNotNullOfOrNull { output.getMediaItemAt(it).mediaMetadata.extras?.getString(MediaItemFactory.EXTRA_STREAM_BASE) }
+        override fun streamBase(): HttpUrl? = (0 until output.mediaItemCount).firstNotNullOfOrNull { MediaItemFactory.streamBase(output.getMediaItemAt(it)) }
         override fun setOnDisconnected(onDisconnected: () -> Unit) = Unit
         override fun setOnChange(onChange: () -> Unit) { change = onChange }
     }
@@ -208,7 +208,7 @@ class CastWholeWayTest {
         assertEquals(1, device.index)
         assertEquals(40_000, device.position)
         assertTrue(uris().toString(), uris().all { it.startsWith(public) })
-        assertEquals(public, device.items.first().mediaMetadata.extras!!.getString(MediaItemFactory.EXTRA_STREAM_BASE))
+        assertEquals(public, MediaItemFactory.streamBase(device.items.first()).toString())
 
         controller.togglePlayPause()
         idle()

@@ -1,6 +1,6 @@
 package io.wolftown.lauschig.widget
 
-import io.wolftown.lauschig.auto.CoverRef
+import io.wolftown.lauschig.covers.CoverRef
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

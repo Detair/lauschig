@@ -61,15 +61,19 @@ class UserListeningSessionsApiTest {
         assertEquals(1200.0, book.duration, 0.0)
         assertEquals(57.5, book.timeListening, 0.0)
         assertEquals(1200.0, book.currentTime, 0.0)
+        assertEquals(0.0, book.startTime!!, 0.0)
         assertEquals(1793752200000L, book.startedAt)
         assertEquals(1793752260000L, book.updatedAt)
+        assertEquals("Lauschig", book.deviceInfo?.clientName)
+        assertEquals("Lauschig", book.deviceInfo?.displayName())
         val episode = page.sessions[1]
         assertEquals("ep_1", episode.episodeId)
         assertEquals("podcast", episode.mediaType)
         assertEquals("Folge 1", episode.displayTitle)
         assertEquals("Der Podcast", episode.mediaMetadata?.title)
         assertEquals(0.0, episode.duration, 0.0) // null is 0
-        assertEquals(5.0, episode.startTime, 0.0)
+        assertEquals(5.0, episode.startTime!!, 0.0)
+        assertNull(episode.deviceInfo)
     }
 
     @Test
@@ -88,6 +92,7 @@ class UserListeningSessionsApiTest {
         assertNull(s.displayTitle)
         assertNull(s.mediaMetadata)
         assertEquals(0.0, s.timeListening, 0.0)
+        assertNull("a missing start is not 0:00", s.startTime)
         assertEquals(emptyList<UserListeningSessionDto>(), empty.sessions)
         assertEquals(0, empty.numPages)
     }

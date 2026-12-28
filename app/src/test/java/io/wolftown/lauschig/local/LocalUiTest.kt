@@ -15,20 +15,18 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import io.wolftown.lauschig.TestViewModels
 import io.wolftown.lauschig.connection.ConnectionState
+import io.wolftown.lauschig.covers.CoverPathCache
 import io.wolftown.lauschig.db.LauschigDatabase
 import io.wolftown.lauschig.db.dao.LocalFolderWithCount
 import io.wolftown.lauschig.db.entities.ItemEntity
 import io.wolftown.lauschig.db.entities.LocalFolderEntity
 import io.wolftown.lauschig.download.DownloadFiles
-import io.wolftown.lauschig.download.DownloadManager
-import io.wolftown.lauschig.download.DownloadProgress
-import io.wolftown.lauschig.history.HistoryRepository
+import io.wolftown.lauschig.download.IdleDownloads
+import io.wolftown.lauschig.history.logbookRepository
 import io.wolftown.lauschig.net.FakeAccountStore
-import io.wolftown.lauschig.playback.PlayerController
-import io.wolftown.lauschig.playback.PlayerUiState
+import io.wolftown.lauschig.playback.IdlePlayer
 import io.wolftown.lauschig.sync.SyncTrigger
 import io.wolftown.lauschig.ui.LauschigTheme
-import io.wolftown.lauschig.ui.common.CoverPathCache
 import io.wolftown.lauschig.ui.common.ItemSummary
 import io.wolftown.lauschig.ui.common.LocalOfflineDimming
 import io.wolftown.lauschig.ui.detail.ItemDetailScreen
@@ -40,9 +38,7 @@ import io.wolftown.lauschig.ui.library.LibraryTab
 import io.wolftown.lauschig.ui.library.LibraryUiState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -62,22 +58,14 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-private class Player : PlayerController {
-    override val state = MutableStateFlow(PlayerUiState())
+private class Player : IdlePlayer() {
     val plays = mutableListOf<String>()
     override fun play(serverId: String, itemId: String, startSec: Double?) { plays += "$serverId/$itemId" }
-    override fun togglePlayPause() {}
-    override fun pause() {}
-    override fun seekBy(deltaSec: Int) {}
-    override fun seekTo(globalSec: Double) {}
-    override fun seekToChapter(index: Int) {}
-    override fun setSpeed(speed: Float) {}
 }
 
-private object NoDownloads : DownloadManager {
+private object NoDownloads : IdleDownloads() {
     override suspend fun enqueue(serverId: String, itemId: String, network: androidx.work.NetworkType?) = error("no downloads for local titles")
     override suspend fun cancel(serverId: String, itemId: String, deleteFiles: Boolean) = error("no downloads for local titles")
-    override fun observe(serverId: String, itemId: String): Flow<DownloadProgress?> = flowOf(null)
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -207,7 +195,7 @@ class LocalUiTest {
         }
         val vm = viewModels.own(
             TitleExtrasViewModel(
-                store, db.bookmarkDao(), HistoryRepository({ flowOf(null) }, db.historyDao(), db.sessionDao()), db.queueDao(),
+                store, db.bookmarkDao(), db.logbookRepository(), db.queueDao(),
                 db.itemDao(), db.episodeDao(), Player(), flowOf(ConnectionState.Offline), sync,
             ),
         )

@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
+import io.wolftown.lauschig.settings.emptyWhenDamaged
 import io.wolftown.lauschig.local.DeviceLibrary
 import kotlinx.coroutines.flow.first
 import javax.inject.Inject
@@ -16,6 +17,7 @@ import javax.inject.Singleton
 
 private val Context.lastPlayedDataStore by preferencesDataStore(
     name = "last_played",
+    corruptionHandler = emptyWhenDamaged("last_played"),
     produceMigrations = { listOf(LastPlayedMigration) },
 )
 

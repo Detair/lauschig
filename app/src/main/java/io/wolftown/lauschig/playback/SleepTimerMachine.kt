@@ -26,7 +26,8 @@ data class SleepEffect(val volume: Float, val pause: Boolean, val playChime: Boo
 /**
  * Pure sleep timer state. The glue ([SleepTimer]) feeds it the player state every few hundred ms.
  *
- * - [SleepMode.Minutes] counts listening time: a manual pause holds the timer; [MAX_PAUSE_MS] of pause turn it off.
+ * - A manual pause holds the timer; [MAX_PAUSE_MS] of pause turn it off.
+ * - [SleepMode.Minutes] counts listening time.
  * - [SleepMode.EndOfChapter] ends after the chapter that was current at the start; jumping past it by hand moves
  *   the end to the new chapter, playing across it ends the timer.
  * - The last [fadeMs] fade out with `(remaining / fade)²`; a shake within the last [shakeWindowMs] extends by the
@@ -88,19 +89,18 @@ class SleepTimerMachine(
 
     fun tick(input: SleepInput, deltaMs: Long): SleepEffect {
         val m = mode ?: return SleepEffect(1f, pause = false)
+        if (input.isPlaying) pausedMs = 0
+        else {
+            // Paused for good (went to bed without the timer firing, or stopped listening): forget it.
+            pausedMs += deltaMs
+            if (pausedMs >= MAX_PAUSE_MS) {
+                mode = null
+                return SleepEffect(1f, pause = false)
+            }
+        }
         var crossed = false
         when (m) {
-            is SleepMode.Minutes -> if (input.isPlaying) {
-                remaining = (remaining - deltaMs).coerceAtLeast(0)
-                pausedMs = 0
-            } else {
-                // Paused for good (went to bed without the timer firing, or stopped listening): forget it.
-                pausedMs += deltaMs
-                if (pausedMs >= MAX_PAUSE_MS) {
-                    mode = null
-                    return SleepEffect(1f, pause = false)
-                }
-            }
+            is SleepMode.Minutes -> if (input.isPlaying) remaining = (remaining - deltaMs).coerceAtLeast(0)
             SleepMode.EndOfChapter -> if (endIndex >= 0 && input.chapterIndex > endIndex) {
                 val end = input.chapterEndsSec[endIndex.coerceAtMost(input.chapterEndsSec.lastIndex)]
                 // Close to the end at the last tick: playback ran across it. Otherwise the user jumped there.
@@ -155,7 +155,7 @@ class SleepTimerMachine(
         const val SHAKE_WINDOW_MS = 60_000L
         /** The hint tone this long before the end: time to shake before the fade begins. */
         const val CHIME_MS = 30_000L
-        /** Minutes mode turns itself off after this much continuous pause. */
+        /** The timer turns itself off after this much continuous pause. */
         const val MAX_PAUSE_MS = 10 * 60_000L
         private const val CROSS_SLACK_SEC = 1.5
         val DURATIONS_MIN = listOf(5, 10, 15, 30, 45, 60, 90)

@@ -8,14 +8,15 @@ import io.wolftown.lauschig.account.Account
 import io.wolftown.lauschig.connection.ConnectionState
 import io.wolftown.lauschig.connection.ServerAddresses
 import io.wolftown.lauschig.db.LauschigDatabase
-import io.wolftown.lauschig.history.HistoryRepository
+import io.wolftown.lauschig.history.logbookRepository
 import io.wolftown.lauschig.net.FakeAccountStore
+import io.wolftown.lauschig.playback.IdlePlayer
 import io.wolftown.lauschig.playback.PlayerController
 import io.wolftown.lauschig.playback.PlayerUiState
+import io.wolftown.lauschig.scope.guardedScope
 import io.wolftown.lauschig.sync.SyncTrigger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -29,17 +30,12 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-private class Recorder : PlayerController {
-    override val state = MutableStateFlow(PlayerUiState())
+private class Recorder : IdlePlayer() {
     val calls = mutableListOf<String>()
     override fun play(serverId: String, itemId: String, startSec: Double?) { calls += "play $itemId $startSec" }
     override fun togglePlayPause() { calls += "toggle" }
-    override fun pause() {}
-    override fun seekBy(deltaSec: Int) {}
     override fun seekTo(globalSec: Double) { calls += "seek $globalSec" }
-    override fun seekToAndPlay(globalSec: Double) { calls += "seekAndPlay $globalSec" }
-    override fun seekToChapter(index: Int) {}
-    override fun setSpeed(speed: Float) {}
+    override fun playAt(serverId: String, itemId: String, startSec: Double) { calls += "playAt $itemId $startSec" }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -68,26 +64,27 @@ class TitleExtrasViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private fun vm(queue: io.wolftown.lauschig.db.dao.QueueDao = db.queueDao()): TitleExtrasViewModel {
+    private fun vm(queue: io.wolftown.lauschig.db.dao.QueueDao = db.queueDao(), messages: io.wolftown.lauschig.ui.common.AppMessages = io.wolftown.lauschig.ui.common.AppMessages(guardedScope(Dispatchers.Default))): TitleExtrasViewModel {
         val store = FakeAccountStore()
         store.acc.value = Account(s, "u", "n", false, ServerAddresses(null, null), emptySet())
         return viewModels.own(
             TitleExtrasViewModel(
-                store, db.bookmarkDao(), HistoryRepository({ flowOf(null) }, db.historyDao(), db.sessionDao()), queue,
-                db.itemDao(), db.episodeDao(), player, flowOf(ConnectionState.Offline), sync,
+                store, db.bookmarkDao(), db.logbookRepository(), queue,
+                db.itemDao(), db.episodeDao(), player, flowOf(ConnectionState.Offline), sync, messages = messages,
             ),
         )
     }
 
     private fun settle() = runBlocking { kotlinx.coroutines.delay(200) }
 
-    @Test fun jump_loadedTitle_seeksAndPlays_otherTitle_startsThere() {
+    /** The controller decides whether it holds the title (seek) or must start it ([PlayerController.playAt]). */
+    @Test fun bookmarkJump_goesThroughPlayAt_alsoForTheShownTitle() {
         val vm = vm()
         player.state.value = PlayerUiState(itemId = "b1")
         vm.jumpTo("b1", 125.0)
         vm.jumpTo("b2", 30.0)
         settle()
-        assertEquals(listOf("seekAndPlay 125.0", "play b2 30.0"), player.calls)
+        assertEquals(listOf("playAt b1 125.0", "playAt b2 30.0"), player.calls)
     }
 
     @Test fun bookmarkChanges_triggerTheBookmarkSyncOnly_andAddKeepsAnExistingNote() {
@@ -132,5 +129,28 @@ class TitleExtrasViewModelTest {
         assertEquals(emptyList<Any>(), real.entries(s))
         assertEquals(listOf("play c null"), player.calls)
         io.wolftown.lauschig.cleanup.TitleHandover.reset()
+    }
+
+    @Test fun deletedBookmark_andClearedQueue_canBeTakenBack() = runBlocking {
+        val messages = io.wolftown.lauschig.ui.common.AppMessages(kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined))
+        val vm = vm(messages = messages)
+        vm.addBookmark("b1", 60.0, "Alt")
+        settle()
+        val row = db.bookmarkDao().get(s, "b1", 60.0)!!
+        vm.deleteBookmark(row)
+        settle()
+        assertEquals(io.wolftown.lauschig.R.string.bookmark_deleted, messages.current.value?.text)
+        messages.undo(messages.current.value!!)
+        settle()
+        assertEquals("Alt", db.bookmarkDao().get(s, "b1", 60.0)?.takeIf { it.pending != io.wolftown.lauschig.db.entities.BookmarkPending.DELETE }?.note)
+
+        db.queueDao().add(s, "a", 1)
+        db.queueDao().add(s, "b", 2)
+        vm.clearQueue()
+        settle()
+        assertEquals(emptyList<Any>(), db.queueDao().entries(s))
+        messages.undo(messages.current.value!!)
+        settle()
+        assertEquals(listOf("a", "b"), db.queueDao().entries(s).map { it.itemKey })
     }
 }

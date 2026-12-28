@@ -28,6 +28,7 @@ abstract class AccountDataDao {
     @Query("DELETE FROM collection_entries WHERE serverId = :serverId") protected abstract suspend fun collectionEntries(serverId: String)
     @Query("DELETE FROM listening_sessions WHERE serverId = :serverId") protected abstract suspend fun listeningSessions(serverId: String)
     @Query("DELETE FROM achievement_seen WHERE serverId = :serverId") protected abstract suspend fun achievementSeen(serverId: String)
+    @Query("DELETE FROM listen_log WHERE serverId = :serverId") protected abstract suspend fun listenLog(serverId: String)
 
     /** All rows of [serverId] in one transaction: observers see the account either complete or gone. */
     @Transaction
@@ -49,6 +50,7 @@ abstract class AccountDataDao {
         collectionEntries(serverId)
         listeningSessions(serverId)
         achievementSeen(serverId)
+        listenLog(serverId)
     }
 
     /** True if [serverId] has a row in any of [SERVER_TABLES]. */
@@ -69,7 +71,8 @@ abstract class AccountDataDao {
              OR EXISTS(SELECT 1 FROM collections WHERE serverId = :serverId)
              OR EXISTS(SELECT 1 FROM collection_entries WHERE serverId = :serverId)
              OR EXISTS(SELECT 1 FROM listening_sessions WHERE serverId = :serverId)
-             OR EXISTS(SELECT 1 FROM achievement_seen WHERE serverId = :serverId)""",
+             OR EXISTS(SELECT 1 FROM achievement_seen WHERE serverId = :serverId)
+             OR EXISTS(SELECT 1 FROM listen_log WHERE serverId = :serverId)""",
     )
     abstract suspend fun hasRows(serverId: String): Boolean
 
@@ -82,7 +85,7 @@ abstract class AccountDataDao {
         val SERVER_TABLES = listOf(
             "libraries", "items", "chapters", "audio_files", "progress", "local_sessions", "downloads", "episodes",
             "external_series", "title_audio", "bookmarks", "queue", "history_sessions", "collections", "collection_entries",
-            "listening_sessions", "achievement_seen",
+            "listening_sessions", "achievement_seen", "listen_log",
         )
     }
 }

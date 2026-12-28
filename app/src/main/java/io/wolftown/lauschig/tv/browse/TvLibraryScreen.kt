@@ -39,7 +39,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Button
 import androidx.tv.material3.ButtonDefaults
@@ -49,9 +49,15 @@ import io.wolftown.lauschig.R
 import io.wolftown.lauschig.tv.common.HidePodcasts
 import io.wolftown.lauschig.tv.common.TvCardGrid
 import io.wolftown.lauschig.tv.common.TvCoverCard
+import io.wolftown.lauschig.tv.common.TvLibraryLoadFailed
 import io.wolftown.lauschig.tv.common.TvMessage
+import io.wolftown.lauschig.tv.common.TvOfflineHint
+import io.wolftown.lauschig.tv.common.offlineNotice
+import io.wolftown.lauschig.tv.common.Flag
+import io.wolftown.lauschig.connection.ReconnectState
 import io.wolftown.lauschig.tv.common.TvSeriesCard
 import io.wolftown.lauschig.tv.home.rememberReconnectThenRefresh
+import io.wolftown.lauschig.ui.common.LibraryRefreshViewModel
 import io.wolftown.lauschig.ui.common.LocalOfflineDimming
 import io.wolftown.lauschig.ui.connection.ConnectionStatusViewModel
 import io.wolftown.lauschig.ui.discover.DiscoverSort
@@ -73,9 +79,12 @@ fun TvLibraryRoute(
     onOpenSeries: (String) -> Unit,
     discover: DiscoverViewModel = hiltViewModel(),
     connection: ConnectionStatusViewModel = hiltViewModel(),
+    library: LibraryRefreshViewModel = hiltViewModel(),
 ) {
     val state by discover.state.collectAsStateWithLifecycle()
-    val syncing by discover.syncing.collectAsStateWithLifecycle()
+    val syncing by library.syncing.collectAsStateWithLifecycle()
+    val firstLoadFailed by library.firstLoadFailed.collectAsStateWithLifecycle()
+    val status by connection.state.collectAsStateWithLifecycle()
     var showSeries by rememberSaveable { mutableStateOf(false) }
     HidePodcasts(state.availableKinds, state.selectedKinds, discover::setKinds)
     val online = !LocalOfflineDimming.current
@@ -87,15 +96,18 @@ fun TvLibraryRoute(
         onOpenItem = onOpenItem,
         onOpenSeries = onOpenSeries,
         online = online,
-        onRetry = rememberReconnectThenRefresh(online, connection::reconnect, discover::refreshLibrary),
+        onRetry = rememberReconnectThenRefresh(online, connection::reconnect, library::refreshLibrary),
         syncing = syncing,
+        firstLoadFailed = firstLoadFailed,
+        onReload = library::refreshLibrary,
+        reconnect = status.reconnect,
     )
 }
 
 /**
  * All titles as a grid (TV spec: "Bibliothek"), or all series. Above the grid: titles or series, and for the titles the
  * sort. The focus starts on the first card; up reaches the controls. While the library loads, when it is empty, and offline
- * with nothing on the TV, a message says so, as on the start page.
+ * with nothing on the TV, a message says so, as on the start page; offline with cards a line above them does.
  */
 @Composable
 fun TvLibraryScreen(
@@ -109,13 +121,21 @@ fun TvLibraryScreen(
     onRetry: () -> Unit = {},
     /** A library sync is waiting or running: with nothing to show yet, the library is not empty but on its way. */
     syncing: Boolean = false,
+    /** The first library could not be fetched: the page says so instead of loading on, with the way to [onReload]. */
+    firstLoadFailed: Boolean = false,
+    onReload: () -> Unit = {},
+    /** What became of [onRetry]. */
+    reconnect: ReconnectState? = null,
 ) {
     when {
         state.loading -> TvMessage(stringResource(R.string.tv_loading))
-        state.all.isEmpty() && !online -> TvMessage(stringResource(R.string.tv_home_offline), stringResource(R.string.tv_retry), onRetry)
+        state.all.isEmpty() && !online -> TvMessage(stringResource(R.string.tv_home_offline), stringResource(R.string.tv_retry), offlineNotice(reconnect), onAction = onRetry)
+        state.all.isEmpty() && firstLoadFailed -> TvLibraryLoadFailed(onReload)
         state.all.isEmpty() && syncing -> TvMessage(stringResource(R.string.tv_home_loading))
         state.all.isEmpty() -> TvMessage(stringResource(R.string.tv_home_empty))
-        else -> LibraryContent(state, showSeries, onShowSeries, onSort, onOpenItem, onOpenSeries)
+        else -> TvOfflineHint(online, reconnect, onRetry, Modifier.padding(start = 8.dp)) {
+            LibraryContent(state, showSeries, onShowSeries, onSort, onOpenItem, onOpenSeries)
+        }
     }
 }
 
@@ -130,16 +150,16 @@ private fun LibraryContent(
     onOpenSeries: (String) -> Unit,
 ) {
     // The grid takes the focus when the page comes (also back from a title), not when the controls above switch it.
-    val started = remember { Started() }
-    val takeFocus = !started.value
-    SideEffect { started.value = true }
+    val started = remember { Flag() }
+    val takeFocus = !started.set
+    SideEffect { started.set = true }
     val titlesChip = remember { FocusRequester() }
     val seriesChip = remember { FocusRequester() }
     // Whether the grid holds the focus; a plain field, as it must still say so while the grid is being taken away.
-    val gridFocus = remember { Started() }
+    val gridFocus = remember { Flag() }
     // The series vanish (a sync) while one of them has the focus: decided while composing, before the grid leaves.
-    val refocusSeries = showSeries && state.series.isEmpty() && gridFocus.value
-    Column(Modifier.fillMaxSize().padding(start = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val refocusSeries = showSeries && state.series.isEmpty() && gridFocus.set
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         // Two groups that wrap as a whole: the open rail leaves less room, and a group must not be squeezed.
         FlowRow(
             Modifier
@@ -170,7 +190,7 @@ private fun LibraryContent(
                 }
             }
         }
-        Box(Modifier.weight(1f).fillMaxWidth().onFocusChanged { gridFocus.value = it.hasFocus }) {
+        Box(Modifier.weight(1f).fillMaxWidth().onFocusChanged { gridFocus.set = it.hasFocus }) {
             when {
                 !showSeries -> key(state.sort) {
                     // A new order starts at its top, not at the card that had the focus in the old one.
@@ -234,9 +254,4 @@ private fun DiscoverSort.label(): Int = when (this) {
     DiscoverSort.AUTHOR -> R.string.discover_sort_author
     DiscoverSort.ADDED -> R.string.discover_sort_added
     DiscoverSort.DURATION -> R.string.discover_sort_duration
-}
-
-/** Whether the page has been shown; a plain field, not state: only read while composing. */
-private class Started {
-    var value = false
 }

@@ -30,13 +30,13 @@ class DataStoreAccountStoreTest {
 
     @Test fun aRefreshThatLandsAfterTheSignOut_writesNoTokens() = runTest {
         store.save(account, "a1", "r1")
-        store.clear(keepDownloads = false)
+        store.clear()
         // A request that was in flight during the sign-out got a 401 and refreshed: nothing comes back.
         store.updateTokens(account.serverId, "a2", "r2")
         store.markNeedsReauth(account.serverId)
         assertNull(store.account.first())
-        assertNull(store.accessToken())
-        assertNull(store.refreshToken())
+        assertNull(store.credentials()?.accessToken)
+        assertNull(store.credentials()?.refreshToken)
         assertEquals(false, store.needsReauth.first())
     }
 
@@ -55,10 +55,34 @@ class DataStoreAccountStoreTest {
     @Test fun whileSignedIn_refreshAndReauthWork() = runTest {
         store.save(account, "a1", "r1")
         store.updateTokens(account.serverId, "a2", "r2")
-        assertEquals("a2", store.accessToken())
-        assertEquals("r2", store.refreshToken())
+        assertEquals("a2", store.credentials()?.accessToken)
+        assertEquals("r2", store.credentials()?.refreshToken)
         store.markNeedsReauth(account.serverId)
         assertEquals(true, store.needsReauth.first())
         assertEquals(account, store.account.first())
+    }
+
+    @Test fun newAddresses_changeNothingElse_activeOrSaved() = runTest {
+        val other = account.copy(serverId = "bbbbbbbbbbbbbbbb", userId = "u2", username = "kind")
+        store.save(other, "a2", "r2")
+        store.add(account, "a1", "r1") // the other one is set aside
+        store.markNeedsReauth(account.serverId)
+        val moved = ServerAddresses("http://10.0.0.9:13378".toHttpUrl(), "https://neu.example.org".toHttpUrl(), setOf("HomeNet"))
+        for (a in listOf(account, other)) {
+            assertEquals(true, store.updateAddresses(a.serverId, moved, setOf("http://10.0.0.9:13378"), setOf("neu.example.org:443")))
+        }
+        fun expected(a: Account) = a.copy(addresses = moved, allowCleartext = setOf("http://10.0.0.9:13378"), allowInsecureTls = setOf("neu.example.org:443"))
+        assertEquals(expected(account), store.account.first())
+        assertEquals(listOf(expected(other)), store.saved.first())
+        assertEquals(Credentials(account.serverId, "a1", "r1"), store.credentials())
+        assertEquals(Credentials(other.serverId, "a2", "r2"), store.savedCredentials(other.serverId))
+        assertEquals("signing in again is still due", true, store.needsReauth.first())
+    }
+
+    @Test fun newAddresses_afterTheSignOut_bringNoAccountBack() = runTest {
+        store.save(account, "a1", "r1")
+        store.clear()
+        assertEquals(false, store.updateAddresses(account.serverId, account.addresses, emptySet(), emptySet()))
+        assertNull(store.account.first())
     }
 }

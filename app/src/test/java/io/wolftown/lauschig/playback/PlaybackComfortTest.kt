@@ -170,7 +170,22 @@ class PlaybackComfortTest {
         assertEquals(1f, exo.playbackParameters.speed)
     }
 
+    /** A receiver loads for itself, so the whole step back is asked of it. */
     @Test fun rewindingAfterAPause_happensOnThePlayer() {
+        runBlocking { settings.setRewindOnResumeSec(10) }
+        start()
+        onReceiver()
+        output.pause()
+        idle()
+        clock += 60_000
+        here.seeks.clear()
+        output.play()
+        idle()
+        assertEquals(listOf(0 to 20_000L), here.seeks)
+    }
+
+    /** On this device a stream goes back only as far as it is loaded, and nothing before the start is. */
+    @Test fun rewindingAStreamHere_staysInWhatIsLoaded() {
         runBlocking { settings.setRewindOnResumeSec(10) }
         start()
         output.pause()
@@ -179,7 +194,7 @@ class PlaybackComfortTest {
         here.seeks.clear()
         output.play()
         idle()
-        assertEquals(listOf(0 to 20_000L), here.seeks)
+        assertEquals(emptyList<Pair<Int, Long>>(), here.seeks)
     }
 
     /** The move to a receiver is no pause of the person's: no jump back on arrival. */

@@ -9,6 +9,9 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import okhttp3.HttpUrl
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.resume
@@ -17,7 +20,8 @@ import kotlin.coroutines.resumeWithException
 /** [PlayerFacade] over a [MediaController] connected to [PlaybackService]; connects lazily on first use. Main thread only. */
 @Singleton
 class MediaControllerFacade @Inject constructor(@ApplicationContext private val context: Context) : PlayerFacade {
-    private var controller: MediaController? = null
+    private val connection = SharedConnection(::openController)
+    private val controller: MediaController? get() = connection.current
     private var onChange: () -> Unit = {}
     private var onError: (Int) -> Unit = {}
     private var onDisconnected: () -> Unit = {}
@@ -29,7 +33,7 @@ class MediaControllerFacade @Inject constructor(@ApplicationContext private val 
 
     private val controllerListener = object : MediaController.Listener {
         override fun onDisconnected(controller: MediaController) {
-            if (this@MediaControllerFacade.controller === controller) this@MediaControllerFacade.controller = null
+            connection.lost(controller)
             controller.release()
             onDisconnected()
         }
@@ -39,18 +43,18 @@ class MediaControllerFacade @Inject constructor(@ApplicationContext private val 
         controller()
     }
 
-    private suspend fun controller(): MediaController {
-        controller?.let { return it }
+    private suspend fun controller(): MediaController = connection.get()
+
+    private suspend fun openController(): MediaController {
         val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
         val future = MediaController.Builder(context, token).setListener(controllerListener).buildAsync()
         val c = suspendCancellableCoroutine { cont ->
             future.addListener({
                 try { cont.resume(future.get()) } catch (e: Exception) { cont.resumeWithException(e) }
             }, context.mainExecutor)
-            cont.invokeOnCancellation { future.cancel(false) }
+            cont.invokeOnCancellation { MediaController.releaseFuture(future) }
         }
         c.addListener(listener)
-        controller = c
         return c
     }
 
@@ -82,22 +86,30 @@ class MediaControllerFacade @Inject constructor(@ApplicationContext private val 
         )
     }
 
-    override fun currentKey(): Pair<String, String>? {
-        val extras = controller?.currentMediaItem?.mediaMetadata?.extras ?: return null
-        return (extras.getString(MediaItemFactory.EXTRA_SERVER_ID) ?: return null) to (extras.getString(MediaItemFactory.EXTRA_ITEM_ID) ?: return null)
-    }
+    override fun currentKey(): Pair<String, String>? = controller?.currentMediaItem?.playableKey()
 
     override fun hasMedia() = controller?.let { it.isConnected && it.mediaItemCount > 0 } == true
     override fun setOnError(onError: (Int) -> Unit) { this.onError = onError }
 
-    override fun streamBase(): String? {
+    override fun streamBase(): HttpUrl? {
         val c = controller ?: return null
-        for (i in 0 until c.mediaItemCount) {
-            c.getMediaItemAt(i).mediaMetadata.extras?.getString(MediaItemFactory.EXTRA_STREAM_BASE)?.let { return it }
-        }
-        return null
+        return (0 until c.mediaItemCount).firstNotNullOfOrNull { MediaItemFactory.streamBase(c.getMediaItemAt(it)) }
     }
     override fun setOnDisconnected(onDisconnected: () -> Unit) { this.onDisconnected = onDisconnected }
 
     override fun setOnChange(onChange: () -> Unit) { this.onChange = onChange }
+}
+
+/** One connection for everyone: whoever asks while it is being opened waits for it instead of opening a second one. */
+internal class SharedConnection<T : Any>(private val open: suspend () -> T) {
+    private val lock = Mutex()
+    var current: T? = null
+        private set
+
+    suspend fun get(): T = current ?: lock.withLock { current ?: open().also { current = it } }
+
+    /** [connection] is gone; the next [get] opens a new one. */
+    fun lost(connection: T) {
+        if (current === connection) current = null
+    }
 }

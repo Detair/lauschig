@@ -1,5 +1,7 @@
 package io.wolftown.lauschig.ui.profiles
 
+import androidx.compose.runtime.saveable.rememberSaveable
+import io.wolftown.lauschig.ui.common.PageTitle
 import android.text.format.Formatter
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -147,7 +149,7 @@ fun ProfilesHost(viewModel: ProfilesViewModel, open: Boolean, onClose: () -> Uni
 @Composable
 fun ProfilesSheetContent(rows: List<ProfileRow>, onSwitch: (ProfileRow) -> Unit, onRemove: (ProfileRow) -> Unit, onAdd: () -> Unit, modifier: Modifier = Modifier, onProtect: () -> Unit = {}) {
     Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = Spacing.l).testTag("profilesSheet")) {
-        Text(
+        PageTitle(
             stringResource(R.string.profiles_title),
             style = MaterialTheme.typography.headlineSmall,
             modifier = Modifier.padding(horizontal = Spacing.l).padding(bottom = Spacing.s),
@@ -205,7 +207,7 @@ private fun ProfileListRow(row: ProfileRow, onSwitch: (ProfileRow) -> Unit, onRe
 
 @Composable
 private fun ProfileMenu(row: ProfileRow, onRemove: (ProfileRow) -> Unit) {
-    var open by remember { mutableStateOf(false) }
+    var open by rememberSaveable { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.profiles_more, row.name)) }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {

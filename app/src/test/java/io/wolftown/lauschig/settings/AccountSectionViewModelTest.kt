@@ -42,6 +42,7 @@ class AccountSectionViewModelTest {
         val executed = mutableListOf<Boolean>()
         var gate: CompletableDeferred<Unit>? = null
         var changed: SignOutCheck? = null
+        var failure: Exception? = null
         val shown = mutableListOf<Int?>()
         override suspend fun check(): SignOutCheck? { checks++; return answer.await() }
         var bytesOnDisk = 0L
@@ -50,12 +51,12 @@ class AccountSectionViewModelTest {
             executed += keepDownloads
             shown += shownUnsynced
             gate?.await()
+            failure?.let { failure = null; throw it }
             changed?.let { changed = null; return SignOutResult.Changed(it) }
-            accounts.clear(keepDownloads)
+            accounts.clear()
             return SignOutResult.Done
         }
-        override suspend fun switchTo(next: Account, accessToken: String, refreshToken: String) = error("not used here")
-        override suspend fun signIn(next: Account, accessToken: String, refreshToken: String) = error("not used here")
+            override suspend fun signIn(next: Account, accessToken: String, refreshToken: String) = error("not used here")
     }
 
     private val signOut = FakeSignOut(accounts)
@@ -130,6 +131,31 @@ class AccountSectionViewModelTest {
         signOut.gate!!.complete(Unit)
         assertEquals(listOf(true), signOut.executed)
         assertNull(vm.step.value)
+    }
+
+    /** Not a closed dialog as if nothing had been asked: the person has to know that the account is still signed in. */
+    @Test fun aFailedSignOut_isSaid_andCanBeTriedAgain_withTheSameChoice() {
+        signOut.failure = java.io.IOException("disk full")
+        val vm = vm()
+        vm.startSignOut()
+        vm.setKeepDownloads(false)
+        vm.confirm()
+        assertTrue(vm.step.value is SignOutStep.Failed)
+        assertEquals("fabian", accounts.acc.value?.username)
+        vm.confirm()
+        assertEquals(listOf(false, false), signOut.executed)
+        assertNull(vm.step.value)
+        assertNull(accounts.acc.value)
+    }
+
+    @Test fun aFailedSignOut_canBeClosed() {
+        signOut.failure = java.io.IOException("disk full")
+        val vm = vm()
+        vm.startSignOut()
+        vm.confirm()
+        vm.cancel()
+        assertNull(vm.step.value)
+        assertEquals("fabian", accounts.acc.value?.username)
     }
 
     @Test fun noDownloads_nothingToKeep() {

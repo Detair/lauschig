@@ -63,7 +63,7 @@ class AchievementsTest {
         )
         assertEquals(28, Achievements.TOTAL_TIERS)
         // A progress line for every one that counts towards something; "Stufe x von y" only with more than one tier.
-        assertEquals(setOf(Achievement.NIGHT_OWL, Achievement.EARLY_BIRD, Achievement.ONE_GO), Achievement.entries.filterNot { it.tiered }.toSet())
+        assertEquals(setOf(Achievement.NIGHT_OWL, Achievement.EARLY_BIRD, Achievement.ONE_GO), Achievement.entries.filter { it.measure == AchievementMeasure.NONE }.toSet())
         assertEquals(setOf(Achievement.HOURS, Achievement.STREAK, Achievement.BOOKS, Achievement.SERIES), Achievement.entries.filter { it.leveled }.toSet())
         assertEquals(Achievement.NIGHT_OWL, Achievement.byId("night_owl"))
         assertNull(Achievement.byId("gone"))
@@ -325,6 +325,9 @@ class AchievementsTest {
         // Only the progress says it is finished: no moment, never in one go.
         val undated = evaluate(listOf(stat("1", "2026-10-01T10:00", 600.0, item = "li_b")), listOf(book("li_b", null, progressDay = "2026-10-01")))
         assertFalse(undated.getValue(Achievement.ONE_GO).unlocked)
+        // Ticked off with a date: still not heard in one go.
+        val marked = FinishedBook("li_b", "T", null, d("2026-10-02"), finishedAt = at("2026-10-02T10:00"), marked = true)
+        assertFalse(evaluate(listOf(stat("1", "2026-10-01T10:00", 600.0, item = "li_b")), listOf(marked)).getValue(Achievement.ONE_GO).unlocked)
     }
 
     // --- genres ------------------------------------------------------------------------------------------------------

@@ -2,13 +2,14 @@ package io.wolftown.lauschig.net
 
 import io.wolftown.lauschig.absapi.AbsClientFactory
 import io.wolftown.lauschig.absapi.admin.AdminApi
-import io.wolftown.lauschig.absapi.auth.AuthApi
 import io.wolftown.lauschig.absapi.library.LibraryApi
 import io.wolftown.lauschig.absapi.me.MeApi
 import io.wolftown.lauschig.absapi.playback.PlaybackSessionApi
 import io.wolftown.lauschig.account.Account
 import io.wolftown.lauschig.account.AccountStore
+import io.wolftown.lauschig.account.effectiveInsecureTls
 import io.wolftown.lauschig.connection.ConnectionState
+import io.wolftown.lauschig.connection.ServerAddresses
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -25,7 +26,10 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import retrofit2.Retrofit
+import java.util.concurrent.TimeUnit
 
 /**
  * Exposes API interfaces only while online (`null` when [ConnectionState.Offline]).
@@ -38,9 +42,18 @@ class ApiProvider(
     private val baseClient: OkHttpClient,
     private val store: AccountStore,
     scope: CoroutineScope,
+    /** The server at a local address is not the account's (see [TokenAuthenticator]). */
+    private val onLocalRefused: (HttpUrl) -> Unit = {},
+    /** Whether the local address may be used in the network the device is in now. */
+    private val localAllowed: suspend (ServerAddresses) -> Boolean = { true },
 ) {
     // Network interceptor: sees every hop incl. redirects. Every client (also the refresh client) refuses http:// to servers the user has not confirmed.
-    private val okHttp: OkHttpClient = baseClient.newBuilder().addNetworkInterceptor(CleartextGuardInterceptor(store)).build()
+    // The certificate exception covers the servers of whoever is signed in at the time of each handshake and request: API,
+    // token refresh, streams, downloads and covers all come from this client.
+    private val okHttp: OkHttpClient = baseClient.newBuilder()
+        .acceptingInsecureTls(signedInInsecureTls(store))
+        .addNetworkInterceptor(CleartextGuardInterceptor(store))
+        .build()
 
     /** Per (account, base URL): a client belongs to the account signed in when it was built ([AuthInterceptor]). */
     private val cache = HashMap<Pair<String?, HttpUrl>, Retrofit>()
@@ -85,17 +98,15 @@ class ApiProvider(
         .distinctUntilChanged()
 
     /** A connection's client and the account it belongs to. */
-    private data class Bound(val owner: String?, val retrofit: Retrofit)
+    private data class Bound(val owner: String?, val baseUrl: HttpUrl, val retrofit: Retrofit)
 
     /**
      * The connection together with the signed-in account: a collector that stays gets the new account's client at the
      * switch itself, also when it never sees the connection reset (the shared state may skip it).
      */
     private val retrofit: Flow<Bound?> = combine(shared, signedInId) { state, owner ->
-        (state as? ConnectionState.Online)?.let { Bound(owner, retrofitFor(owner, it.baseUrl)) }
+        (state as? ConnectionState.Online)?.let { Bound(owner, it.baseUrl, retrofitFor(owner, it.baseUrl)) }
     }.distinctUntilChanged()
-
-    val authApi: Flow<AuthApi?> = retrofit.map { it?.retrofit?.create(AuthApi::class.java) }
 
     /**
      * The API of account [serverId]: null while offline and whenever [serverId] is not the signed-in account. Whoever
@@ -103,6 +114,19 @@ class ApiProvider(
      * An API it already holds stops sending at the switch ([AuthInterceptor]).
      */
     fun libraryApi(serverId: String): Flow<LibraryApi?> = apiOf(serverId, LibraryApi::class.java)
+
+    /**
+     * [libraryApi] for the lists of the library sync, which waits [LIST_TIMEOUT_SECONDS] for the server: it puts a page of
+     * titles together before it sends the first byte. Nobody watches those requests; all others keep the short limit.
+     */
+    fun listApi(serverId: String): Flow<LibraryApi?> = retrofit.map { bound ->
+        bound?.takeIf { it.owner == serverId }?.let {
+            // The same client otherwise: its connections, the account's token and all guards.
+            val patient = clientFor(it.owner, it.baseUrl).newBuilder().readTimeout(LIST_TIMEOUT_SECONDS, TimeUnit.SECONDS).build()
+            it.retrofit.newBuilder().client(patient).build().create(LibraryApi::class.java)
+        }
+    }
+
     fun meApi(serverId: String): Flow<MeApi?> = apiOf(serverId, MeApi::class.java)
     fun adminApi(serverId: String): Flow<AdminApi?> = apiOf(serverId, AdminApi::class.java)
     fun playbackSessionApi(serverId: String): Flow<PlaybackSessionApi?> = apiOf(serverId, PlaybackSessionApi::class.java)
@@ -115,10 +139,13 @@ class ApiProvider(
 
     /**
      * A client without credentials for what concerns [account] but not the signed-in one (the logout of a removed profile):
-     * plain http:// only to the servers the user confirmed for [account].
+     * plain http:// only to the servers the user confirmed for [account], and the certificate exception only for its servers.
      */
     fun unauthenticatedClient(account: Account): OkHttpClient =
-        baseClient.newBuilder().addNetworkInterceptor(CleartextGuardInterceptor { account.allowCleartext }).build()
+        baseClient.newBuilder()
+            .acceptingInsecureTls { account.effectiveInsecureTls }
+            .addNetworkInterceptor(CleartextGuardInterceptor { account.allowCleartext })
+            .build()
 
     /**
      * The authenticated client of account [serverId] for [baseUrl] (origin-scoped Bearer + token refresh); also used for
@@ -128,13 +155,30 @@ class ApiProvider(
     @Synchronized
     fun clientFor(serverId: String?, baseUrl: HttpUrl): OkHttpClient = clients.getOrPut(serverId to baseUrl) {
         okHttp.newBuilder()
-            .addInterceptor(AuthInterceptor(store, baseUrl, serverId))
-            .authenticator(TokenAuthenticator(store, okHttp, baseUrl, serverId, refreshLocks.getOrPut(serverId) { Any() }))
+            .addInterceptor(AuthInterceptor(store, baseUrl, serverId, localAllowed))
+            .authenticator(TokenAuthenticator(store, okHttp, baseUrl, serverId, refreshLocks.getOrPut(serverId) { Any() }, onLocalRefused, localAllowed))
             .build()
     }
 
     @Synchronized
     private fun retrofitFor(serverId: String?, baseUrl: HttpUrl): Retrofit = cache.getOrPut(serverId to baseUrl) {
         AbsClientFactory.retrofit(baseUrl, clientFor(serverId, baseUrl))
+    }
+
+    companion object {
+        /** As long as common reverse proxies wait for the server behind them; more would mostly wait for their error. */
+        const val LIST_TIMEOUT_SECONDS = 60L
+    }
+}
+
+/**
+ * The certificate exception of the account signed in right now, read at each call (OkHttp's threads, local store only, like
+ * [CleartextGuardInterceptor]), and only for its own current https addresses ([effectiveInsecureTls]). Unreadable: none.
+ */
+internal fun signedInInsecureTls(store: AccountStore): () -> Set<String> = {
+    try {
+        runBlocking { store.account.first()?.effectiveInsecureTls }.orEmpty()
+    } catch (_: Exception) {
+        emptySet()
     }
 }

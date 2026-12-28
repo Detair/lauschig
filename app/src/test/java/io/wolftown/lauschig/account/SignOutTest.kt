@@ -161,7 +161,7 @@ class SignOutTest {
         assertNull(accounts.acc.value)
         assertNull(accounts.access)
         assertNull(accounts.refresh)
-        assertEquals(false, accounts.clearedKeeping)
+        assertTrue(accounts.cleared)
         assertEquals(listOf(a), cancelled)
         assertEquals(listOf("refresh-1"), logouts)
         assertNull(lastPlayed.value)
@@ -185,10 +185,10 @@ class SignOutTest {
         assertTrue(File(root, "$a/book1/0.mp3").isFile)
         assertEquals(DownloadState.PAUSED, db.downloadDao().get(a, "book2")!!.state)
         assertEquals(DownloadState.COMPLETE, db.downloadDao().get(a, "book1")!!.state)
-        assertEquals(listOf(KeptAccount(a, "fabian", "abs.example.org", userId = "u1")), kept.list.value)
+        assertEquals(listOf(KeptAccount(a, "fabian", "abs.example.org", userId = "u1", addressIds = account.addressIds)), kept.list.value)
         assertNull(accounts.acc.value)
         assertNull(accounts.refresh)
-        assertEquals(true, accounts.clearedKeeping)
+        assertTrue(accounts.cleared)
         assertEquals(listOf("stop", "work", "pauseDownloads", "remember", "lastPlayed", "forgetNote:$a", "state:$a", "clear"), calls - "logout")
         // Kept means kept: the sync stamps and the car's covers of the account stay too.
         assertEquals(7L, stamps.get("progress_sync:$a"))
@@ -198,7 +198,7 @@ class SignOutTest {
         assertNull(lastPlayed.value) // a play key cannot start the old account's title
     }
 
-    @Test fun switchTo_keepsTheOldAccount_andReplacesItWithoutEverClearing() = runTest {
+    @Test fun signInAsAnother_keepsTheOldAccount_andReplacesItWithoutEverClearing() = runTest {
         seed(a)
         db.downloadDao().upsert(DownloadEntity(a, "book2", DownloadState.QUEUED, 1))
         lastPlayed.value = LastPlayed(a, "book1", 1)
@@ -208,18 +208,18 @@ class SignOutTest {
             accounts.acc.collect { seen += it?.serverId }
         }
 
-        signOut().switchTo(next, "access-2", "refresh-2")
+        signOut().signIn(next, "access-2", "refresh-2")
 
         // As „Abmelden“ with „Behalten“: rows, files and a paused download stay, the work stops, the account is kept ...
         assertEquals(List(6) { true }, rows(a))
         assertEquals(DownloadState.PAUSED, db.downloadDao().get(a, "book2")!!.state)
-        assertEquals(listOf(KeptAccount(a, "fabian", "abs.example.org", userId = "u1")), kept.list.value)
+        assertEquals(listOf(KeptAccount(a, "fabian", "abs.example.org", userId = "u1", addressIds = account.addressIds)), kept.list.value)
         assertEquals(listOf(a), cancelled)
         assertEquals(listOf("refresh-1"), logouts)
         assertNull(lastPlayed.value)
         // ... but the last step stores the next account instead of clearing: never "no account" in between.
         assertEquals(listOf("stop", "work", "pauseDownloads", "remember", "lastPlayed", "forgetNote:$a", "state:$a", "resume:$b"), calls - "logout")
-        assertNull(accounts.clearedKeeping)
+        assertFalse(accounts.cleared)
         assertEquals(next, accounts.acc.value)
         assertEquals("access-2", accounts.access)
         assertEquals("refresh-2", accounts.refresh)
@@ -227,10 +227,10 @@ class SignOutTest {
         watching.cancel()
     }
 
-    @Test fun switchTo_withoutAccount_justSaves() = runTest {
+    @Test fun signIn_withoutAccount_justSaves() = runTest {
         accounts.acc.value = null
         val next = Account(b, "u2", "lukas", false, ServerAddresses(null, "https://abs.example.org".toHttpUrl()), emptySet())
-        signOut().switchTo(next, "access-2", "refresh-2")
+        signOut().signIn(next, "access-2", "refresh-2")
         assertEquals(next, accounts.acc.value)
         assertEquals(listOf("resume:$b"), calls)
         assertTrue(cancelled.isEmpty())
@@ -268,7 +268,7 @@ class SignOutTest {
             listOf("pause", "stop", "note:$a", "work", "note:$a", "pauseDownloads", "forget", "aside:$a", "switch", "resume:$b", "lastTitle:$b", "syncNow"),
             calls,
         )
-        assertNull(accounts.clearedKeeping)
+        assertFalse(accounts.cleared)
         assertEquals(lukas, accounts.acc.value)
         assertEquals("access-2", accounts.access)
         assertEquals(listOf(FakeAccountStore.Aside(account, "access-1", "refresh-1", false)), accounts.aside.value)
@@ -481,7 +481,7 @@ class SignOutTest {
         // The signed-in account and its data are untouched.
         assertEquals(account, accounts.acc.value)
         assertEquals(List(6) { true }, rows(a))
-        assertNull(accounts.clearedKeeping)
+        assertFalse(accounts.cleared)
     }
 
     /** Review N3: the signed-in account has played nothing: its play key does not start what the removed profile heard. */
@@ -617,8 +617,8 @@ class SignOutTest {
         assertTrue(calls.isEmpty())
         assertEquals("access-9", accounts.access)
         signOut().signIn(lukas, "access-2", "refresh-2")
-        // Like switchTo: the old one keeps its data and is remembered, never "no account" in between.
-        assertEquals(listOf(KeptAccount(a, "fabian", "abs.example.org", userId = "u1")), kept.list.value)
+        // Like any other account: the old one keeps its data and is remembered, never "no account" in between.
+        assertEquals(listOf(KeptAccount(a, "fabian", "abs.example.org", userId = "u1", addressIds = account.addressIds)), kept.list.value)
         assertEquals(List(6) { true }, rows(a))
         assertEquals(lukas, accounts.acc.value)
         accounts.acc.value = null
@@ -757,7 +757,7 @@ class SignOutTest {
         signOut().execute(keepDownloads = false)
         assertNull(signOut().check())
         assertEquals(emptyList<String>(), calls)
-        assertNull(accounts.clearedKeeping)
+        assertFalse(accounts.cleared)
     }
 
     @Test fun check_pausesThenPushesPendingChanges_andReportsWhatIsLeft() = runTest {

@@ -12,6 +12,7 @@ import io.wolftown.lauschig.account.AccountStore
 import io.wolftown.lauschig.catalog.Catalog
 import io.wolftown.lauschig.catalog.Facet
 import io.wolftown.lauschig.catalog.PersonRole
+import io.wolftown.lauschig.covers.CoverPathCache
 import io.wolftown.lauschig.db.dao.CatalogDao
 import io.wolftown.lauschig.db.dao.DownloadDao
 import io.wolftown.lauschig.db.dao.ItemDao
@@ -20,7 +21,6 @@ import io.wolftown.lauschig.db.dao.ProgressDao
 import io.wolftown.lauschig.db.entities.ItemEntity
 import io.wolftown.lauschig.db.entities.LibraryKind
 import io.wolftown.lauschig.external.MissingVolume
-import io.wolftown.lauschig.ui.common.CoverPathCache
 import io.wolftown.lauschig.ui.common.ItemSummary
 import io.wolftown.lauschig.ui.common.kindFilterState
 import io.wolftown.lauschig.ui.common.toSummary
@@ -69,6 +69,8 @@ data class BrowseUiState(
     val askMissingVolumes: Boolean = false,
     /** False until the first Room emission, so the empty hint does not flash. */
     val loaded: Boolean = false,
+    /** The page has titles, but the kind filter hides all of them. */
+    val hiddenByFilter: Boolean = false,
 )
 
 /** Entity page data straight from Room; only the optional author extras ever touch the network (in [AuthorInfoCache]). */
@@ -183,6 +185,7 @@ class BrowseViewModel(
             BrowseUiState(
                 kind, name, f.available, f.selected, entries,
                 count = entries.count { it is BrowseEntry.Tile }, series = series, loaded = true,
+                hiddenByFilter = entries.isEmpty() && visible.size < all.size && pageHas(all),
             )
         }.flowOn(Dispatchers.Default).combine(author) { s, a -> s.copy(author = a) }
             .combine(ask) { s, a -> s.copy(askMissingVolumes = a) }.distinctUntilChanged()
@@ -193,6 +196,10 @@ class BrowseViewModel(
         val key = name.trim().lowercase()
         return visible.filter { it.seriesName?.trim()?.lowercase() == key }.groupBy { it.libraryId }
     }
+
+    /** Whether this page would show a title of [items]. */
+    private fun pageHas(items: List<ItemEntity>): Boolean =
+        if (kind == BrowseKind.SERIES) catalog.bySeries(items, name).isNotEmpty() else pageItems(items).isNotEmpty()
 
     private fun pageItems(items: List<ItemEntity>): List<ItemEntity> = when (kind) {
         BrowseKind.AUTHOR -> catalog.byPerson(items, PersonRole.AUTHOR, name)

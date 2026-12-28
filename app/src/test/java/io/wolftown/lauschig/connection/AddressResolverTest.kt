@@ -132,11 +132,15 @@ class AddressResolverTest {
             testScheduler.runCurrent()
             assertEquals(Online(public, Via.PUBLIC), awaitItem())
 
-            // Online: no periodic re-check.
+            // Online with two addresses: asked again every two minutes, the local one first.
             val n = probe.probed.size
-            testScheduler.advanceTimeBy(300_000)
+            testScheduler.advanceTimeBy(119_990)
             testScheduler.runCurrent()
             assertEquals(n, probe.probed.size)
+            testScheduler.advanceTimeBy(11)
+            testScheduler.runCurrent()
+            assertEquals(listOf(local, public), probe.probed.drop(n))
+            expectNoEvents()
 
             // Network drops (no confirmation needed without a network), then returns: re-resolved.
             net.flow.value = false
@@ -190,6 +194,136 @@ class AddressResolverTest {
             testScheduler.runCurrent()
             assertEquals(ConnectionState.Offline, awaitItem())
             assertEquals(4, probe.probed.size)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    // --- re-check while online ---
+
+    @Test
+    fun states_oneAddress_isNotPolledWhileOnline() = runTest {
+        val probe = FakeProbe(mutableSetOf(public))
+        AddressResolver(probe, FakeNet()).states(ServerAddresses(null, public)).test {
+            assertEquals(Online(public, Via.PUBLIC), awaitItem())
+            testScheduler.advanceTimeBy(600_000)
+            testScheduler.runCurrent()
+            assertEquals(1, probe.probed.size)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun states_localAddressDies_networkUnchanged_movesToPublicAfterTwoConfirmations() = runTest {
+        val probe = FakeProbe(mutableSetOf(local, public))
+        AddressResolver(probe, FakeNet()).states(ServerAddresses(local, public)).test {
+            assertEquals(Online(local, Via.LOCAL), awaitItem())
+            probe.reachable -= local
+            testScheduler.advanceTimeBy(120_000)
+            testScheduler.runCurrent()
+            testScheduler.advanceTimeBy(3_999)
+            testScheduler.runCurrent()
+            expectNoEvents()
+            testScheduler.advanceTimeBy(2)
+            testScheduler.runCurrent()
+            assertEquals(Online(public, Via.PUBLIC), awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun states_localAddressFailsOnce_staysLocal() = runTest {
+        val probe = FakeProbe(mutableSetOf(local, public))
+        AddressResolver(probe, FakeNet()).states(ServerAddresses(local, public)).test {
+            assertEquals(Online(local, Via.LOCAL), awaitItem())
+            probe.reachable -= local
+            testScheduler.advanceTimeBy(120_000)
+            testScheduler.runCurrent()
+            probe.reachable += local
+            testScheduler.advanceTimeBy(10_000)
+            testScheduler.runCurrent()
+            expectNoEvents()
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun states_localAddressComesBack_networkUnchanged_movesHomeAtTheNextCheck() = runTest {
+        val probe = FakeProbe(mutableSetOf(public))
+        AddressResolver(probe, FakeNet()).states(ServerAddresses(local, public)).test {
+            assertEquals(Online(public, Via.PUBLIC), awaitItem())
+            probe.reachable += local
+            testScheduler.advanceTimeBy(119_999)
+            testScheduler.runCurrent()
+            expectNoEvents()
+            testScheduler.advanceTimeBy(2)
+            testScheduler.runCurrent()
+            assertEquals(Online(local, Via.LOCAL), awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun states_bothAddressesDie_offline_thenBackWithBackoff() = runTest {
+        val probe = FakeProbe(mutableSetOf(local, public))
+        AddressResolver(probe, FakeNet()).states(ServerAddresses(local, public)).test {
+            assertEquals(Online(local, Via.LOCAL), awaitItem())
+            probe.reachable.clear()
+            testScheduler.advanceTimeBy(124_001)
+            testScheduler.runCurrent()
+            assertEquals(ConnectionState.Offline, awaitItem())
+            probe.reachable += public
+            testScheduler.advanceTimeBy(5_001)
+            testScheduler.runCurrent()
+            assertEquals(Online(public, Via.PUBLIC), awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun states_leavingTheHomeNetwork_movesToPublicAtOnce() = runTest {
+        val probe = FakeProbe(mutableSetOf(local, public))
+        val net = EventNet()
+        AddressResolver(probe, net).states(ServerAddresses(local, public)).test {
+            assertEquals(Online(local, Via.LOCAL), awaitItem())
+            // Wi-Fi gives way to mobile data: another network, still connected.
+            probe.reachable -= local
+            net.events.emit(true)
+            testScheduler.runCurrent()
+            assertEquals(Online(public, Via.PUBLIC), awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun requestFailed_movesToPublicAtOnce_andStartsOneCheckPerPause() = runTest {
+        var now = 1_000_000L
+        val probe = FakeProbe(mutableSetOf(local, public))
+        val r = AddressResolver(probe, FakeNet(), clock = { now })
+        r.states(ServerAddresses(local, public)).test {
+            assertEquals(Online(local, Via.LOCAL), awaitItem())
+            probe.reachable -= local
+            r.requestFailed()
+            testScheduler.runCurrent()
+            assertEquals(Online(public, Via.PUBLIC), awaitItem())
+
+            // The player fails again within the pause: no further check.
+            val before = probe.probed.size
+            now += 59_000
+            r.requestFailed()
+            testScheduler.runCurrent()
+            assertEquals(before, probe.probed.size)
+
+            now += 1_000
+            r.requestFailed()
+            testScheduler.runCurrent()
+            assertTrue(probe.probed.size > before)
+
+            // A clock set back does not silence it.
+            val later = probe.probed.size
+            now -= 500_000
+            r.requestFailed()
+            testScheduler.runCurrent()
+            assertTrue(probe.probed.size > later)
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -248,6 +382,83 @@ class AddressResolverTest {
             testScheduler.runCurrent()
             assertEquals(2, probe.probed.size)
             assertEquals(Online(public, Via.PUBLIC), awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun localRefused_thePublicAddressTakesOver_untilTheNetworkChanges() = runTest {
+        var id = 1L
+        val net = object : NetworkInfo {
+            override val isConnected = MutableStateFlow(true)
+            override suspend fun currentSsid(): String? = null
+            override fun networkId() = id
+        }
+        val r = AddressResolver(FakeProbe(mutableSetOf(local, public)), net)
+        r.states(ServerAddresses(local, public)).test {
+            assertEquals(Online(local, Via.LOCAL), awaitItem())
+            r.localRefused(local)
+            assertEquals(Online(public, Via.PUBLIC), awaitItem())
+            id = 2
+            r.recheck()
+            assertEquals(Online(local, Via.LOCAL), awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun awayFromTheHomeWifi_theLocalAddressIsDroppedWithoutConfirming() = runTest {
+        var ssid = "Home"
+        val net = object : NetworkInfo {
+            override val isConnected = MutableStateFlow(true)
+            override suspend fun currentSsid() = ssid
+        }
+        val r = AddressResolver(FakeProbe(mutableSetOf(local)), net)
+        r.states(ServerAddresses(local, null, setOf("Home"))).test {
+            assertEquals(Online(local, Via.LOCAL), awaitItem())
+            ssid = "Cafe"
+            val start = testScheduler.currentTime
+            r.recheck()
+            assertEquals(ConnectionState.Offline, awaitItem())
+            assertEquals(start, testScheduler.currentTime)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    /** The TV on screen: the server goes while the network stays, and the pages hear of it. */
+    @Test
+    fun states_oneAddress_whileWatched_noticesThatTheServerWent() = runTest {
+        val probe = FakeProbe(mutableSetOf(public))
+        val r = AddressResolver(probe, FakeNet())
+        r.watched(true)
+        r.states(ServerAddresses(null, public)).test {
+            assertEquals(Online(public, Via.PUBLIC), awaitItem())
+            probe.reachable.clear()
+            testScheduler.advanceTimeBy(34_001)
+            testScheduler.runCurrent()
+            assertEquals(ConnectionState.Offline, awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    /** Back on screen it is asked at once; off screen it is left alone. */
+    @Test
+    fun states_oneAddress_isAskedAtOnceWhenTheScreenComesBack() = runTest {
+        val probe = FakeProbe(mutableSetOf(public))
+        val r = AddressResolver(probe, FakeNet())
+        r.states(ServerAddresses(null, public)).test {
+            assertEquals(Online(public, Via.PUBLIC), awaitItem())
+            testScheduler.advanceTimeBy(600_000)
+            testScheduler.runCurrent()
+            assertEquals(1, probe.probed.size)
+            r.watched(true)
+            testScheduler.runCurrent()
+            assertEquals(2, probe.probed.size)
+            r.watched(false)
+            testScheduler.advanceTimeBy(600_000)
+            testScheduler.runCurrent()
+            assertEquals("the pause under way ends, then nothing more", 3, probe.probed.size)
+            expectNoEvents()
             cancelAndIgnoreRemainingEvents()
         }
     }

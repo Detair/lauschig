@@ -27,12 +27,11 @@ import io.wolftown.lauschig.db.entities.ItemEntity
 import io.wolftown.lauschig.db.entities.LocalSessionEntity
 import io.wolftown.lauschig.download.DownloadEnvironment
 import io.wolftown.lauschig.download.DownloadFiles
-import io.wolftown.lauschig.download.DownloadManager
 import io.wolftown.lauschig.download.DownloadNotifier
 import io.wolftown.lauschig.download.DownloadPrompt
-import io.wolftown.lauschig.download.DownloadProgress
 import io.wolftown.lauschig.download.DownloadPrompts
 import io.wolftown.lauschig.download.DownloadWorker
+import io.wolftown.lauschig.download.IdleDownloads
 import io.wolftown.lauschig.download.SwitchedDownloads
 import io.wolftown.lauschig.local.DeviceLibrary
 import io.wolftown.lauschig.net.ApiProvider
@@ -69,6 +68,7 @@ import io.wolftown.lauschig.playback.StreamMonitor
 import io.wolftown.lauschig.playback.forAccount
 import io.wolftown.lauschig.playback.loadPlayable
 import io.wolftown.lauschig.rmab.RmabRepository
+import io.wolftown.lauschig.search.RecentSearches
 import io.wolftown.lauschig.settings.AutoDownloadMode
 import io.wolftown.lauschig.sync.BookmarkSync
 import io.wolftown.lauschig.sync.CollectionSync
@@ -82,8 +82,6 @@ import io.wolftown.lauschig.sync.PositionJumpBus
 import io.wolftown.lauschig.sync.ProgressSync
 import io.wolftown.lauschig.sync.SyncTrigger
 import io.wolftown.lauschig.sync.SyncWorker
-import io.wolftown.lauschig.ui.search.RecentSearches
-import io.wolftown.lauschig.ui.setup.OidcLogin
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -156,13 +154,11 @@ class ProfileSwitchFlowTest {
 
     /** Queues like the real manager (the row) and records what WorkManager would get. */
     private val queued = mutableListOf<Triple<String, String, NetworkType?>>()
-    private val manager = object : DownloadManager {
+    private val manager = object : IdleDownloads() {
         override suspend fun enqueue(serverId: String, itemId: String, network: NetworkType?) {
             queued += Triple(serverId, itemId, network)
             db.downloadDao().upsert(DownloadEntity(serverId, itemId, DownloadState.QUEUED, 1))
         }
-        override suspend fun cancel(serverId: String, itemId: String, deleteFiles: Boolean) {}
-        override fun observe(serverId: String, itemId: String): Flow<DownloadProgress?> = flowOf(null)
     }
     private val switched = SwitchedDownloads(prefs("switched"), db.downloadDao(), manager)
 
@@ -297,7 +293,7 @@ class ProfileSwitchFlowTest {
 
     /** The real worker with the provider's clients. */
     private suspend fun downloadWorker(server: String, item: String): ListenableWorker.Result {
-        val env = DownloadEnvironment(api.connection, { store.account.first()?.serverId }, api::clientFor)
+        val env = DownloadEnvironment(api.connection, { store.account.first()?.serverId }, client = api::clientFor)
         val factory = object : WorkerFactory() {
             override fun createWorker(c: Context, name: String, p: WorkerParameters) = DownloadWorker(
                 c, p, env, OnlineGate { true }, librarySync, db.itemDao(), db.episodeDao(), db.audioFileDao(), db.downloadDao(), files, DownloadNotifier(c),
@@ -314,6 +310,7 @@ class ProfileSwitchFlowTest {
                 c, p, store, librarySync, progressSync, jumps, gate,
                 EpisodeAutoDownloader(flowOf(AutoDownloadMode.OFF), db.episodeDao(), db.progressDao(), db.downloadDao(), manager, { emptySet() }, {}),
                 bookmarkSync, collectionSync, listeningSync,
+                io.wolftown.lauschig.download.MissingCovers(DownloadEnvironment(api.connection, { store.account.first()?.serverId }, client = api::clientFor), db.downloadDao(), files),
             )
         }
         return TestListenableWorkerBuilder<SyncWorker>(ctx).setWorkerFactory(factory).build().doWork()
@@ -958,7 +955,7 @@ class ProfileSwitchFlowTest {
         signOut.signIn(web.b, "fresh-access", "fresh-refresh")
 
         assertEquals(b, store.account.first()!!.serverId)
-        assertEquals("fresh-access", store.accessToken())
+        assertEquals("fresh-access", store.credentials()?.accessToken)
         assertEquals("A is still there", a, store.saved.first().single().serverId)
         assertEquals("a-refresh", store.savedCredentials(a)!!.refreshToken)
         assertEquals("and says it should sign in again", setOf(a), store.savedNeedingReauth.first())
@@ -999,7 +996,7 @@ class ProfileSwitchFlowTest {
         val operations = ProfileOperations(signOut, scope, locks::remove)
         operations.unlock(web.b, "fresh-access", "fresh-refresh")
         assertEquals(b, store.account.first()!!.serverId)
-        assertEquals("fresh-access", store.accessToken())
+        assertEquals("fresh-access", store.credentials()?.accessToken)
         assertEquals(ProfileLockKind.NONE, locks.kind(b))
         assertEquals(a, store.saved.first().single().serverId)
         assertEquals("the one left keeps its own", ProfileLockKind.PIN, locks.kind(a))

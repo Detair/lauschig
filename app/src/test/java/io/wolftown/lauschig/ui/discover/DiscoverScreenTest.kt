@@ -109,4 +109,12 @@ class DiscoverScreenTest {
         rule.mainClock.advanceTimeBy(1_000)
         rule.onNodeWithContentDescription("Loading…").assertExists()
     }
+
+    @Test fun discoverScreen_manyGenres_cappedUntilPlusChip() {
+        rule.setContent { LauschigTheme { DiscoverScreen(DiscoverUiState(genres = (1..15).map { Facet("Genre $it", 1, "1") }), {}, {}, {}, { _, _ -> }) } }
+        rule.onNodeWithText("Genre 12").assertExists()
+        rule.onNodeWithText("Genre 13").assertDoesNotExist()
+        rule.onNodeWithText("+3").performClick()
+        rule.onNodeWithText("Genre 15").assertExists()
+    }
 }

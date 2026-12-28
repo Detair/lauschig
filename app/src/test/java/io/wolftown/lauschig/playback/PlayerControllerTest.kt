@@ -41,9 +41,12 @@ internal class FakeFacade : PlayerFacade {
     private var cb: () -> Unit = {}
     override suspend fun setMediaItems(items: List<MediaItem>, startIndex: Int, startPositionMs: Long) {
         setCalls++
+        failSet?.let { throw it }
         this.items = items; started = startIndex to startPositionMs; snap = snap.copy(mediaIndex = startIndex, positionMs = startPositionMs)
     }
     var setCalls = 0
+    /** The service cannot be reached. */
+    var failSet: Exception? = null
     val replaced = mutableListOf<Int>()
     override fun replaceMediaItem(index: Int, item: MediaItem) { items = items.toMutableList().also { it[index] = item }; replaced += index }
     /** ExoPlayer's intent to play; kept across errors and queue swaps, so a rebuilt queue plays on only if it was true. */
@@ -72,7 +75,7 @@ internal class FakeFacade : PlayerFacade {
     var connects = 0
     override suspend fun connect() { connects++ }
     override fun setOnError(onError: (Int) -> Unit) { errorCb = onError }
-    override fun streamBase() = items.firstNotNullOfOrNull { it.mediaMetadata.extras?.getString(MediaItemFactory.EXTRA_STREAM_BASE) }
+    override fun streamBase() = items.firstNotNullOfOrNull(MediaItemFactory::streamBase)
     override fun setOnDisconnected(onDisconnected: () -> Unit) { disconnectedCb = onDisconnected }
     var stops = 0
     override suspend fun stop() { stopBlock(); stops++; items = emptyList(); key = null; snap = PlayerSnapshot(false, 0, 0, snap.speed); playWhenReady = false; cb() }
@@ -122,12 +125,12 @@ class PlayerControllerTest {
             loadById = { sid, id -> loadPlayable(db.itemDao(), db.episodeDao(), sid, id) },
         )
 
-    @Test fun seekToAndPlay_seeksAndResumesAPausedTitle() = runTest {
+    @Test fun playAt_seeksAndResumesAPausedTitle() = runTest {
         val f = FakeFacade()
         val c = controller(f, item(listOf(file(0, 1800.0))))
         c.play(s, "it")
         c.pause()
-        c.seekToAndPlay(1000.0)
+        c.playAt(s, "it", 1000.0)
         assertTrue(f.snap.isPlaying)
         assertEquals(1_000_000L, f.snap.positionMs)
         assertEquals(1000.0, c.state.value.positionSec, 0.0)
@@ -413,7 +416,7 @@ class PlayerControllerTest {
         testScheduler.advanceUntilIdle()
         val local = f.items
         assertEquals(1, f.setCalls)
-        f.items = local.map { it.buildUpon().setMediaMetadata(androidx.media3.common.MediaMetadata.Builder().setExtras(android.os.Bundle().apply {
+        f.items = local.mapIndexed { i, it -> it.buildUpon().setUri("${home}public/session/s/track/${i + 1}").setMediaMetadata(androidx.media3.common.MediaMetadata.Builder().setExtras(android.os.Bundle().apply {
             putString(MediaItemFactory.EXTRA_SERVER_ID, s); putString(MediaItemFactory.EXTRA_ITEM_ID, "it") }).build()).build() }
         online.value = public.toHttpUrl()
         testScheduler.advanceUntilIdle()
@@ -427,7 +430,7 @@ class PlayerControllerTest {
         testScheduler.advanceUntilIdle()
         assertEquals(2, f.setCalls)
         assertTrue(f.items.all { it.localConfiguration!!.uri.toString().startsWith(public) })
-        assertEquals(public, f.streamBase())
+        assertEquals(public.toHttpUrl(), f.streamBase())
     }
 
     /** Away and back to the same address: nothing to reload. */
@@ -440,7 +443,7 @@ class PlayerControllerTest {
         c.pause()
         testScheduler.advanceUntilIdle()
         val local = f.items
-        f.items = local.map { it.buildUpon().setMediaMetadata(androidx.media3.common.MediaMetadata.Builder().setExtras(android.os.Bundle().apply {
+        f.items = local.mapIndexed { i, it -> it.buildUpon().setUri("${home}public/session/s/track/${i + 1}").setMediaMetadata(androidx.media3.common.MediaMetadata.Builder().setExtras(android.os.Bundle().apply {
             putString(MediaItemFactory.EXTRA_SERVER_ID, s); putString(MediaItemFactory.EXTRA_ITEM_ID, "it") }).build()).build() }
         online.value = "https://abs.example.org/".toHttpUrl()
         testScheduler.advanceUntilIdle()
@@ -869,6 +872,31 @@ class PlayerControllerTest {
         assertTrue(!c.state.value.isLoading)
     }
 
+    @Test fun play_theServiceCannotBeReached_showsAnError_andTheNextTryWorks() = runTest {
+        val f = FakeFacade().apply { failSet = IllegalStateException("no service") }
+        val c = controller(f, item(threeFiles))
+        c.play(s, "it")
+        assertEquals(R.string.error_playback_failed, c.state.value.error)
+        assertFalse(c.state.value.isLoading)
+        assertEquals(0, f.playCalls)
+        f.failSet = null
+        c.play(s, "it")
+        assertTrue(c.state.value.isPlaying)
+        assertNull(c.state.value.error)
+    }
+
+    /** An address without a trailing slash is the same server: nothing is reloaded. */
+    @Test fun theSameAddress_writtenDifferently_movesNothing() = runTest {
+        val f = FakeFacade()
+        val online = MutableStateFlow<okhttp3.HttpUrl?>(null)
+        val c = controller(f, { streamedThree() }, base = "https://abs.example.org/books", onlineBase = online)
+        c.play(s, "it")
+        c.pause()
+        online.value = "https://abs.example.org/books".toHttpUrl()
+        assertEquals(1, f.setCalls)
+        assertEquals("https://abs.example.org/books/".toHttpUrl(), f.streamBase())
+    }
+
     @Test fun play_error_endsLoading() = runTest {
         val f = FakeFacade()
         val c = controller(f, { item(emptyList()) }, base = "https://abs.example/", loadDetails = { _, _ -> })
@@ -1024,6 +1052,66 @@ class PlayerControllerTest {
         testScheduler.advanceUntilIdle()
         assertTrue(f.items.isEmpty())
         assertEquals(PlayerUiState(), c.state.value)
+    }
+
+    // --- playAt (log entries, bookmarks) ------------------------------------------------------------------------------
+
+    @Test fun playAt_theHeldTitle_seeksAndPlays_withoutReloading() = runTest {
+        val f = FakeFacade()
+        val c = controller(f, item(threeFiles))
+        c.play(s, "it")
+        c.pause()
+        c.playAt(s, "it", 700.0)
+        assertEquals(1, f.setCalls)
+        assertEquals(1 to 100_000L, f.snap.mediaIndex to f.snap.positionMs)
+        assertTrue(f.snap.isPlaying)
+    }
+
+    /** The morning after: the service is gone, the mini player still shows the title. A seek would find nothing. */
+    @Test fun playAt_aTitleOnlyShownAfterTheServiceStopped_startsItThere() = runTest {
+        val f = FakeFacade()
+        val c = controller(f, item(threeFiles, ProgressEntity(s, "it", 100.0, 1800.0, false, 1)))
+        c.play(s, "it")
+        c.pause()
+        f.disconnect()
+        f.items = emptyList()
+        assertEquals("it", c.state.value.itemId)
+        c.playAt(s, "it", 700.0)
+        assertEquals(2, f.setCalls)
+        assertEquals(1 to 100_000L, f.started)
+        assertTrue(c.state.value.isPlaying)
+    }
+
+    @Test fun playAt_aTitleShownOnAProfilesReturn_startsItThere() = runTest {
+        val f = FakeFacade()
+        val c = controller(f, item(threeFiles, ProgressEntity(s, "it", 100.0, 1800.0, false, 1)))
+        c.showPaused(s, "it")
+        assertEquals("it", c.state.value.itemId)
+        c.playAt(s, "it", 500.0)
+        assertEquals(0 to 500_000L, f.started)
+        assertTrue(c.state.value.isPlaying)
+    }
+
+    @Test fun playAt_whileTheTitleStillLoads_startsItAtTheNewPlace() = runTest {
+        val f = FakeFacade()
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val c = controller(f, { item(threeFiles) }, loadById = { _, _ -> gate.await(); item(threeFiles) })
+        c.play(s, "it")
+        c.playAt(s, "it", 700.0)
+        gate.complete(Unit)
+        assertEquals(1, f.setCalls)
+        assertEquals(1 to 100_000L, f.started)
+        assertTrue(c.state.value.isPlaying)
+    }
+
+    @Test fun playAt_anotherTitleThanTheHeldOne_startsIt() = runTest {
+        val f = FakeFacade()
+        val other = ItemWithDetails(ItemEntity(s, "other", "lib", "Other", durationSec = 1000.0), emptyList(), listOf(AudioFileEntity(s, "other", 0, "ino", 1000.0, 1, "mp3", "/d/o.mp3")), null, null)
+        val c = controller(f, { null }, loadById = { _, id -> if (id == "other") other else item(threeFiles) })
+        c.play(s, "it")
+        c.playAt(s, "other", 300.0)
+        assertEquals("other", c.state.value.itemId)
+        assertEquals(0 to 300_000L, f.started)
     }
 
     // Task 1.2: back on a profile its last title waits, paused, in the mini player.
@@ -1197,5 +1285,82 @@ class PlayerControllerTest {
         assertTrue(c.state.value.downloadThrottled)
         throttled.value = false
         assertFalse(c.state.value.downloadThrottled)
+    }
+
+    private fun ItemWithDetails.details(loaded: Boolean) = ItemWithDetails(item.copy(detailsLoaded = loaded), chapters, audioFiles, progress, download)
+    private fun FakeFacade.inos() = items.map { it.localConfiguration!!.uri.toString().substringAfter("/file/").substringBefore('/').substringBefore('?').substringBefore('#') }
+    private fun remote(i: Int, dur: Double, ino: String) = AudioFileEntity(s, "it", i, ino, dur, 1, "mp3", null)
+
+    @Test fun play_aStreamWhoseDetailsChanged_readsThemFirst_andStartsWithTheOldOnesWithoutAnAnswer() = runTest {
+        val f = FakeFacade()
+        var stored = item(listOf(remote(0, 600.0, "old"))).details(false)
+        val c = controller(f, { stored }, base = home, loadDetails = { _, _ -> stored = item(listOf(remote(0, 600.0, "new"))).details(true) })
+        c.play(s, "it")
+        assertEquals(listOf("new"), f.inos())
+
+        val g = FakeFacade()
+        controller(g, { item(listOf(remote(0, 600.0, "old"))).details(false) }, base = home, loadDetails = { _, _ -> error("down") }).play(s, "it")
+        assertEquals(listOf("old"), g.inos())
+
+        val h = FakeFacade()
+        controller(h, { item(listOf(remote(0, 600.0, "old"))).details(false) }, base = home, loadDetails = { _, _ -> kotlinx.coroutines.awaitCancellation() }).play(s, "it")
+        testScheduler.advanceTimeBy(5_000)
+        assertEquals("a server that does not answer holds nothing up for long", listOf("old"), h.inos())
+    }
+
+    @Test fun play_offline_neverAsksForChangedDetails() = runTest {
+        val f = FakeFacade()
+        controller(f, { item(listOf(file(0, 600.0))).details(false) }, loadDetails = { _, _ -> error("asked") }).play(s, "it")
+        assertEquals(1, f.items.size)
+        assertTrue(f.playWhenReady)
+    }
+
+    @Test fun aRefusedStream_loadsTheReplacedFiles_onceAtTheSamePlace_withoutStartingPlayback() = runTest {
+        val f = FakeFacade()
+        var stored = item(listOf(remote(0, 600.0, "a"), remote(1, 1200.0, "b"))).details(true)
+        var asked = 0
+        val c = controller(f, { stored }, base = home, loadDetails = { _, _ ->
+            asked++
+            stored = item(listOf(remote(0, 600.0, "a2"), remote(1, 1200.0, "b2"))).details(true)
+        })
+        c.play(s, "it")
+        c.seekTo(700.0)
+        c.pause()
+        f.errorCb(httpStatus)
+        assertEquals(listOf("a2", "b2"), f.inos())
+        assertEquals(1 to 100_000L, f.started)
+        assertFalse(f.playWhenReady)
+        assertEquals("never forced to play", 1, f.playCalls)
+        f.errorCb(httpStatus)
+        assertEquals("asked once per title", 1, asked)
+        assertEquals(2, f.setCalls)
+    }
+
+    @Test fun aRefusedStream_ofUnchangedFiles_isLeftAlone() = runTest {
+        val f = FakeFacade()
+        val c = controller(f, { item(listOf(remote(0, 1800.0, "a"))).details(true) }, base = home)
+        c.play(s, "it")
+        f.errorCb(httpStatus)
+        assertEquals(1, f.setCalls)
+    }
+
+    private val httpStatus = androidx.media3.common.PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
+
+    /** Another title does not start: the loaded one stays, and the message says which one it is about. */
+    @Test fun play_anotherTitleFails_theErrorNamesIt_untilSomethingPlays() = runTest {
+        val f = FakeFacade()
+        val other = item(emptyList()).let { it.copy(item = it.item.copy(id = "b", title = "The Other")) }
+        var current = item(threeFiles)
+        val c = controller(f, { current }, base = "https://abs.example/", loadDetails = { _, _ -> })
+        c.play(s, "it")
+        current = other
+        c.play(s, "b")
+        assertEquals("it", c.state.value.itemId)
+        assertEquals(R.string.error_item_not_playable, c.state.value.error)
+        assertEquals("The Other", c.state.value.errorTitle)
+        c.togglePlayPause()
+        assertTrue(c.state.value.isPlaying)
+        assertNull(c.state.value.error)
+        assertNull(c.state.value.errorTitle)
     }
 }

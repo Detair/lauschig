@@ -9,7 +9,7 @@ package io.wolftown.lauschig.auto
 object CarAccess {
     enum class Level { FULL, CONTROL }
 
-    /** Exact package names; no prefixes (a look-alike package must not pass). */
+    /** Exact package names; no prefixes. The name alone is not enough, see [CallerCheck]. */
     val FULL_ACCESS = setOf(
         "com.google.android.projection.gearhead", // Android Auto
         "com.android.car.media", // Android Automotive media center
@@ -31,10 +31,11 @@ object CarAccess {
 
     fun isCar(packageName: String): Boolean = packageName in CAR_HOSTS
 
-    fun levelFor(packageName: String, ownPackage: String, trusted: Boolean): Level =
-        if (trusted || packageName == ownPackage || packageName in FULL_ACCESS) Level.FULL else Level.CONTROL
+    /** [genuine]: the package really is the app its name stands for ([CallerCheck.isGenuine]); only asked for a listed name. */
+    fun levelFor(packageName: String, ownPackage: String, trusted: Boolean, genuine: (packageName: String) -> Boolean): Level =
+        if (trusted || packageName == ownPackage || packageName in FULL_ACCESS && genuine(packageName)) Level.FULL else Level.CONTROL
 
     /** Covers are granted to every other caller with full access (this app reads its own provider anyway). */
-    fun grantsCovers(packageName: String, ownPackage: String, trusted: Boolean): Boolean =
-        packageName != ownPackage && levelFor(packageName, ownPackage, trusted) == Level.FULL
+    fun grantsCovers(packageName: String, ownPackage: String, trusted: Boolean, genuine: (packageName: String) -> Boolean): Boolean =
+        packageName != ownPackage && levelFor(packageName, ownPackage, trusted, genuine) == Level.FULL
 }

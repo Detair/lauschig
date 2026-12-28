@@ -23,7 +23,6 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
-import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaLibraryService
@@ -32,6 +31,7 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import dagger.hilt.android.AndroidEntryPoint
 import io.wolftown.lauschig.MainActivity
+import io.wolftown.lauschig.auto.CallerCheck
 import io.wolftown.lauschig.auto.CarAccess
 import io.wolftown.lauschig.auto.CarButtons
 import io.wolftown.lauschig.auto.CarContext
@@ -42,8 +42,6 @@ import io.wolftown.lauschig.auto.CarNode
 import io.wolftown.lauschig.auto.CarSearch
 import io.wolftown.lauschig.auto.CarStarts
 import io.wolftown.lauschig.auto.ChapterTracker
-import io.wolftown.lauschig.auto.CoverStore
-import io.wolftown.lauschig.auto.CoverUris
 import io.wolftown.lauschig.auto.LibraryCallback
 import io.wolftown.lauschig.auto.MediaIds
 import io.wolftown.lauschig.auto.carLibraryChanges
@@ -54,6 +52,7 @@ import io.wolftown.lauschig.cast.CastState
 import io.wolftown.lauschig.cast.playbackOutput
 import io.wolftown.lauschig.db.dao.CatalogDao
 import io.wolftown.lauschig.db.dao.LibraryDao
+import io.wolftown.lauschig.connection.AddressResolver
 import io.wolftown.lauschig.connection.CONNECTION_ANSWER_WAIT_MS
 import io.wolftown.lauschig.connection.ConnectionState
 import io.wolftown.lauschig.connection.awaitConnectionAnswer
@@ -64,11 +63,11 @@ import io.wolftown.lauschig.db.dao.EpisodeDao
 import io.wolftown.lauschig.db.dao.QueueDao
 import io.wolftown.lauschig.download.PlayDownloadStarter
 import io.wolftown.lauschig.local.DeviceLibrary
-import io.wolftown.lauschig.tv.playerScreenIntent
 import io.wolftown.lauschig.queue.QueueAdvancer
 import io.wolftown.lauschig.queue.queueEntryState
 import io.wolftown.lauschig.queue.queueOwner
 import io.wolftown.lauschig.sync.LibrarySync
+import io.wolftown.lauschig.sync.SyncStamps
 import io.wolftown.lauschig.sync.SyncTrigger
 import io.wolftown.lauschig.widget.WidgetPublisher
 import io.wolftown.lauschig.widget.WidgetSource
@@ -76,31 +75,36 @@ import io.wolftown.lauschig.widget.WidgetStore
 import kotlinx.coroutines.CancellationException
 import io.wolftown.lauschig.db.dao.ItemDao
 import io.wolftown.lauschig.db.dao.ProgressDao
+import io.wolftown.lauschig.db.dao.ListenLogDao
 import io.wolftown.lauschig.db.dao.SessionDao
 import io.wolftown.lauschig.db.dao.TitleAudioDao
 import io.wolftown.lauschig.settings.PlaybackSettings
 import io.wolftown.lauschig.account.AccountStore
+import io.wolftown.lauschig.covers.CoverStore
+import io.wolftown.lauschig.covers.CoverUris
+import io.wolftown.lauschig.device.isTelevision
 import io.wolftown.lauschig.net.ApiProvider
+import io.wolftown.lauschig.playerScreenIntent
+import io.wolftown.lauschig.scope.ApplicationScope
+import io.wolftown.lauschig.scope.guardedScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl
 import javax.inject.Inject
+import kotlinx.coroutines.plus
 
 /**
  * Thin glue: ExoPlayer + MediaLibrarySession (notification, lock screen, media buttons come from Media3 defaults).
@@ -111,11 +115,14 @@ import javax.inject.Inject
 @AndroidEntryPoint
 class PlaybackService : MediaLibraryService() {
     @Inject lateinit var api: ApiProvider
+    @Inject lateinit var addressResolver: AddressResolver
     @Inject lateinit var accountStore: AccountStore
     @Inject lateinit var itemDao: ItemDao
     @Inject lateinit var episodeDao: EpisodeDao
     @Inject lateinit var progressDao: ProgressDao
     @Inject lateinit var sessionDao: SessionDao
+    @Inject lateinit var listenLogDao: ListenLogDao
+    @Inject lateinit var syncStamps: SyncStamps
     @Inject lateinit var streamMonitor: StreamMonitor
     @Inject lateinit var titleAudioDao: TitleAudioDao
     @Inject lateinit var playbackSettings: PlaybackSettings
@@ -139,11 +146,15 @@ class PlaybackService : MediaLibraryService() {
     @Inject lateinit var castRuntime: CastRuntime
     @Inject lateinit var castSessions: CastSessions
     @Inject lateinit var castState: CastState
+    /** Only asked on a television. */
+    @Inject lateinit var tvSession: dagger.Lazy<TvSession>
+    @Inject @ApplicationScope lateinit var processScope: CoroutineScope
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = guardedScope(Dispatchers.Main.immediate)
+    /** What must end even when the service does not live to see it (the last position). */
+    private val appScope by lazy { processScope + Dispatchers.IO }
     /** Library requests of cars and browsers; never the main thread (see [LibraryCallback]). */
-    private val carScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val carScope = guardedScope(Dispatchers.Default)
     private var session: MediaLibrarySession? = null
     @VisibleForTesting internal var output: PlaybackOutput? = null
     /** What plays ([PlaybackOutput.player]); the session and everything that follows the playback use it. */
@@ -202,15 +213,9 @@ class PlaybackService : MediaLibraryService() {
         }
 
         val http = OkHttpDataSource.Factory(callFactory).setTransferListener(streamMonitor)
-        // Audio is small: a long read-ahead bridges dead spots and gives a throttled download room (see StreamPriority).
-        // The byte cap wins over the time window, so high-bitrate files get a shorter read-ahead instead of eating memory.
-        val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(MIN_BUFFER_MS, MAX_BUFFER_MS, START_BUFFER_MS, REBUFFER_MS)
-            .setTargetBufferBytes(TARGET_BUFFER_BYTES)
-            .build()
         val exo = ExoPlayer.Builder(this)
             .setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(DefaultDataSource.Factory(this, http)))
-            .setLoadControl(loadControl)
+            .setLoadControl(streamLoadControl())
             .setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build(),
                 /* handleAudioFocus = */ true,
@@ -232,7 +237,10 @@ class PlaybackService : MediaLibraryService() {
         exo.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 Log.w(TAG, "playback error ${error.errorCodeName}", error)
-                recovery.onError(StreamRecovery.cures(error))
+                val cures = StreamRecovery.cures(error)
+                // A stream that broke off: the address it came from may be gone while the other one answers.
+                if (cures && isStream(exo.currentMediaItem)) addressResolver.requestFailed()
+                recovery.onError(cures)
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) { if (isPlaying) recovery.onPlaying() }
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
@@ -263,9 +271,13 @@ class PlaybackService : MediaLibraryService() {
             onOutputChanged { volume.push() }
         }
 
-        val tracker = ProgressTracker(progressDao, sessionDao, clock = System::currentTimeMillis, scope = scope)
+        val tracker = ProgressTracker(progressDao, sessionDao, clock = System::currentTimeMillis, scope = scope, recorder = ListenLogRecorder(listenLogDao, noteStarted = { now ->
+            if (syncStamps.get(ListenLogRecorder.STARTED_STAMP) == null) syncStamps.set(ListenLogRecorder.STARTED_STAMP, now)
+        }))
         bridge = PlaybackProgressBridge(p, tracker, { serverId, itemId -> loadPlayable(itemDao, episodeDao, serverId, itemId) }, scope)
             .also { p.addListener(it) }
+        // Where the sleep timer stopped stays marked in the listening log.
+        sleepTimer.onSleepStopped = { bridge?.markSleepTimer() }
         // After the bridge, so the ended title is saved as finished before the next one replaces the queue.
         p.addListener(queueAdvanceListener(p))
         // The position reaches the server soon after a pause or the end of a title, not only with the periodic sync.
@@ -334,12 +346,13 @@ class PlaybackService : MediaLibraryService() {
     /**
      * SystemUI and Bluetooth read the artwork URI of the playing title from the platform session without connecting to
      * us, so they never pass [LibraryCallback]'s grant: grant them (and the car hosts) the cover prefix up front. Packages
-     * that are not installed are skipped.
+     * that are not installed, or not what their name says ([CallerCheck]), are skipped.
      */
     private fun grantCoverReaders() {
         val prefix = CoverUris.prefix(CoverUris.authority(packageName))
+        val callers = CallerCheck(this)
         appScope.launch {
-            CarAccess.COVER_READERS.forEach { pkg ->
+            CarAccess.COVER_READERS.filter(callers::isGenuine).forEach { pkg ->
                 try {
                     grantUriPermission(pkg, prefix, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION)
                 } catch (e: Exception) {
@@ -433,6 +446,8 @@ class PlaybackService : MediaLibraryService() {
     private suspend fun lastTitle(): CarNode.Title? = lastTitleStarter.last()?.let { CarNode.Title(it.serverId, it.itemId) }
 
     private fun libraryCallback(buttons: CarButtons): LibraryCallback {
+        // On a phone the protection of a profile stands before a switch only, not before playing.
+        val television = isTelevision()
         val starter = ServiceTitleStarter(
             loadItem = { serverId, key -> loadPlayable(itemDao, episodeDao, serverId, key) },
             factory = mediaItemFactory,
@@ -453,6 +468,7 @@ class PlaybackService : MediaLibraryService() {
             lastTitle = ::lastTitle,
             accountServer = { accountStore.account.first()?.serverId },
             current = { withContext(Dispatchers.Main.immediate) { loadedTitle() } },
+            locked = { television && withContext(Dispatchers.Main.immediate) { tvSession.get() }.locked() },
         )
         return LibraryCallback(
             context = this,
@@ -468,6 +484,9 @@ class PlaybackService : MediaLibraryService() {
             onStart = { out -> if (out.streaming) playDownloadStarter.start(out.title.serverId, out.title.key) },
             onPlayLoaded = { scope.launch { player?.play() } },
             onSubscribed = { id -> subscribed.remove(id); subscribed += id; while (subscribed.size > MAX_SUBSCRIBED) subscribed.remove(subscribed.first()) },
+            playLocked = {
+                (television && tvSession.get().lockedNow()).also { if (it) Toast.makeText(this, R.string.tv_play_locked, Toast.LENGTH_LONG).show() }
+            },
             onResumptionAsked = { startGuard?.resumptionAsked() },
             onCarConnection = ::carConnectionChanged,
             onResumption = { ok, message ->
@@ -653,9 +672,7 @@ class PlaybackService : MediaLibraryService() {
         return object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState != Player.STATE_ENDED) return
-                val extras = p.currentMediaItem?.mediaMetadata?.extras ?: return
-                val serverId = extras.getString(MediaItemFactory.EXTRA_SERVER_ID) ?: return
-                val key = extras.getString(MediaItemFactory.EXTRA_ITEM_ID) ?: return
+                val (serverId, key) = currentKey(p) ?: return
                 scope.launch {
                     try {
                         // A device title ended: the queue it may belong to is the signed-in account's. Never another server's.
@@ -671,10 +688,7 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
-    private fun currentKey(p: Player): Pair<String, String>? {
-        val extras = p.currentMediaItem?.mediaMetadata?.extras ?: return null
-        return (extras.getString(MediaItemFactory.EXTRA_SERVER_ID) ?: return null) to (extras.getString(MediaItemFactory.EXTRA_ITEM_ID) ?: return null)
-    }
+    private fun currentKey(p: Player): Pair<String, String>? = p.currentMediaItem?.playableKey()
 
     /** Polls the player for [StreamMonitor] while it wants to play; reports the stream inactive once, then stops. */
     private fun watchStream(exo: ExoPlayer) {
@@ -730,6 +744,7 @@ class PlaybackService : MediaLibraryService() {
         chapters?.release()
         chapters = null
         coverStore.onFetched = null
+        sleepTimer.onSleepStopped = null
         sleepTimer.cancel() // nothing left to put to sleep
         player?.pause()
         widgets?.let { player?.removeListener(it); it.release() }
@@ -763,12 +778,7 @@ class PlaybackService : MediaLibraryService() {
 
         /** Request code of the session activity (the cleanup notification uses 0). */
         private const val SESSION_ACTIVITY_REQUEST = 1
-        private const val MIN_BUFFER_MS = 5 * 60_000
-        private const val MAX_BUFFER_MS = 10 * 60_000
-        private const val START_BUFFER_MS = 2_500
-        private const val REBUFFER_MS = 5_000
         private const val MONITOR_INTERVAL_MS = 500L
-        private const val TARGET_BUFFER_BYTES = 48 * 1024 * 1024
         private const val LIBRARY_DEBOUNCE_MS = 1_500L
         private const val MAX_SUBSCRIBED = 32
         private const val TAG = "PlaybackService"

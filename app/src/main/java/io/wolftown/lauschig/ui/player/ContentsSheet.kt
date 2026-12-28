@@ -31,6 +31,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryScrollableTabRow
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
@@ -48,11 +50,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -65,6 +63,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.wolftown.lauschig.R
 import io.wolftown.lauschig.ui.common.EmptyState
+import io.wolftown.lauschig.ui.common.dropKeyboardOnDrag
 import io.wolftown.lauschig.ui.detail.ChapterRow
 import io.wolftown.lauschig.ui.detail.ChapterSearch
 import io.wolftown.lauschig.ui.detail.chapterItems
@@ -73,7 +72,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** The tabs of the player's contents sheet, in their order. */
+/** The tabs of the player's contents sheet, in their order; [History] is the title's listening log. */
 enum class ContentsTab(val label: Int) {
     Chapters(R.string.player_chapters),
     Queue(R.string.player_queue),
@@ -82,7 +81,7 @@ enum class ContentsTab(val label: Int) {
 }
 
 /**
- * The contents of the queue, bookmark and history tabs (they need Hilt, so the route supplies them). Each gets a
+ * The contents of the queue, bookmark and listening log tabs (they need Hilt, so the route supplies them). Each gets a
  * `done` callback that closes the sheet (after a jump, a start from the queue).
  */
 @Immutable
@@ -90,13 +89,15 @@ class PlayerContents(
     val queue: @Composable (done: () -> Unit) -> Unit = {},
     val bookmarks: @Composable (done: () -> Unit) -> Unit = {},
     val history: @Composable (done: () -> Unit) -> Unit = {},
+    /** Shows the app's messages in this snackbar host: the app's own lies behind the sheet. */
+    val messages: @Composable (SnackbarHostState) -> Unit = {},
 )
 
 /** The tab the sheet opens on: the chapters if the title has any, else the queue. */
 fun initialContentsTab(hasChapters: Boolean): ContentsTab = if (hasChapters) ContentsTab.Chapters else ContentsTab.Queue
 
 /**
- * The wide banner under the player's tiles: "Kapitel & Wiedergabeliste" with the current chapter ("Aktuell: Kap. 3 / 12"),
+ * The wide banner under the player's tiles: "Kapitel & Warteschlange" with the current chapter ("Aktuell: Kap. 3 / 12"),
  * opening the [ContentsSheet].
  */
 @Composable
@@ -125,7 +126,7 @@ fun ContentsBanner(chapters: List<ChapterRow>, onClick: () -> Unit, modifier: Mo
 }
 
 /**
- * One sheet for everything inside the title: chapters, the queue, bookmarks and the listening history, as tabs. It
+ * One sheet for everything inside the title: chapters, the queue, bookmarks and the listening log, as tabs. It
  * keeps one height whatever the tab, so switching never makes it jump.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -145,6 +146,8 @@ fun ContentsSheet(
     var tab by rememberSaveable { mutableStateOf(initialTab) }
     // Up here, so it survives a look at the queue and back; a new sheet or another title starts without it.
     var chapterQuery by rememberSaveable(titleKey) { mutableStateOf("") }
+    val snackbars = remember { SnackbarHostState() }
+    contents.messages(snackbars)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, modifier = Modifier.testTag("contentsSheet")) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(0.85f).navigationBarsPadding()) {
             // On the sheet's own colour, so the tabs read as part of the sheet, not as a bar on it.
@@ -167,6 +170,7 @@ fun ContentsSheet(
                     ContentsTab.Bookmarks -> contents.bookmarks(done)
                     ContentsTab.History -> contents.history(done)
                 }
+                SnackbarHost(snackbars, Modifier.align(Alignment.BottomCenter))
             }
         }
     }
@@ -207,15 +211,6 @@ private fun ChaptersTab(chapters: List<ChapterRow>, query: String, onQuery: (Str
         list.scrollToItem(if (filtering) 0 else currentTop)
     }
     val focus = LocalFocusManager.current
-    // Dragging the hits down lets the keyboard go, so the whole list shows.
-    val dropKeyboard = remember(focus) {
-        object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.UserInput && available.y != 0f) focus.clearFocus()
-                return Offset.Zero
-            }
-        }
-    }
     // With the keyboard up the sheet's window ends above it, so the list does too (emulator, with and without this
     // padding: the sheet stays 85 % of the window and moves up a little). The padding keeps the hits visible should a
     // window not shrink.
@@ -233,7 +228,7 @@ private fun ChaptersTab(chapters: List<ChapterRow>, query: String, onQuery: (Str
                 )
             }
         } else {
-            LazyColumn(Modifier.fillMaxWidth().weight(1f).nestedScroll(dropKeyboard).testTag("chapterList"), state = list, verticalArrangement = Arrangement.Top) {
+            LazyColumn(Modifier.fillMaxWidth().weight(1f).dropKeyboardOnDrag().testTag("chapterList"), state = list, verticalArrangement = Arrangement.Top) {
                 chapterItems(shown, onChapter, numbered = filtering)
             }
         }

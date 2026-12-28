@@ -36,6 +36,8 @@ data class PlayerUiState(
     /** A download is being slowed down so this stream keeps playing. */
     val downloadThrottled: Boolean = false,
     @StringRes val error: Int? = null,
+    /** The title [error] is about when it is not the loaded one: it did not start, and the one before stayed loaded. */
+    val errorTitle: String? = null,
     /** The seek steps of the settings (back / forward buttons), whatever is loaded. */
     val seekBackSec: Int = PlaybackSettings.DEFAULT_SEEK_BACK,
     val seekForwardSec: Int = PlaybackSettings.DEFAULT_SEEK_FORWARD,
@@ -59,8 +61,12 @@ interface PlayerController {
     /** Seeks to the absolute book-wide position [globalSec] (clamped to the book). */
     fun seekTo(globalSec: Double)
 
-    /** Seeks the loaded title to [globalSec] and plays from there (history and bookmark taps). */
-    fun seekToAndPlay(globalSec: Double) = seekTo(globalSec)
+    /**
+     * Plays [itemId] of [serverId] from exactly [startSec] (log entries, bookmarks): seeks when the player really holds
+     * that title, otherwise starts it there. A title that is only shown (after the service stopped, on a profile's return,
+     * while it loads) is started, not sought, since a seek would find nothing to move.
+     */
+    fun playAt(serverId: String, itemId: String, startSec: Double) = play(serverId, itemId, startSec)
     fun seekToChapter(index: Int)
     fun setSpeed(speed: Float)
 

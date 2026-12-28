@@ -2,8 +2,8 @@ package io.wolftown.lauschig.settings
 
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsNotSelected
-import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -65,12 +65,12 @@ class AutoDeleteSettingTest {
 
     @Test fun theReminder_restsWhileHeardDownloadsAreDeletedAutomatically() {
         show(SettingsUiState(cleanupReminder = true, autoDelete = AutoDeleteMode.AFTER_3_DAYS))
-        rule.onNodeWithTag("cleanupReminder").performScrollTo().assertIsNotEnabled().assertIsNotSelected()
+        rule.onNodeWithTag("cleanupReminder").performScrollTo().assertIsNotEnabled().assertIsOff()
         rule.onNodeWithText("Not needed while heard downloads are deleted automatically.").assertExists()
     }
 
     @Test fun withoutAutomaticDeletion_theReminderIsAsBefore() {
         show(SettingsUiState(cleanupReminder = true))
-        rule.onNodeWithTag("cleanupReminder").performScrollTo().assertIsEnabled().assertIsSelected()
+        rule.onNodeWithTag("cleanupReminder").performScrollTo().assertIsEnabled().assertIsOn()
     }
 }

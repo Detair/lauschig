@@ -70,4 +70,9 @@ class KeptAccountsTest {
         assertEquals("10.0.0.2:13378", acc("http://10.0.0.2:13378", null).displayHost)
         assertEquals("nas.local", acc("http://nas.local", null).displayHost)
     }
+
+    @Test fun addressIds_areKept() = runTest {
+        kept.put(KeptAccount("a", "fabian", "h", userId = "u1", addressIds = setOf("x", "y")))
+        assertEquals(setOf("x", "y"), kept.accounts.first().single().addressIds)
+    }
 }

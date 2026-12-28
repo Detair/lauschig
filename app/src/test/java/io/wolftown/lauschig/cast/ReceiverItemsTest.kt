@@ -39,7 +39,6 @@ class ReceiverItemsTest {
                     Bundle().apply {
                         putString(MediaItemFactory.EXTRA_SERVER_ID, "srv")
                         putString(MediaItemFactory.EXTRA_ITEM_ID, key)
-                        putString(MediaItemFactory.EXTRA_STREAM_BASE, "https://abs.example/")
                         putInt(MediaItemFactory.EXTRA_FILE_INDEX, i)
                     },
                 )
@@ -82,13 +81,14 @@ class ReceiverItemsTest {
         assertEquals("https://abs.example/public/session/s/track/1", item.localConfiguration!!.uri.toString())
     }
 
-    /** What the listeners of the player need, and what lets the app move a queue: only the first stays. */
+    /** The listeners of the player find their title, and the app never takes a receiver's queue for a stream of its own to move. */
     @Test fun theExtrasNameTheTitle_butNoStreamBase() {
-        val extras = ReceiverItems.build(session, base, local)[1].mediaMetadata.extras!!
+        val item = ReceiverItems.build(session, base, local)[1]
+        val extras = item.mediaMetadata.extras!!
         assertEquals("srv", extras.getString(MediaItemFactory.EXTRA_SERVER_ID))
         assertEquals("li", extras.getString(MediaItemFactory.EXTRA_ITEM_ID))
         assertEquals(120_500L, extras.getLong(MediaItemFactory.EXTRA_FILE_DURATION_MS))
-        assertFalse(extras.containsKey(MediaItemFactory.EXTRA_STREAM_BASE))
+        assertNull(MediaItemFactory.streamBase(item))
     }
 
     /**

@@ -17,18 +17,19 @@ import androidx.lifecycle.lifecycleScope
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dagger.hilt.android.AndroidEntryPoint
+import io.wolftown.lauschig.account.OidcCallback
+import io.wolftown.lauschig.account.OidcCallbackBus
 import io.wolftown.lauschig.auto.VoicePlayer
+import io.wolftown.lauschig.device.isTelevision
 import io.wolftown.lauschig.links.IncomingIntents
 import io.wolftown.lauschig.settings.Appearance
 import io.wolftown.lauschig.settings.FontScaleBoot
 import io.wolftown.lauschig.tv.tvForwardIntent
-import io.wolftown.lauschig.tv.isTelevision
 import io.wolftown.lauschig.ui.AppRoot
+import io.wolftown.lauschig.ui.common.AppMessages
 import io.wolftown.lauschig.ui.isDarkTheme
 import io.wolftown.lauschig.ui.profiles.AndroidDeviceLockPrompter
 import io.wolftown.lauschig.ui.profiles.LocalDeviceLockPrompter
-import io.wolftown.lauschig.ui.setup.OidcCallback
-import io.wolftown.lauschig.ui.setup.OidcCallbackBus
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
@@ -41,6 +42,7 @@ class MainActivity : FragmentActivity() {
     private val viewModel: MainViewModel by viewModels()
     @Inject lateinit var oidcCallbacks: OidcCallbackBus
     @Inject lateinit var voicePlayer: VoicePlayer
+    @Inject lateinit var messages: AppMessages
 
     /** The app text size this activity was created with (see [FontScaleBoot]). */
     private var appliedFontScale = 100
@@ -89,12 +91,14 @@ class MainActivity : FragmentActivity() {
             val tabs by viewModel.tabLayout.collectAsStateWithLifecycle()
             val open by openRequest.collectAsStateWithLifecycle()
             val link by linkRequest.collectAsStateWithLifecycle()
+            val search by searchRequest.collectAsStateWithLifecycle()
             val signedIn by viewModel.signedIn.collectAsStateWithLifecycle()
             CompositionLocalProvider(LocalDeviceLockPrompter provides deviceLock) {
                 pages?.let {
                     AppRoot(
                         pages = it, appearance = appearance, tabs = tabs.visible, startTab = tabs.start, openRequest = open, onOpenHandled = { openRequest.value = null },
                         linkRequest = link, onLinkHandled = { linkRequest.value = null }, signedIn = signedIn,
+                        searchRequest = search, onSearchHandled = { searchRequest.value = null },
                     )
                 }
             }
@@ -140,16 +144,25 @@ class MainActivity : FragmentActivity() {
     /** An Audiobookshelf web link (opened or shared); AppRoot opens its title once and clears it. */
     private val linkRequest = MutableStateFlow<String?>(null)
 
+    /** What a voice request looked for in vain; AppRoot opens the search with it once and clears it. */
+    private val searchRequest = MutableStateFlow<String?>(null)
+
     /** Routing in [IncomingIntents.consume]; a recreation must not repeat voice, links or the SSO redirect. */
     private fun handleOpen(intent: Intent?, replay: Boolean = false) {
         val incoming = IncomingIntents.consume(intent, replay)
         incoming.open?.let { openRequest.value = it }
         // "Spiel X in Lauschig" (Assistant).
-        incoming.voice?.let { voicePlayer.playFromSearch(it.query, it.extras) }
+        incoming.voice?.let { voicePlayer.playFromSearch(it.query, it.extras, onNothing = ::voiceFoundNothing) }
         // A web link of the server (VIEW) or a shared one (SEND).
         incoming.link?.let { linkRequest.value = it }
         // SSO: lauschig://oauth?code=..&state=.. comes back from the Custom Tab.
         incoming.oidc?.let { oidcCallbacks.post(OidcCallback.from(it)) }
+    }
+
+    /** The search shows what there is for [words] (also a title that needs the server while offline); without words a message has to do. */
+    private fun voiceFoundNothing(words: String) {
+        if (words.isNotBlank()) searchRequest.value = words
+        else if (viewModel.signedIn.value == true) messages.show(R.string.car_error_nothing_to_resume)
     }
 
     companion object {

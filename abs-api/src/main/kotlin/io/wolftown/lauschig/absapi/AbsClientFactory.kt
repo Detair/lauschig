@@ -19,5 +19,5 @@ object AbsClientFactory {
             .build()
 }
 
-internal fun HttpUrl.withTrailingSlash(): HttpUrl =
+fun HttpUrl.withTrailingSlash(): HttpUrl =
     if (encodedPath.endsWith("/")) this else newBuilder().addPathSegment("").build()

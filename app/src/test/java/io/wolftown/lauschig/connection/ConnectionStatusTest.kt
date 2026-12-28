@@ -4,6 +4,7 @@ import io.wolftown.lauschig.account.Account
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.ZoneId
@@ -27,7 +28,7 @@ class ConnectionStatusTest {
         checking: Boolean = false,
         reconnect: ReconnectState? = null,
         onHome: Boolean? = false,
-    ) = ConnectionStatusMapper.map(account, connection, checking, log, wifi, onHome, SyncInfo(9_000, 2, 1), reconnect)
+    ) = ConnectionStatusMapper.map(account, connection, checking, log, wifi, if (onHome == true) LocalAddressUse.USED else LocalAddressUse.NOT_HOME_WIFI, SyncInfo(9_000, 2, 1), reconnect)
 
     @Test fun state_followsTheConnection() {
         assertEquals(LinkState.PUBLIC, ui().state)
@@ -43,10 +44,10 @@ class ConnectionStatusTest {
         val l = rows.first { it.via == ConnectionState.Via.LOCAL }
         val p = rows.first { it.via == ConnectionState.Via.PUBLIC }
         assertFalse(l.inUse)
-        assertTrue(l.onlyAtHome)
+        assertEquals(LocalAddressUse.NOT_HOME_WIFI, l.skipped)
         assertEquals("SocketTimeoutException: connect timed out", l.probe!!.error)
         assertTrue(p.inUse)
-        assertFalse(ui(onHome = true).addresses.first { it.via == ConnectionState.Via.LOCAL }.onlyAtHome)
+        assertNull(ui(onHome = true).addresses.first { it.via == ConnectionState.Via.LOCAL }.skipped)
     }
 
     @Test fun theServerQrCode_isTheTwoAddresses_andNothingElseOfTheAccount() {
@@ -54,6 +55,17 @@ class ConnectionStatusTest {
         assertEquals("lauschig://server?v=1&local=http%3A%2F%2F192.168.1.5%3A13378&public=https%3A%2F%2Fabs.example.org", code.text)
         assertEquals(listOf("http://192.168.1.5:13378", "https://abs.example.org"), code.addresses)
         listOf("fabian", "geheim", "Home", "u1", "0123456789abcdef").forEach { assertFalse(it, code.toString().contains(it)) }
+    }
+
+    @Test fun theCertificateException_isShown_andTheServerQrCodeDoesNotCarryIt() {
+        assertFalse(ui().insecureTls)
+        val insecure = ConnectionStatusMapper.map(
+            account.copy(allowInsecureTls = setOf("abs.example.org:443")), ConnectionState.Offline, false, log, wifi, null, null, null,
+        )
+        assertTrue(insecure.insecureTls)
+        assertEquals(ui().serverQr, insecure.serverQr)
+        assertTrue(ConnectionDiagnostics.text(insecure, "0.1.0 (1)", "15 (API 35)", 12_000, ZoneId.of("UTC")).contains("Certificate check: off"))
+        assertFalse(ConnectionDiagnostics.text(ui(), "0.1.0 (1)", "15 (API 35)", 12_000, ZoneId.of("UTC")).contains("Certificate check"))
     }
 
     @Test fun withoutAServer_thereIsNoServerQrCode() {
@@ -80,5 +92,14 @@ class ConnectionStatusTest {
         ).forEach { assertTrue("missing: $it\n$text", text.contains(it)) }
         assertFalse(text.contains("geheim"))
         assertFalse(text.contains("fabian:"))
+    }
+
+    @Test fun theBinding_isAdvised_forAnUnencryptedLocalAddressWithoutOne() {
+        fun advised(a: ServerAddresses) =
+            ConnectionStatusMapper.map(account.copy(addresses = a), ConnectionState.Offline, false, log, wifi, LocalAddressUse.USED, null, null).bindingAdvised
+        assertTrue(advised(ServerAddresses(local, public)))
+        assertFalse(advised(ServerAddresses(local, public, setOf("Home"))))
+        assertFalse(advised(ServerAddresses("https://nas.lan/".toHttpUrl(), public)))
+        assertFalse(advised(ServerAddresses(null, public)))
     }
 }

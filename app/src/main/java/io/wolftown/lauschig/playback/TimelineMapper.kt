@@ -4,8 +4,9 @@ import io.wolftown.lauschig.db.entities.AudioFileEntity
 import io.wolftown.lauschig.db.entities.ChapterEntity
 
 /** Maps between the book-wide ("global") timeline in seconds and (file index, offset in file). Files must be ordered. */
-class TimelineMapper(files: List<AudioFileEntity>) {
-    private val durations = files.sortedBy { it.index }.map { it.durationSec }
+class TimelineMapper private constructor(private val durations: List<Double>, @Suppress("UNUSED_PARAMETER") ordered: Unit) {
+    constructor(files: List<AudioFileEntity>) : this(files.sortedBy { it.index }.map { it.durationSec }, Unit)
+
     private val starts = DoubleArray(durations.size).also { s ->
         var acc = 0.0
         durations.forEachIndexed { i, d -> s[i] = acc; acc += d }
@@ -43,5 +44,10 @@ class TimelineMapper(files: List<AudioFileEntity>) {
         }
         if (best >= 0) return best
         return chapters.indices.minBy { chapters[it].startSec }
+    }
+
+    companion object {
+        /** For files of [seconds] length each, in order. */
+        fun ofLengths(seconds: List<Double>) = TimelineMapper(seconds, Unit)
     }
 }

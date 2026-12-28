@@ -8,6 +8,7 @@ import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,16 +19,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -45,7 +47,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.wolftown.lauschig.BuildConfig
 import io.wolftown.lauschig.R
@@ -54,14 +57,25 @@ import io.wolftown.lauschig.connection.ConnectionDiagnostics
 import io.wolftown.lauschig.connection.ConnectionState
 import io.wolftown.lauschig.connection.ConnectionStatusUi
 import io.wolftown.lauschig.connection.LinkState
+import io.wolftown.lauschig.connection.LocalAddressUse
 import io.wolftown.lauschig.connection.NetworkDescription
 import io.wolftown.lauschig.connection.ReconnectState
 import io.wolftown.lauschig.serverqr.ServerQrDialog
+import io.wolftown.lauschig.ui.common.AnnouncedLine
+import io.wolftown.lauschig.ui.common.PageHeader
+import io.wolftown.lauschig.ui.common.SettingsSection
+import io.wolftown.lauschig.ui.common.rememberLocalNetworkRequest
 
 @Composable
-fun ConnectionStatusRoute(onBack: () -> Unit, viewModel: ConnectionStatusViewModel = hiltViewModel()) {
+fun ConnectionStatusRoute(onBack: () -> Unit, onChangeAddresses: () -> Unit = {}, viewModel: ConnectionStatusViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val allow = rememberLocalNetworkRequest(orSettings = true, onAnswered = viewModel::localNetworkAnswered)
+    // Back from the system settings, where the permission may have been given.
+    LifecycleResumeEffect(Unit) {
+        viewModel.refresh()
+        onPauseOrDispose {}
+    }
     ConnectionStatusScreen(
         state, onBack, viewModel::reconnect,
         onCopy = {
@@ -73,6 +87,8 @@ fun ConnectionStatusRoute(onBack: () -> Unit, viewModel: ConnectionStatusViewMod
             // Android 13+ confirms the copy itself.
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) Toast.makeText(context, R.string.connection_copied, Toast.LENGTH_SHORT).show()
         },
+        onAllowLocalNetwork = allow,
+        onChangeAddresses = onChangeAddresses,
     )
 }
 
@@ -84,19 +100,50 @@ fun ConnectionStatusScreen(
     onCopy: () -> Unit,
     modifier: Modifier = Modifier,
     now: Long = System.currentTimeMillis(),
+    onAllowLocalNetwork: () -> Unit = {},
+    onChangeAddresses: () -> Unit = {},
 ) {
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).testTag("connectionScreen")) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.detail_back)) }
-            Text(stringResource(R.string.connection_title), style = MaterialTheme.typography.titleLarge)
-        }
+        PageHeader(stringResource(R.string.connection_title), onBack)
         StatusCard(state)
 
-        Section(R.string.connection_section_addresses)
+        SettingsSection(R.string.connection_section_addresses)
         if (!state.signedIn) {
             ListItem(headlineContent = { Text(stringResource(R.string.connection_not_signed_in)) })
         }
         state.addresses.forEach { AddressItem(it, state.homeSsids, now) }
+        if (state.signedIn) {
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.address_change_title)) },
+                supportingContent = { Text(stringResource(R.string.address_change_hint)) },
+                leadingContent = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onChangeAddresses).testTag("connectionChangeAddresses"),
+            )
+        }
+        if (state.localNetworkBlocked) {
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.connection_local_network)) },
+                supportingContent = { Text(stringResource(R.string.connection_local_network_hint)) },
+                leadingContent = { Icon(Icons.Rounded.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onAllowLocalNetwork).testTag("connectionLocalNetwork"),
+            )
+        }
+        if (state.bindingAdvised) {
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.connection_binding)) },
+                supportingContent = { Text(stringResource(R.string.connection_binding_hint)) },
+                leadingContent = { Icon(Icons.Rounded.Wifi, contentDescription = null) },
+                modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onChangeAddresses).testTag("connectionBinding"),
+            )
+        }
+        if (state.insecureTls) {
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.connection_insecure_tls)) },
+                supportingContent = { Text(stringResource(R.string.connection_insecure_tls_hint)) },
+                leadingContent = { Icon(Icons.Rounded.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                modifier = Modifier.testTag("connectionInsecureTls"),
+            )
+        }
         // For setting up another device: where the server is, and nothing about who signs in. Only with a server.
         state.serverQr?.let { code ->
             var shown by rememberSaveable { mutableStateOf(false) }
@@ -109,10 +156,10 @@ fun ConnectionStatusScreen(
             if (shown) ServerQrDialog(code.text, code.addresses, onClose = { shown = false })
         }
 
-        Section(R.string.connection_section_network)
+        SettingsSection(R.string.connection_section_network)
         ListItem(headlineContent = { Text(networkText(state.network)) }, modifier = Modifier.testTag("connectionNetwork"))
 
-        Section(R.string.connection_section_checks)
+        SettingsSection(R.string.connection_section_checks)
         ListItem(
             headlineContent = {
                 Text(
@@ -125,7 +172,7 @@ fun ConnectionStatusScreen(
             },
         )
 
-        Section(R.string.connection_section_sync)
+        SettingsSection(R.string.connection_section_sync)
         ListItem(
             headlineContent = {
                 Text(
@@ -157,18 +204,16 @@ fun ConnectionStatusScreen(
             }
             OutlinedButton(onClick = onCopy, modifier = Modifier.testTag("copyDetails")) { Text(stringResource(R.string.connection_copy)) }
         }
-        state.reconnect?.let { r ->
-            Text(
-                stringResource(
-                    when (r) {
-                        ReconnectState.Running -> R.string.connection_reconnecting
-                        is ReconnectState.Done -> if (r.online) R.string.connection_reconnect_online else R.string.connection_reconnect_offline
-                    },
-                ),
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp).testTag("reconnectResult"),
-            )
-        }
+        AnnouncedLine(
+            when (val r = state.reconnect) {
+                null -> null
+                ReconnectState.Running -> stringResource(R.string.connection_reconnecting)
+                is ReconnectState.Done -> stringResource(if (r.online) R.string.connection_reconnect_online else R.string.connection_reconnect_offline)
+            },
+            "reconnectResult",
+            style = MaterialTheme.typography.bodyMedium,
+            padding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
+        )
     }
 }
 
@@ -216,7 +261,14 @@ private fun AddressItem(row: AddressRow, homeSsids: Set<String>, now: Long) {
         supportingContent = {
             Column {
                 Text(status)
-                if (row.onlyAtHome) Text(stringResource(R.string.connection_only_home, homeSsids.sorted().joinToString()))
+                when (row.skipped) {
+                    null, LocalAddressUse.USED -> null
+                    LocalAddressUse.NOT_HOME_WIFI -> stringResource(R.string.connection_only_home, homeSsids.sorted().joinToString())
+                    LocalAddressUse.WIFI_UNKNOWN -> stringResource(R.string.connection_wifi_unknown, homeSsids.sorted().joinToString())
+                    LocalAddressUse.MOBILE_DATA -> stringResource(R.string.connection_not_on_mobile_data)
+                    LocalAddressUse.NOT_ALLOWED -> stringResource(R.string.connection_not_allowed)
+                    LocalAddressUse.OTHER_SERVER -> stringResource(R.string.connection_other_server)
+                }?.let { Text(it) }
             }
         },
         modifier = Modifier.testTag("address:${row.via}"),
@@ -247,13 +299,3 @@ private fun networkText(n: NetworkDescription?): String {
 
 private fun relative(at: Long, now: Long): String =
     DateUtils.getRelativeTimeSpanString(at, now.coerceAtLeast(at), DateUtils.SECOND_IN_MILLIS).toString()
-
-@Composable
-private fun Section(title: Int) {
-    Text(
-        stringResource(title),
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 4.dp),
-    )
-}

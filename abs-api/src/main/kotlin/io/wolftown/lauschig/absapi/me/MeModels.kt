@@ -17,16 +17,27 @@ data class MediaProgressDto(
     val lastUpdate: Long,
     /** Removed from "continue listening" by the user; the server resets it when the position changes. */
     val hideFromContinueListening: Boolean = false,
+    /** When the server first saw it finished (epoch ms); null while it is not. */
+    val finishedAt: Long? = null,
 )
 
-/** Body of `PATCH /api/me/progress/:libraryItemId`. */
+/**
+ * Body of `PATCH /api/me/progress/:libraryItemId`; null fields are not sent and stay as they are on the server.
+ *
+ * Two rules of the server (`MediaProgress.applyProgressUpdate`) decide what may be sent together:
+ * - [isFinished] = false on a finished title sets its position to 0 and ignores [currentTime].
+ * - A finished title whose position changes is not finished any more, unless less than ten seconds are left – also
+ *   when the same update says [isFinished] = true.
+ */
 @Serializable
 data class ProgressUpdate(
-    val currentTime: Double,
+    val currentTime: Double?,
     val duration: Double,
     val progress: Double,
-    val isFinished: Boolean,
+    val isFinished: Boolean? = null,
     val hideFromContinueListening: Boolean? = null,
+    /** When it was heard (epoch ms); the server takes its own clock without it, and always for a row it has to create. */
+    val lastUpdate: Long? = null,
 )
 
 /**
@@ -79,7 +90,11 @@ data class DeviceInfoDto(
     val model: String? = null,
     val sdkVersion: String? = null,
     val deviceName: String? = null,
-)
+) {
+    /** What a list of sessions calls the device: its name, else its model, else the client's name; null for none. */
+    fun displayName(): String? =
+        deviceName?.takeIf { it.isNotBlank() } ?: model?.takeIf { it.isNotBlank() } ?: clientName?.takeIf { it.isNotBlank() }
+}
 
 @Serializable
 data class LocalSessionsResult(val results: List<LocalSessionResult>)

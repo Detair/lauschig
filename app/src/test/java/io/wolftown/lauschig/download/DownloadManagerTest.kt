@@ -1,5 +1,8 @@
 package io.wolftown.lauschig.download
 
+import io.wolftown.lauschig.scope.guardedScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -32,7 +35,7 @@ class DownloadManagerTest {
         db = Room.inMemoryDatabaseBuilder(ctx, LauschigDatabase::class.java).allowMainThreadQueries().build()
         WorkManagerTestInitHelper.initializeTestWorkManager(ctx)
         val files = DownloadFiles(File(ctx.cacheDir, "dm-test-${System.nanoTime()}"), db.audioFileDao())
-        mgr = DefaultDownloadManager(ctx, db.downloadDao(), db.audioFileDao(), files, DownloadSettings(ctx))
+        mgr = DefaultDownloadManager(ctx, db.downloadDao(), db.audioFileDao(), files, DownloadSettings(ctx), guardedScope(Dispatchers.Default))
     }
 
     @After fun tearDown() = db.close()
@@ -87,5 +90,48 @@ class DownloadManagerTest {
         m.cancel(s, "it", deleteFiles = true)
         assertFalse(dir.exists())
         assertTrue("file deletion must run on the IO dispatcher", dispatched > 0)
+    }
+
+    /** Behind a VPN that counts as metered the system's own condition would never be met: the worker looks itself. */
+    @Test fun onlyOverWifi_behindAVpn_waitsForAnyNetwork_andAnOverrideStillReplacesIt() = runBlocking {
+        val files = DownloadFiles(File(ctx.cacheDir, "dm-vpn"), db.audioFileDao())
+        val m = DefaultDownloadManager(ctx, db.downloadDao(), db.audioFileDao(), files, DownloadSettings(ctx), kotlinx.coroutines.Dispatchers.IO) { true }
+        m.enqueue(s, "it", NetworkType.UNMETERED)
+        val first = waiting()
+        assertEquals(NetworkType.CONNECTED, first.constraints.requiredNetworkType)
+        m.enqueue(s, "it", NetworkType.UNMETERED)
+        assertEquals("the same wish keeps it", first.id, waiting().id)
+        m.enqueue(s, "it", NetworkType.CONNECTED)
+        assertTrue("now, over any network", first.id != waiting().id)
+    }
+
+    private fun manager(wifi: kotlinx.coroutines.flow.Flow<Boolean>, vpn: Boolean = false) = DefaultDownloadManager(
+        ctx, db.downloadDao(), db.audioFileDao(), DownloadFiles(File(ctx.cacheDir, "dm-wifi"), db.audioFileDao()), DownloadSettings(ctx),
+        kotlinx.coroutines.Dispatchers.IO, unmetered = wifi,
+    ) { vpn }
+
+    private suspend fun DefaultDownloadManager.awaitWaits(expected: Boolean) =
+        kotlinx.coroutines.withTimeout(10_000) { observe(s, "it").first { it?.waitsForWifi == expected } }
+
+    @Test fun waitsForWifi_onlyWhileWifiIsMissing() = runBlocking {
+        val wifi = kotlinx.coroutines.flow.MutableStateFlow(false)
+        val m = manager(wifi)
+        m.enqueue(s, "it", NetworkType.UNMETERED)
+        m.awaitWaits(true)
+        wifi.value = true
+        m.awaitWaits(false)
+        wifi.value = false
+        m.awaitWaits(true)
+        // "Now over mobile data": it waits for nothing any more.
+        m.enqueue(s, "it", NetworkType.CONNECTED)
+        m.awaitWaits(false)
+        Unit
+    }
+
+    @Test fun waitsForWifi_alsoBehindAVpn() = runBlocking {
+        val m = manager(kotlinx.coroutines.flow.flowOf(false), vpn = true)
+        m.enqueue(s, "it", NetworkType.UNMETERED)
+        m.awaitWaits(true)
+        Unit
     }
 }

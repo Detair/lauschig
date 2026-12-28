@@ -1,22 +1,25 @@
 package io.wolftown.lauschig.ui.library
 
 import androidx.compose.runtime.Immutable
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.wolftown.lauschig.account.AccountStore
 import io.wolftown.lauschig.catalog.Catalog
 import io.wolftown.lauschig.catalog.Facet
+import io.wolftown.lauschig.covers.CoverPathCache
 import io.wolftown.lauschig.db.dao.DownloadDao
 import io.wolftown.lauschig.db.dao.ItemDao
 import io.wolftown.lauschig.db.dao.LibraryDao
 import io.wolftown.lauschig.db.dao.ProgressDao
 import io.wolftown.lauschig.db.entities.ItemEntity
 import io.wolftown.lauschig.db.entities.LibraryKind
-import io.wolftown.lauschig.ui.common.CoverPathCache
 import io.wolftown.lauschig.ui.common.ItemSummary
+import io.wolftown.lauschig.ui.common.kindFilterState
 import io.wolftown.lauschig.ui.common.throttleUnchangedKey
 import io.wolftown.lauschig.ui.common.toSummary
+import javax.inject.Inject
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -32,7 +35,6 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 /**
  * [Collections] and [Playlists] show the cached ABS lists instead of titles (see `CollectionListTab`); [Device] shows the
@@ -78,13 +80,15 @@ class LibraryViewModel(
     private val catalog: Catalog,
     /** Where the lists are computed and the progress throttle waits; tests pass a test dispatcher (virtual time). */
     private val dispatcher: CoroutineDispatcher,
+    /** Keeps the tab when Android ends the app in the background. */
+    private val savedState: SavedStateHandle = SavedStateHandle(),
 ) : ViewModel() {
     @Inject constructor(
         accountStore: AccountStore, itemDao: ItemDao, libraryDao: LibraryDao, progressDao: ProgressDao, covers: CoverPathCache,
-        prefs: FilterPreferences, downloadDao: DownloadDao, catalog: Catalog,
-    ) : this(accountStore, itemDao, libraryDao, progressDao, covers, prefs, downloadDao, catalog, Dispatchers.Default)
+        prefs: FilterPreferences, downloadDao: DownloadDao, catalog: Catalog, savedState: SavedStateHandle,
+    ) : this(accountStore, itemDao, libraryDao, progressDao, covers, prefs, downloadDao, catalog, Dispatchers.Default, savedState)
 
-    private val tab = MutableStateFlow(LibraryTab.InProgress)
+    private val tab = MutableStateFlow(LibraryTab.entries.firstOrNull { it.name == savedState.get<String>(TAB) } ?: LibraryTab.InProgress)
     private val tag = MutableStateFlow<String?>(null)
 
     val state: StateFlow<LibraryUiState> = accountStore.account
@@ -96,6 +100,7 @@ class LibraryViewModel(
 
     fun selectTab(t: LibraryTab) {
         tab.value = t
+        savedState[TAB] = t.name
     }
 
     /** Session-only (not stored): a forgotten tag filter must not make the library look empty next time. */
@@ -108,19 +113,7 @@ class LibraryViewModel(
     }
 
     private fun stateFor(sid: String): Flow<LibraryUiState> {
-        val filter = combine(libraryDao.observeAll(sid), prefs.kinds(SCREEN)) { libs, stored ->
-            val available = libs.map { it.effectiveKind }.toSet()
-            val selected = stored.intersect(available)
-            val effective = selected.ifEmpty { available }
-            Filter(
-                available = available,
-                selected = selected,
-                effective = effective,
-                libraryIds = libs.filter { it.effectiveKind in effective }.map { it.id }.toSet(),
-            )
-        }.distinctUntilChanged()
-
-        return combine(filter, tab, ::Pair).flatMapLatest { (f, t) ->
+        return combine(kindFilterState(libraryDao, prefs, sid, SCREEN), tab, ::Pair).flatMapLatest { (f, t) ->
             val source: Flow<List<ItemEntity>> = when (t) {
                 LibraryTab.InProgress -> itemDao.observeInProgress(sid)
                 LibraryTab.Finished -> itemDao.observeFinished(sid)
@@ -174,15 +167,10 @@ class LibraryViewModel(
         }
     }
 
-    private data class Filter(
-        val available: Set<LibraryKind>,
-        val selected: Set<LibraryKind>,
-        val effective: Set<LibraryKind>,
-        val libraryIds: Set<String>,
-    )
 
     companion object {
         const val SCREEN = "library"
+        private const val TAB = "tab"
 
         /** At most one recomputation per this long for position-only progress writes while playing. */
         const val PROGRESS_THROTTLE_MS = 1_500L

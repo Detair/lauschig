@@ -233,6 +233,7 @@ class RmabRepository(
             when {
                 r.isSuccessful -> { cache = null; RmabRequestResult.Created }
                 r.code() == 401 -> { markReconnect(s.serverId); RmabRequestResult.NotConnected }
+                r.code() in 300..399 -> RmabRequestResult.Unreachable // sent elsewhere, and not followed
                 else -> {
                     val err = r.errorBody()?.string()?.let { runCatching { AbsJson.decodeFromString<RmabErrorBody>(it) }.getOrNull() }
                     when (err?.error) {
@@ -332,6 +333,8 @@ class RmabRepository(
     private fun api(base: HttpUrl, token: String?, allowCleartext: Boolean): RmabApi {
         check(enabled) { "ReadMeABook is switched off in this build" }
         val client = baseClient.newBuilder()
+            // A redirect would send the password (307, 308) or the token on to wherever the answer points.
+            .followRedirects(false).followSslRedirects(false)
             .connectTimeout(10, TimeUnit.SECONDS).readTimeout(10, TimeUnit.SECONDS)
             .writeTimeout(10, TimeUnit.SECONDS).callTimeout(10, TimeUnit.SECONDS)
             .addInterceptor(Interceptor { chain ->
@@ -341,7 +344,6 @@ class RmabRepository(
                 if (token != null && sameHost) b.header("Authorization", "Bearer $token")
                 chain.proceed(b.build())
             })
-            // Network interceptor: also sees redirect hops.
             .addNetworkInterceptor(Interceptor { chain ->
                 val url = chain.request().url
                 if (!url.isHttps && !(allowCleartext && url.cleartextKey() == base.cleartextKey())) {

@@ -54,6 +54,8 @@ class DataStoreAccountStore(
         val public: String?,
         val homeSsids: Set<String>,
         val allowCleartext: Set<String>,
+        /** Missing in accounts stored before the certificate exception: they have none. */
+        val allowInsecureTls: Set<String> = emptySet(),
     )
 
     /** A saved account: its metadata, its encrypted tokens and its re-auth flag. */
@@ -132,6 +134,22 @@ class DataStoreAccountStore(
         }
     }
 
+    override suspend fun updateAddresses(serverId: String, addresses: ServerAddresses, allowCleartext: Set<String>, allowInsecureTls: Set<String>): Boolean {
+        fun Dto.moved() = toAccount().copy(addresses = addresses, allowCleartext = allowCleartext, allowInsecureTls = allowInsecureTls).toDto()
+        var done = false
+        store.edit {
+            val active = it.activeDto()
+            if (active?.serverId == serverId) {
+                it[ACCOUNT] = Json.encodeToString(active.moved())
+                done = true
+            } else {
+                done = it.savedList().any { s -> s.account.serverId == serverId }
+                it.updateSaved(serverId) { s -> s.copy(account = s.account.moved()) }
+            }
+        }
+        return done
+    }
+
     override suspend fun markNeedsReauth(serverId: String) {
         store.edit {
             if (it.activeDto()?.serverId == serverId) it[NEEDS_REAUTH] = true
@@ -139,13 +157,12 @@ class DataStoreAccountStore(
         }
     }
 
-    override suspend fun clear(keepDownloads: Boolean) {
+    override suspend fun clear() {
         store.edit {
             it.remove(ACCOUNT)
             it.remove(ACCESS)
             it.remove(REFRESH)
             it[NEEDS_REAUTH] = false
-            it[KEEP_DOWNLOADS_ON_CLEAR] = keepDownloads
         }
     }
 
@@ -191,13 +208,14 @@ class DataStoreAccountStore(
 
     private fun Account.toDto() = Dto(
         serverId, userId, username, isAdmin,
-        addresses.local?.toString(), addresses.public?.toString(), addresses.homeSsids, allowCleartext,
+        addresses.local?.toString(), addresses.public?.toString(), addresses.homeSsids, allowCleartext, allowInsecureTls,
     )
 
     private fun Dto.toAccount() = Account(
         serverId, userId, username, isAdmin,
         ServerAddresses(local?.toHttpUrlOrNull(), public?.toHttpUrlOrNull(), homeSsids),
         allowCleartext,
+        allowInsecureTls,
     )
 
     private companion object {
@@ -205,7 +223,6 @@ class DataStoreAccountStore(
         val ACCESS = stringPreferencesKey("access_token_enc")
         val REFRESH = stringPreferencesKey("refresh_token_enc")
         val NEEDS_REAUTH = booleanPreferencesKey("needs_reauth")
-        val KEEP_DOWNLOADS_ON_CLEAR = booleanPreferencesKey("keep_downloads_on_clear")
         /** Saved accounts (JSON list); absent while there are none. */
         val SAVED = stringPreferencesKey("saved_accounts_json")
 

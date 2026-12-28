@@ -8,9 +8,8 @@ import io.wolftown.lauschig.connection.awaitConnectionAnswer
 import io.wolftown.lauschig.net.ApiProvider
 import io.wolftown.lauschig.playback.LastTitleStarter
 import io.wolftown.lauschig.playback.PlayerController
+import io.wolftown.lauschig.scope.MainScope
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -27,20 +26,24 @@ class VoicePlayer @Inject constructor(
     private val api: ApiProvider,
     private val lastTitle: LastTitleStarter,
     private val player: PlayerController,
+    @param:MainScope private val scope: CoroutineScope,
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-
-    /** [onPlaying]: once a title was found and handed to the player (the TV then opens its player page); not when nothing was. */
-    fun playFromSearch(query: String?, extras: Bundle?, onPlaying: () -> Unit = {}) {
+    /**
+     * [onPlaying]: once a title was found and handed to the player (the TV then opens its player page). [onNothing]: nothing
+     * was found, with the words looked for (blank: just "play", and there is nothing to go on with).
+     */
+    fun playFromSearch(query: String?, extras: Bundle?, onNothing: (words: String) -> Unit = {}, onPlaying: () -> Unit = {}) {
         scope.launch {
             // Like the player: wait for the first connection check, so a streamed title is not taken for offline.
             val online = awaitConnectionAnswer(api.connection, api.checking, CONNECTION_ANSWER_WAIT_MS)
             val ctx = CarContext(accounts.account.first()?.serverId, online)
-            val title = search.resolve(query.orEmpty(), CarStarts.hints(extras), ctx) {
+            val hints = CarStarts.hints(extras)
+            val title = search.resolve(query.orEmpty(), hints, ctx) {
                 lastTitle.last()?.let { CarNode.Title(it.serverId, it.itemId) }
             }
             if (title == null) {
                 Log.i(TAG, "voice: nothing found")
+                onNothing(spokenWords(query.orEmpty(), hints))
                 return@launch
             }
             player.play(title.serverId, title.key)

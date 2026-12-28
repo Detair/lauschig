@@ -8,13 +8,14 @@ import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
+import io.wolftown.lauschig.settings.emptyWhenDamaged
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.flow.first
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
-private val Context.syncStampsDataStore by preferencesDataStore(name = "sync_stamps")
+private val Context.syncStampsDataStore by preferencesDataStore(name = "sync_stamps", corruptionHandler = emptyWhenDamaged("sync_stamps"))
 
 /** When a background job last succeeded (epoch ms), per key; used to throttle expensive syncs. Device-local. */
 interface SyncStamps {
@@ -33,6 +34,9 @@ class InMemorySyncStamps : SyncStamps {
     override suspend fun get(key: String): Long? = map[key]
     override suspend fun set(key: String, at: Long) { map[key] = at }
     override suspend fun removeServer(serverId: String) { map.keys.removeAll { it.endsWith(serverStampSuffix(serverId)) } }
+
+    /** Forgets one stamp (tests: a state from before the stamp existed). */
+    fun remove(key: String) { map.remove(key) }
 }
 
 @Singleton
