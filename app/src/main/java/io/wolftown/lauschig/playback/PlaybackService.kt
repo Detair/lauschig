@@ -23,7 +23,6 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
-import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaLibraryService
@@ -206,15 +205,9 @@ class PlaybackService : MediaLibraryService() {
         }
 
         val http = OkHttpDataSource.Factory(callFactory).setTransferListener(streamMonitor)
-        // Audio is small: a long read-ahead bridges dead spots and gives a throttled download room (see StreamPriority).
-        // The byte cap wins over the time window, so high-bitrate files get a shorter read-ahead instead of eating memory.
-        val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(MIN_BUFFER_MS, MAX_BUFFER_MS, START_BUFFER_MS, REBUFFER_MS)
-            .setTargetBufferBytes(TARGET_BUFFER_BYTES)
-            .build()
         val exo = ExoPlayer.Builder(this)
             .setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(DefaultDataSource.Factory(this, http)))
-            .setLoadControl(loadControl)
+            .setLoadControl(streamLoadControl())
             .setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build(),
                 /* handleAudioFocus = */ true,
@@ -761,12 +754,7 @@ class PlaybackService : MediaLibraryService() {
 
         /** Request code of the session activity (the cleanup notification uses 0). */
         private const val SESSION_ACTIVITY_REQUEST = 1
-        private const val MIN_BUFFER_MS = 5 * 60_000
-        private const val MAX_BUFFER_MS = 10 * 60_000
-        private const val START_BUFFER_MS = 2_500
-        private const val REBUFFER_MS = 5_000
         private const val MONITOR_INTERVAL_MS = 500L
-        private const val TARGET_BUFFER_BYTES = 48 * 1024 * 1024
         private const val LIBRARY_DEBOUNCE_MS = 1_500L
         private const val MAX_SUBSCRIBED = 32
         private const val TAG = "PlaybackService"
