@@ -168,6 +168,7 @@ Ein abgelaufener Token wird zuerst an der öffentlichen `https`-Adresse erneuert
 ## Wiedergabe und Downloads
 
 - `PlaybackService` spielt mit Media3 (ExoPlayer), aus der Datei oder als Stream.
+- Ein Stream behält auch das zuletzt Gehörte (35 Sekunden, `streamLoadControl`). Das Zurückspulen nach einer Pause braucht den Server deshalb nicht. Weiter zurück als bis zum geladenen Teil geht es dabei nie.
 - Wird ein Download während des Hörens fertig, wechselt der Player auf die Datei.
 - `DownloadWorker` schreibt in eine `.part`-Datei und benennt sie erst um, wenn die Größe stimmt. Ein Abbruch macht dort weiter, wo er war.
 - Fehlt einem Download nur das WLAN, meldet das `DownloadManager.waitsForWifi`. Die Oberfläche zeigt es an und bietet an, über Mobilfunk zu laden.

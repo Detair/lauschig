@@ -43,6 +43,8 @@ class PlaybackComfort(
     }
 
     private val rewind = ResumeRewind()
+    /** File and position from where on a stream was loaded without a gap: before it, only the server has the sound. */
+    private var heldFrom = 0 to 0L
     private val speeds = SpeedMemory()
     private val boost = AudioBoost()
     private val compressor = AudioCompressor()
@@ -85,7 +87,19 @@ class PlaybackComfort(
         saveScope.launch { titleAudio.setSpeed(k.serverId, k.itemId, speed) }
     }
 
-    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = onTitle(mediaItem)
+    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+        holdFromHere()
+        onTitle(mediaItem)
+    }
+
+    /** Stopped, also by an error: the player has dropped all it had loaded. */
+    override fun onPlaybackStateChanged(playbackState: Int) {
+        if (playbackState == Player.STATE_IDLE) holdFromHere()
+    }
+
+    private fun holdFromHere() {
+        heldFrom = exo.currentMediaItemIndex to exo.currentPosition
+    }
 
     private fun onTitle(item: MediaItem?) {
         val k = item?.key()
@@ -137,7 +151,9 @@ class PlaybackComfort(
     }
 
     override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
-        if (reason == Player.DISCONTINUITY_REASON_SEEK) rewind.invalidate()
+        if (reason != Player.DISCONTINUITY_REASON_SEEK) return
+        rewind.invalidate()
+        heldFrom = newPosition.mediaItemIndex to newPosition.positionMs
     }
 
     override fun onAudioSessionIdChanged(audioSessionId: Int) {
@@ -157,14 +173,18 @@ class PlaybackComfort(
         val pos = exo.currentPosition
         val back = rewind.onResumed(k.toString(), exo.currentMediaItemIndex, pos, clock(), rewindSec)
         if (back > 0) {
-            val (i, ms) = stepBack(exo.currentMediaItemIndex, pos, back) { idx ->
+            val target = stepBack(exo.currentMediaItemIndex, pos, back) { idx ->
                 if (idx < exo.mediaItemCount) exo.getMediaItemAt(idx).mediaMetadata.extras?.getLong(MediaItemFactory.EXTRA_FILE_DURATION_MS)?.takeIf { it > 0 } else null
             }
-            Log.i(TAG, "rewinding ${back}ms after the pause")
-            exo.seekTo(i, ms)
+            // A stream goes back only as far as it is loaded: the server may be gone, and asking it would end the playback.
+            val (i, ms) = if (isStream(exo.currentMediaItem)) maxOf(target, heldFrom, compareBy({ it.first }, { it.second })) else target
+            Log.i(TAG, "rewinding up to ${back}ms after the pause")
+            if (i != exo.currentMediaItemIndex || ms < pos) exo.seekTo(i, ms)
         }
         onTitleActivity(k.serverId, k.itemId)
     }
+
+    private fun isStream(item: MediaItem?) = item?.localConfiguration?.uri?.scheme.let { it == "http" || it == "https" }
 
     private fun MediaItem.key(): Key? {
         val extras = mediaMetadata.extras ?: return null
