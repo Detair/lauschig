@@ -300,4 +300,24 @@ class TvSetupScreenTest {
         rule.onNodeWithTag("ssoButton").assertDoesNotExist()
         rule.onNodeWithTag("scanQr").assertDoesNotExist()
     }
+
+    @Test fun changingTheAddresses_startsInTheFirstAddress_andEndsAtSave() {
+        show(SetupUiState(changesAddresses = true, local = "nas.lan", public = "abs.example.org", username = "anna", error = SetupError.SESSION_REFUSED))
+        rule.onNodeWithTag(TAG_LOCAL).assertIsFocused()
+        rule.onNodeWithTag(TAG_USERNAME).assertDoesNotExist()
+        rule.onNodeWithTag(TAG_PASSWORD).assertDoesNotExist()
+        press(Key.DirectionDown, times = 2)
+        rule.onNodeWithTag(TAG_PUBLIC).assertIsFocused()
+        press(Key.DirectionDown, times = 2) // past the certificate switch
+        rule.onNodeWithTag(TAG_SIGN_IN_INSTEAD).assertIsFocused()
+        press(Key.DirectionDown)
+        rule.onNodeWithTag(TAG_LOGIN).assertIsFocused()
+        press(Key.DirectionCenter)
+        assertEquals(1, logins)
+    }
+
+    @Test fun anUncheckedAddress_isAsked_withTheFocusOnTheSafeAnswer() {
+        show(SetupUiState(changesAddresses = true, public = "abs.example.org", uncheckedPrompt = listOf("https://abs.example.org/")))
+        rule.onNodeWithTag(TAG_CLEARTEXT_CANCEL).assertIsFocused()
+    }
 }

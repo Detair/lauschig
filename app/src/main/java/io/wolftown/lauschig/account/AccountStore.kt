@@ -1,5 +1,6 @@
 package io.wolftown.lauschig.account
 
+import io.wolftown.lauschig.connection.ServerAddresses
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 
@@ -25,6 +26,12 @@ interface AccountStore {
      * tokens back.
      */
     suspend fun updateTokens(serverId: String, access: String, refresh: String)
+
+    /**
+     * Gives [serverId] (active or saved) other addresses with what the user agreed to for them; its id, tokens and re-auth flag
+     * stay. False, changing nothing, if it is neither: a change that lands after a sign-out never brings an account back.
+     */
+    suspend fun updateAddresses(serverId: String, addresses: ServerAddresses, allowCleartext: Set<String>, allowInsecureTls: Set<String>): Boolean
 
     /** Flags that [serverId] (active or saved) should sign in again. Never removes an account or any data. */
     suspend fun markNeedsReauth(serverId: String)

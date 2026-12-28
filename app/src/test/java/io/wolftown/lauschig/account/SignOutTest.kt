@@ -185,7 +185,7 @@ class SignOutTest {
         assertTrue(File(root, "$a/book1/0.mp3").isFile)
         assertEquals(DownloadState.PAUSED, db.downloadDao().get(a, "book2")!!.state)
         assertEquals(DownloadState.COMPLETE, db.downloadDao().get(a, "book1")!!.state)
-        assertEquals(listOf(KeptAccount(a, "fabian", "abs.example.org", userId = "u1")), kept.list.value)
+        assertEquals(listOf(KeptAccount(a, "fabian", "abs.example.org", userId = "u1", addressIds = account.addressIds)), kept.list.value)
         assertNull(accounts.acc.value)
         assertNull(accounts.refresh)
         assertTrue(accounts.cleared)
@@ -213,7 +213,7 @@ class SignOutTest {
         // As „Abmelden“ with „Behalten“: rows, files and a paused download stay, the work stops, the account is kept ...
         assertEquals(List(6) { true }, rows(a))
         assertEquals(DownloadState.PAUSED, db.downloadDao().get(a, "book2")!!.state)
-        assertEquals(listOf(KeptAccount(a, "fabian", "abs.example.org", userId = "u1")), kept.list.value)
+        assertEquals(listOf(KeptAccount(a, "fabian", "abs.example.org", userId = "u1", addressIds = account.addressIds)), kept.list.value)
         assertEquals(listOf(a), cancelled)
         assertEquals(listOf("refresh-1"), logouts)
         assertNull(lastPlayed.value)
@@ -618,7 +618,7 @@ class SignOutTest {
         assertEquals("access-9", accounts.access)
         signOut().signIn(lukas, "access-2", "refresh-2")
         // Like any other account: the old one keeps its data and is remembered, never "no account" in between.
-        assertEquals(listOf(KeptAccount(a, "fabian", "abs.example.org", userId = "u1")), kept.list.value)
+        assertEquals(listOf(KeptAccount(a, "fabian", "abs.example.org", userId = "u1", addressIds = account.addressIds)), kept.list.value)
         assertEquals(List(6) { true }, rows(a))
         assertEquals(lukas, accounts.acc.value)
         accounts.acc.value = null

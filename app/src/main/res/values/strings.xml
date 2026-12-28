@@ -78,16 +78,27 @@
     <string name="setup_error_local_not_home">The address at home is only used in your home Wi-Fi, and you are not connected to it. No other address answered.</string>
     <string name="setup_error_local_wifi_unknown">The app cannot tell whether this is your home Wi-Fi. Allow the precise location and switch on your device\'s location.</string>
     <string name="setup_error_local_mobile_data">The address at home is not used over mobile data. No other address answered.</string>
-    <string name="setup_error_local_not_allowed">The app may not access your home network, and no other address answered. Sign in again and allow the access.</string>
+    <string name="setup_error_local_not_allowed">The app may not access your home network, and no other address answered. Try again and allow the access.</string>
     <string name="local_network_title">Access to your home network</string>
     <string name="local_network_message">Your server or TV is in your home network. Android now asks whether Lauschig may find and connect to devices nearby. Allow it so that the app reaches them at home.\n\nWithout it the app only uses your server\'s address away from home. Downloaded titles keep working.</string>
     <string name="local_network_continue">Continue</string>
     <string name="local_network_later">Not now</string>
     <string name="local_network_allow">Allow access</string>
+    <string name="address_change_title">Change server address</string>
+    <string name="address_change_hint">If your server has moved or has one more address</string>
+    <string name="address_change_intro">Change where the app finds your server. Downloads, listening progress and settings stay. This only applies to this profile.</string>
+    <string name="address_change_save">Save</string>
+    <string name="address_change_sign_in">Sign in again</string>
+    <string name="address_change_unchecked_title">Address not checked</string>
+    <string name="address_change_unchecked_message">Nothing answers at this address right now, or it is not used on this network:\n\n%1$s\n\nThe app found your server at the other address. Only save if you are sure that the address is right.</string>
+    <string name="address_change_unchecked_confirm">Save anyway</string>
+    <string name="setup_error_other_server">Another Audiobookshelf server answers there. Nothing has changed.</string>
+    <string name="setup_error_session_refused">An Audiobookshelf server answers there, but it does not accept this device\'s sign-in. Check the address. If it is right, sign in again; with the same account everything stays.</string>
+    <string name="setup_error_address_taken">There already is a profile with your account at this address on this device. Nothing has changed.</string>
     <string name="connection_local_network">No access to the home network</string>
     <string name="connection_local_network_hint">Android does not let the app reach your server at home. Tap to allow it.</string>
     <string name="connection_binding">Tie the local address to your Wi-Fi</string>
-    <string name="connection_binding_hint">Recommended for http: the unencrypted address is then only used in your own Wi-Fi. Tap to sign in again and set it up.</string>
+    <string name="connection_binding_hint">Recommended for http: the unencrypted address is then only used in your own Wi-Fi. Tap to set it up.</string>
     <string name="connection_wifi_unknown">Only tried on the home Wi-Fi (%1$s). The name of this Wi-Fi cannot be read right now.</string>
     <string name="connection_not_on_mobile_data">Not used over mobile data</string>
     <string name="connection_not_allowed">Not used: no access to the home network</string>
@@ -838,8 +849,8 @@
         <item quantity="other">%1$d changes are not on the server yet and will be lost when you sign out.</item>
     </plurals>
     <plurals name="sign_out_unsynced_kept">
-        <item quantity="one">%1$d change is not on the server yet. It is uploaded when you sign in with this account again.</item>
-        <item quantity="other">%1$d changes are not on the server yet. They are uploaded when you sign in with this account again.</item>
+        <item quantity="one">%1$d change is not on the server yet. It is uploaded when you sign in with this account at the same address again.</item>
+        <item quantity="other">%1$d changes are not on the server yet. They are uploaded when you sign in with this account at the same address again.</item>
     </plurals>
     <string name="previous_account_title">Downloads of another account</string>
     <string name="previous_account_message">Downloads of %1$s (%2$s, %3$s) are still on this device. Delete them?</string>

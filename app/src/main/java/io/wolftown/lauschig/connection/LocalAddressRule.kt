@@ -130,10 +130,18 @@ private val HOME_SUFFIXES = listOf(".local", ".lan", ".home", ".home.arpa", ".in
 /** The host is written as one of a home network: a private IP address, a name without a dot, or a usual home domain. */
 internal fun HttpUrl.isHomeNetworkHost(): Boolean {
     if (host == "localhost") return false
-    val isIp = ':' in host || host.all { it.isDigit() || it == '.' }
-    // An IP address is only parsed here; no name server is asked.
-    if (isIp) return try { InetAddress.getByName(host).isHomeNetwork() } catch (_: IOException) { false }
+    // In a HttpUrl only a complete IPv6 address has a colon, so this parses it and asks no name server.
+    if (':' in host) return try { InetAddress.getByName(host).isHomeNetwork() } catch (_: IOException) { false }
+    // For an incomplete IPv4 address ("192.168", still being typed) Android would ask a name server, and on the main thread
+    // that ends the app. No name on the internet looks like that, so it counts as home: the stricter answer.
+    if (host.all { it.isDigit() || it == '.' }) return ipv4(host)?.isHomeNetwork() ?: true
     return '.' !in host || HOME_SUFFIXES.any { host.endsWith(it) }
+}
+
+/** [host] as an IPv4 address of four numbers; null if it is not one. */
+private fun ipv4(host: String): InetAddress? {
+    val bytes = host.split('.').map { part -> part.toIntOrNull()?.takeIf { it in 0..255 } ?: return null }
+    return if (bytes.size == 4) InetAddress.getByAddress(ByteArray(4) { bytes[it].toByte() }) else null
 }
 
 /** The ranges Android counts as local network, without the device itself. */

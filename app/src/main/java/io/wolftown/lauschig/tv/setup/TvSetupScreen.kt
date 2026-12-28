@@ -57,6 +57,7 @@ import io.wolftown.lauschig.tv.common.TvTextField
 import io.wolftown.lauschig.ui.common.AnnouncedLine
 import io.wolftown.lauschig.ui.common.rememberLocalNetworkRequest
 import io.wolftown.lauschig.ui.setup.AddressScheme
+import io.wolftown.lauschig.ui.setup.SetupError
 import io.wolftown.lauschig.ui.setup.SetupUiState
 import io.wolftown.lauschig.ui.setup.SetupViewModel
 import io.wolftown.lauschig.ui.setup.isProblem
@@ -75,6 +76,7 @@ internal const val TAG_CLEARTEXT_CONFIRM = "tvCleartextConfirm"
 internal const val TAG_CLEARTEXT_CANCEL = "tvCleartextCancel"
 internal const val TAG_FIXED_SERVER = "tvSetupFixedServer"
 internal const val TAG_FIXED_SERVER_PLAIN = "tvSetupFixedServerPlain"
+internal const val TAG_SIGN_IN_INSTEAD = "tvSetupSignInInstead"
 internal const val TAG_SERVER_CHECK = "tvSetupServerCheck"
 internal const val TAG_LOCAL_NETWORK_CONTINUE = "tvLocalNetworkContinue"
 internal const val TAG_LOCAL_NETWORK_LATER = "tvLocalNetworkLater"
@@ -84,7 +86,7 @@ internal const val TAG_INSECURE_TLS_WARNING = "tvSetupInsecureTlsWarning"
 /**
  * The sign-in on a TV: first the code for the phone, then, on request, the phone's form without what a TV cannot do (SSO needs
  * a browser, the scan a camera, the Wi-Fi binding a location permission). The way of a forgotten PIN has the form only: there
- * the account's own password counts. [onDone] after a successful sign-in.
+ * the account's own password counts; so does the change of the server address, where nobody signs in. [onDone] after a successful sign-in.
  */
 @Composable
 fun TvSetupRoute(onDone: () -> Unit, viewModel: SetupViewModel = hiltViewModel(), phone: TvPhoneSetupViewModel = hiltViewModel()) {
@@ -93,7 +95,7 @@ fun TvSetupRoute(onDone: () -> Unit, viewModel: SetupViewModel = hiltViewModel()
     TvSetupPages(
         // SetupViewModel takes unlockServerId from the route in its constructor, so its first state already says whether this
         // is the way of a forgotten PIN: there the code page never composes, and no port opens, not even for a frame.
-        phoneFirst = !state.addressesFixed,
+        phoneFirst = !state.addressesFixed && !state.changesAddresses,
         onShow = { phone.show(viewModel::signInFromPhone) },
         onHide = phone::hide,
         phonePage = { onType ->
@@ -117,6 +119,9 @@ fun TvSetupRoute(onDone: () -> Unit, viewModel: SetupViewModel = hiltViewModel()
             onLogin = viewModel::login,
             onConfirmCleartext = viewModel::confirmCleartext,
             onDismissCleartext = viewModel::dismissCleartext,
+            onConfirmUnchecked = viewModel::confirmUnchecked,
+            onDismissUnchecked = viewModel::dismissUnchecked,
+            onSignInInstead = viewModel::signInInstead,
         )
         if (state.localNetworkPrompt) TvLocalNetworkQuestion(viewModel::onLocalNetworkAnswered, state.localNetworkOrSettings)
     }
@@ -155,6 +160,8 @@ private enum class SetupFocus { LOCAL, PUBLIC, USERNAME, PASSWORD, LOGIN }
 /** The first field still to fill in; with all of them filled, the button. */
 private fun firstEmpty(state: SetupUiState): SetupFocus = when {
     !state.addressesFixed && state.local.isEmpty() && state.public.isEmpty() -> SetupFocus.LOCAL
+    // Filled in already; one of them is what the person came to change.
+    state.changesAddresses -> if (state.local.isEmpty()) SetupFocus.PUBLIC else SetupFocus.LOCAL
     state.username.isEmpty() -> SetupFocus.USERNAME
     state.password.isEmpty() -> SetupFocus.PASSWORD
     else -> SetupFocus.LOGIN
@@ -173,6 +180,9 @@ fun TvSetupScreen(
     onLocalScheme: (AddressScheme) -> Unit = {},
     onPublicScheme: (AddressScheme) -> Unit = {},
     onInsecureTls: (Boolean) -> Unit = {},
+    onConfirmUnchecked: () -> Unit = {},
+    onDismissUnchecked: () -> Unit = {},
+    onSignInInstead: () -> Unit = {},
 ) {
     val focus = remember { SetupFocus.entries.associateWith { FocusRequester() } }
     // The view model fills in a known account's addresses and name a moment after the form shows. Until the person presses
@@ -193,6 +203,7 @@ fun TvSetupScreen(
     ) {
         Column(Modifier.weight(0.4f).padding(top = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             val (title, intro) = when {
+                state.changesAddresses -> stringResource(R.string.address_change_title) to stringResource(R.string.address_change_intro)
                 state.unlockServerId != null ->
                     stringResource(R.string.setup_unlock_title) to stringResource(R.string.setup_unlock_intro, state.unlockName ?: state.username)
                 state.addProfile -> stringResource(R.string.profiles_add) to when (state.nobodyActive) {
@@ -209,7 +220,7 @@ fun TvSetupScreen(
         Column(Modifier.weight(0.6f).verticalScroll(rememberScrollState()).padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             val fields = listOfNotNull(
                 SetupFocus.LOCAL.takeIf { !state.addressesFixed }, SetupFocus.PUBLIC.takeIf { !state.addressesFixed },
-                SetupFocus.USERNAME, SetupFocus.PASSWORD,
+                SetupFocus.USERNAME.takeIf { !state.changesAddresses }, SetupFocus.PASSWORD.takeIf { !state.changesAddresses },
             )
             // The keyboard's "next" goes straight on to typing in the next field; after the password to the button.
             fun next(field: SetupFocus) {
@@ -245,17 +256,19 @@ fun TvSetupScreen(
                 style = MaterialTheme.typography.bodyLarge,
                 color = if (state.serverCheck?.isProblem == true) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Field(SetupFocus.USERNAME, state.username, onUsername, R.string.setup_username, TAG_USERNAME)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(Modifier.weight(1f)) {
-                    Field(SetupFocus.PASSWORD, state.password, onPassword, R.string.setup_password, TAG_PASSWORD, type = KeyboardType.Password)
-                }
-                // A step to the right of the field: typing with a remote goes wrong easily, so the password can be checked.
-                IconButton(onClick = { passwordShown = !passwordShown }, modifier = Modifier.testTag(TAG_SHOW_PASSWORD)) {
-                    Icon(
-                        if (passwordShown) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                        contentDescription = stringResource(if (passwordShown) R.string.password_hide else R.string.password_show),
-                    )
+            if (!state.changesAddresses) {
+                Field(SetupFocus.USERNAME, state.username, onUsername, R.string.setup_username, TAG_USERNAME)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Box(Modifier.weight(1f)) {
+                        Field(SetupFocus.PASSWORD, state.password, onPassword, R.string.setup_password, TAG_PASSWORD, type = KeyboardType.Password)
+                    }
+                    // A step to the right of the field: typing with a remote goes wrong easily, so the password can be checked.
+                    IconButton(onClick = { passwordShown = !passwordShown }, modifier = Modifier.testTag(TAG_SHOW_PASSWORD)) {
+                        Icon(
+                            if (passwordShown) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                            contentDescription = stringResource(if (passwordShown) R.string.password_hide else R.string.password_show),
+                        )
+                    }
                 }
             }
             AnnouncedLine(
@@ -264,6 +277,12 @@ fun TvSetupScreen(
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.error,
             )
+            if (state.changesAddresses && state.error == SetupError.SESSION_REFUSED) {
+                // It disappears when it is used: the focus goes on to the sign-in's fields.
+                OutlinedButton(onClick = { settled = false; onSignInInstead() }, modifier = Modifier.testTag(TAG_SIGN_IN_INSTEAD)) {
+                    Text(stringResource(R.string.address_change_sign_in))
+                }
+            }
             // On also with a gap in the form: OK then says what is missing. Off only while a sign-in runs, and focusable then too.
             Button(
                 onClick = onLogin,
@@ -275,12 +294,23 @@ fun TvSetupScreen(
                 ),
             ) {
                 if (state.loading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                else Text(stringResource(R.string.setup_login))
+                else Text(stringResource(if (state.changesAddresses) R.string.address_change_save else R.string.setup_login))
             }
         }
     }
 
-    state.cleartextPrompt?.let { hosts -> CleartextDialog(hosts, onConfirmCleartext, onDismissCleartext) }
+    state.cleartextPrompt?.let { hosts ->
+        QuestionDialog(
+            stringResource(R.string.setup_cleartext_title), stringResource(R.string.setup_cleartext_message, hosts.joinToString("\n")),
+            stringResource(R.string.setup_cleartext_confirm), onConfirmCleartext, onDismissCleartext,
+        )
+    }
+    state.uncheckedPrompt?.let { addresses ->
+        QuestionDialog(
+            stringResource(R.string.address_change_unchecked_title), stringResource(R.string.address_change_unchecked_message, addresses.joinToString("\n")),
+            stringResource(R.string.address_change_unchecked_confirm), onConfirmUnchecked, onDismissUnchecked,
+        )
+    }
 }
 
 /** The phone's "Zertifikatsfehler akzeptieren", for the remote: OK switches it, the warning stands below while it is on. */
@@ -342,16 +372,16 @@ internal fun TvLocalNetworkQuestion(onAnswered: () -> Unit, orSettings: Boolean 
     )
 }
 
-/** The phone's question about an unencrypted server, with the focus on the safe answer. */
+/** The phone's questions about an unencrypted server and an unchecked address, with the focus on the safe answer. */
 @Composable
-private fun CleartextDialog(hosts: List<String>, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+private fun QuestionDialog(title: String, message: String, confirm: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     val cancelFocus = remember { FocusRequester() }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { androidx.compose.material3.Text(stringResource(R.string.setup_cleartext_title)) },
-        text = { androidx.compose.material3.Text(stringResource(R.string.setup_cleartext_message, hosts.joinToString("\n"))) },
+        title = { androidx.compose.material3.Text(title) },
+        text = { androidx.compose.material3.Text(message) },
         confirmButton = {
-            Button(onClick = onConfirm, modifier = Modifier.testTag(TAG_CLEARTEXT_CONFIRM)) { Text(stringResource(R.string.setup_cleartext_confirm)) }
+            Button(onClick = onConfirm, modifier = Modifier.testTag(TAG_CLEARTEXT_CONFIRM)) { Text(confirm) }
         },
         dismissButton = {
             // Here, in the dialog's own composition: only once the button exists can the focus be asked for.

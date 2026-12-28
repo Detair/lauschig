@@ -7,6 +7,9 @@ import io.wolftown.lauschig.absapi.auth.AuthFormData
 import io.wolftown.lauschig.absapi.auth.LoginResponse
 import io.wolftown.lauschig.absapi.auth.StatusResponse
 import io.wolftown.lauschig.account.Account
+import io.wolftown.lauschig.account.AddressChange
+import io.wolftown.lauschig.account.KeptAccount
+import io.wolftown.lauschig.account.addressIds
 import io.wolftown.lauschig.account.AccountSignOut
 import io.wolftown.lauschig.account.LoginClient
 import io.wolftown.lauschig.account.OidcCallback
@@ -90,6 +93,13 @@ private class FakeLogin(var behaviour: (HttpUrl) -> LoginResponse) : LoginClient
         refreshes += baseUrl to refreshToken
         refreshGate?.await()
         return refreshBehaviour(baseUrl)
+    }
+    /** Whom each server says a session belongs to; the addresses asked. */
+    var meBehaviour: (HttpUrl) -> AbsUser = { AbsUser("u1", "fabian", "user") }
+    val asked = mutableListOf<HttpUrl>()
+    override suspend fun me(baseUrl: HttpUrl, accessToken: String, insecureTls: Set<String>): AbsUser {
+        asked += baseUrl
+        return meBehaviour(baseUrl)
     }
 }
 
@@ -416,7 +426,8 @@ class SetupViewModelTest {
         assertEquals("acc2", store.access)
     }
 
-    @Test fun reauth_withAnotherPublicAddress_isAnotherServerId_andSignsTheOldOneOut() {
+    /** The server has moved: the same user on the account's own form stays that account, with everything that hangs on its id. */
+    @Test fun reauth_withAnotherPublicAddress_staysTheSameAccount() {
         val before = existingAccount()
         store.acc.value = before
         store.reauth.value = true
@@ -425,8 +436,135 @@ class SetupViewModelTest {
         v.onPasswordChanged("secret")
         v.login()
         assertTrue(v.state.value.done)
-        assertTrue(before.serverId != store.acc.value!!.serverId)
-        assertEquals(listOf(before.serverId to store.acc.value!!.serverId), signOut.switched)
+        assertEquals(before.serverId, store.acc.value!!.serverId)
+        assertEquals("https://abs.example.net/".toHttpUrl(), store.acc.value!!.addresses.public)
+        assertTrue(signOut.switched.isEmpty())
+    }
+
+    // --- Changing the server address ---
+
+    private fun addressVm(freshen: suspend (String) -> AddressChange.Present = { AddressChange.Present.SILENT }): SetupViewModel {
+        store.acc.value = existingAccount()
+        store.access = "acc0"
+        store.refresh = "ref0"
+        net.ssid = "HomeNet"
+        login.statusResult = { StatusResponse("2.37.1", listOf("local")) }
+        return viewModels.own(SetupViewModel(store, login, net, sync, oidc, bus, signOut, mode = SetupMode.ADDRESSES, freshen = freshen))
+    }
+
+    @Test fun addresses_formHasThem_andNeedsNoPassword() {
+        val st = addressVm().state.value
+        assertTrue(st.changesAddresses)
+        assertEquals("192.168.1.5:13378", st.local)
+        assertEquals("abs.example.org", st.public)
+        assertTrue(st.canLogin)
+    }
+
+    @Test fun addresses_saved_keepTheAccount_andItsTokens_andSync() {
+        val before = existingAccount()
+        val v = addressVm()
+        v.onPublicChanged("https://neu.example.net")
+        v.login()
+        assertTrue(v.state.value.done)
+        val after = store.acc.value!!
+        assertEquals(before.serverId, after.serverId)
+        assertEquals("https://neu.example.net/".toHttpUrl(), after.addresses.public)
+        assertEquals(setOf("HomeNet"), after.addresses.homeSsids)
+        assertEquals("acc0", store.access)
+        assertEquals(1, sync.count)
+        assertTrue("nobody signed in", login.calls.isEmpty())
+        assertTrue(signOut.switched.isEmpty())
+    }
+
+    @Test fun addresses_newHttpAddress_asksFirst() {
+        val v = addressVm()
+        v.onLocalChanged("http://192.168.1.77:13378")
+        v.login()
+        assertEquals(listOf("http://192.168.1.77:13378"), v.state.value.cleartextPrompt)
+        assertTrue(login.asked.isEmpty())
+        v.confirmCleartext()
+        assertTrue(v.state.value.done)
+        assertEquals(setOf("http://192.168.1.77:13378"), store.acc.value!!.allowCleartext)
+    }
+
+    @Test fun addresses_silentOne_isSavedOnlyAfterTheQuestion() {
+        val v = addressVm()
+        login.statusResult = { if (it.host == "neu.example.net") throw IOException("no answer") else StatusResponse("2.37.1", listOf("local")) }
+        v.onPublicChanged("https://neu.example.net")
+        v.login()
+        assertEquals(listOf("https://neu.example.net/"), v.state.value.uncheckedPrompt)
+        assertEquals(existingAccount(), store.acc.value)
+        v.dismissUnchecked()
+        assertFalse(v.state.value.done)
+        v.login()
+        v.confirmUnchecked()
+        assertTrue(v.state.value.done)
+        assertEquals("https://neu.example.net/".toHttpUrl(), store.acc.value!!.addresses.public)
+    }
+
+    @Test fun addresses_anotherServer_changesNothing() {
+        val v = addressVm(freshen = { AddressChange.Present.ACCEPTS })
+        login.meBehaviour = { throw HttpException(Response.error<Any>(401, "".toResponseBody(null))) }
+        v.onPublicChanged("https://fremd.example.net")
+        v.login()
+        assertEquals(SetupError.OTHER_SERVER, v.state.value.error)
+        assertEquals(existingAccount(), store.acc.value)
+        assertTrue("the refresh token stays here", login.refreshes.isEmpty())
+    }
+
+    /** The session has run out and the server has moved: signing in on the same form keeps the account too. */
+    @Test fun addresses_sessionRefused_goesOnAsTheSignInOfTheSameAccount() {
+        val v = addressVm()
+        val refused = HttpException(Response.error<Any>(401, "".toResponseBody(null)))
+        login.meBehaviour = { throw refused }
+        login.refreshBehaviour = { throw refused }
+        v.onPublicChanged("https://neu.example.net")
+        v.login()
+        assertEquals(SetupError.SESSION_REFUSED, v.state.value.error)
+        v.signInInstead()
+        assertFalse(v.state.value.changesAddresses)
+        assertEquals("neu.example.net", v.state.value.public)
+        v.onPasswordChanged("secret")
+        v.login()
+        assertTrue(v.state.value.done)
+        assertEquals(existingAccount().serverId, store.acc.value!!.serverId)
+        assertTrue(signOut.switched.isEmpty())
+    }
+
+    /** Changed, signed out with "keep", and signed in at the new address: the data hangs on the first id. */
+    @Test fun signIn_atTheNewAddressOfAKeptAccount_getsItsDataBack() {
+        val moved = existingAccount().copy(addresses = ServerAddresses(null, "https://neu.example.net".toHttpUrl()))
+        val kept = KeptAccount(moved.serverId, "fabian", "neu.example.net", userId = "u1", addressIds = moved.addressIds)
+        val v = viewModels.own(SetupViewModel(store, login, net, sync, oidc, bus, signOut, kept = { listOf(kept) }))
+        v.fill(public = "https://neu.example.net")
+        v.login()
+        assertTrue(v.state.value.done)
+        assertEquals(moved.serverId, store.acc.value!!.serverId)
+    }
+
+    /** Another server lets "u1" in and the form also names the saved profile's address: that profile stays shut. */
+    @Test fun addingAProfile_atAForeignServer_doesNotOpenTheOneAtTheOtherAddress() {
+        val there = existingAccount()
+        store.aside.value = listOf(FakeAccountStore.Aside(there, "a0", "r0", false))
+        login.meBehaviour = { throw HttpException(Response.error<Any>(401, "".toResponseBody(null))) }
+        net.ssid = "HomeNet"
+        val v = addVm()
+        v.fill(local = "http://192.168.1.99", public = "https://abs.example.org")
+        login.behaviour = { url -> if (url.host == "192.168.1.99") ok() else throw IOException("no answer") }
+        v.login()
+        v.confirmCleartext()
+        assertEquals(SetupError.ADDRESS_TAKEN, v.state.value.error)
+        assertEquals(there, store.aside.value.single().account)
+        assertEquals("a0", store.aside.value.single().access)
+        assertNull(store.acc.value)
+    }
+
+    @Test fun signIn_keptAccountsUnreadable_isNoNewAccount() {
+        val v = viewModels.own(SetupViewModel(store, login, net, sync, oidc, bus, signOut, kept = { throw IOException("unreadable") }))
+        v.fill(public = "https://abs.example.org")
+        v.login()
+        assertEquals(SetupError.SAVE_FAILED, v.state.value.error)
+        assertNull(store.acc.value)
     }
 
     @Test fun status_withOpenid_showsSsoButton() {

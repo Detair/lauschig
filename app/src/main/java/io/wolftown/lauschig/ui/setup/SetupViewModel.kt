@@ -9,9 +9,14 @@ import io.wolftown.lauschig.absapi.auth.LoginRequest
 import io.wolftown.lauschig.absapi.auth.LoginResponse
 import io.wolftown.lauschig.absapi.auth.StatusResponse
 import io.wolftown.lauschig.account.Account
+import io.wolftown.lauschig.account.AccountIdentity
 import io.wolftown.lauschig.account.AccountSignOut
 import io.wolftown.lauschig.account.AccountStore
+import io.wolftown.lauschig.account.AddressChange
+import io.wolftown.lauschig.account.KeptAccount
+import io.wolftown.lauschig.account.KeptAccountStore
 import io.wolftown.lauschig.account.LoginClient
+import io.wolftown.lauschig.account.effectiveInsecureTls
 import io.wolftown.lauschig.account.OidcCallback
 import io.wolftown.lauschig.account.OidcCallbackBus
 import io.wolftown.lauschig.account.OidcException
@@ -27,6 +32,7 @@ import io.wolftown.lauschig.connection.LocalAddressUse
 import io.wolftown.lauschig.diagnostics.Log
 import io.wolftown.lauschig.connection.NetworkInfo
 import io.wolftown.lauschig.connection.ServerAddresses
+import io.wolftown.lauschig.net.ApiProvider
 import io.wolftown.lauschig.serverqr.ServerQr
 import io.wolftown.lauschig.serverqr.ServerQrError
 import io.wolftown.lauschig.serverqr.ServerQrResult
@@ -52,8 +58,10 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import retrofit2.HttpException
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 
@@ -71,6 +79,9 @@ enum class SetupError {
 
     /** The local address was left out here ([LocalAddressUse]), and nothing else answered. */
     LOCAL_NOT_HOME, LOCAL_WIFI_UNKNOWN, LOCAL_ON_MOBILE_DATA, LOCAL_NOT_ALLOWED,
+
+    /** Changing the addresses ([AddressChange.Reason]): nothing has changed. */
+    OTHER_SERVER, SESSION_REFUSED, ADDRESS_TAKEN,
 }
 
 /** What the line below the addresses says about the server ([SetupViewModel.checkServer]). */
@@ -158,6 +169,10 @@ data class SetupUiState(
     val localNetworkPrompt: Boolean = false,
     /** The person asked for it with a button: should Android not ask any more, the system settings open. */
     val localNetworkOrSettings: Boolean = false,
+    /** Only the addresses of the active account ([SetupMode.ADDRESSES]): nobody signs in, name and password are not asked. */
+    val changesAddresses: Boolean = false,
+    /** New addresses that could not be checked, awaiting the user's decision to save them all the same; or null. */
+    val uncheckedPrompt: List<String>? = null,
 ) {
     /** The way of a forgotten PIN asks the account's own server: another address could answer anything. */
     val addressesFixed: Boolean
@@ -183,6 +198,7 @@ data class SetupUiState(
     val missing: SetupError?
         get() = when {
             local.isBlank() && public.isBlank() -> SetupError.MISSING_ADDRESS
+            changesAddresses -> null
             username.isBlank() -> SetupError.MISSING_USERNAME
             password.isEmpty() -> SetupError.MISSING_PASSWORD
             else -> null
@@ -212,7 +228,7 @@ fun setupUnlockTarget(savedState: SavedStateHandle): String? = savedState.toRout
 @HiltViewModel
 class SetupViewModel(
     private val accounts: AccountStore,
-    loginClient: LoginClient,
+    private val loginClient: LoginClient,
     private val network: NetworkInfo,
     private val sync: SyncTrigger,
     private val oidc: OidcSignIn,
@@ -231,20 +247,30 @@ class SetupViewModel(
     private val rule: LocalAddressRule = LocalAddressRule(network),
     /** The question about the local network was put here: the app does not put it once more on its own. */
     private val localNetworkAsked: suspend () -> Unit = {},
+    /** The accounts signed out keeping their data: one of them signing in again gets it back. */
+    kept: suspend () -> List<KeptAccount> = { emptyList() },
+    /** Uses the session at the account's present server; see [AddressChange]. */
+    freshen: suspend (serverId: String) -> AddressChange.Present = { AddressChange.Present.SILENT },
 ) : ViewModel() {
     @Inject constructor(
         savedState: SavedStateHandle, accounts: AccountStore, loginClient: LoginClient, network: NetworkInfo, sync: SyncTrigger,
         oidc: OidcSignIn, callbacks: OidcCallbackBus, signOut: AccountSignOut, operations: ProfileOperations, logout: ServerLogout,
-        rule: LocalAddressRule, settings: UiSettings,
+        rule: LocalAddressRule, settings: UiSettings, kept: KeptAccountStore, api: ApiProvider,
     ) : this(
         accounts, loginClient, network, sync, oidc, callbacks, signOut, operations::add, setupMode(savedState),
         setupUnlockTarget(savedState), operations::unlock, { account, refresh -> logout.logoutProfile(account, refresh) },
-        { Log.i(TAG, it) }, rule, settings::setLocalNetworkAsked,
+        { Log.i(TAG, it) }, rule, settings::setLocalNetworkAsked, { kept.accounts.first() }, { askPresent(api, it) },
     )
 
     private val signIn = SignIn(loginClient)
+    private val identity = AccountIdentity(accounts, kept)
+    private val addressChange = AddressChange(accounts, loginClient, rule, freshen)
 
-    private val _state = MutableStateFlow(SetupUiState(addProfile = mode == SetupMode.ADD_PROFILE, unlockServerId = unlockTarget))
+    /** Addresses to save although they could not be checked: the user said so. */
+    private val acceptedUnchecked = mutableSetOf<HttpUrl>()
+    private var uncheckedUrls: List<HttpUrl> = emptyList()
+
+    private val _state = MutableStateFlow(SetupUiState(addProfile = mode == SetupMode.ADD_PROFILE, unlockServerId = unlockTarget, changesAddresses = mode == SetupMode.ADDRESSES))
     val state: StateFlow<SetupUiState> = _state.asStateFlow()
 
     private val confirmed = mutableSetOf<String>()
@@ -302,7 +328,7 @@ class SetupViewModel(
 
     /** The form of a forgotten PIN: everything as the account has it, but the password. Without such an account it stays empty, and nothing can be sent. */
     private suspend fun prefillUnlock(serverId: String) {
-        val a = accounts.account.first()?.takeIf { it.serverId == serverId } ?: accounts.saved.first().firstOrNull { it.serverId == serverId }
+        val a = unlockTarget(serverId)
         _state.update { it.copy(unlockServerId = serverId, addProfile = false) }
         if (a == null) return
         confirmed += a.allowCleartext
@@ -319,6 +345,9 @@ class SetupViewModel(
         }
         checkStatus()
     }
+
+    private suspend fun unlockTarget(serverId: String): Account? =
+        accounts.account.first()?.takeIf { it.serverId == serverId } ?: accounts.saved.first().firstOrNull { it.serverId == serverId }
 
     fun onLocalChanged(v: String) {
         if (_state.value.addressesFixed) return
@@ -661,20 +690,62 @@ class SetupViewModel(
                 )
                 // Only what the attempt decided at its start, and only for its own https addresses.
                 val insecure = f.insecureTls intersect listOfNotNull(l, p).filter { it.isHttps }.map { it.tlsKey() }.toSet()
-                complete(s, l, p, result.response, insecure)?.let(::fail)
+                complete(s, l, p, result.response, result.baseUrl, insecure)?.let(::fail)
             } finally {
                 ssoFinishing = false
             }
         }
     }
 
+    /** The session was not accepted at the new address: the form goes on as the sign-in of this account, with the addresses as typed. */
+    fun signInInstead() {
+        if (_state.value.loading) return
+        _state.update { it.copy(changesAddresses = false, error = null) }
+    }
+
+    /** The unchecked addresses are right: save them. */
+    fun confirmUnchecked() {
+        if (_state.value.uncheckedPrompt == null) return
+        acceptedUnchecked += uncheckedUrls
+        _state.update { it.copy(uncheckedPrompt = null) }
+        login()
+    }
+
+    fun dismissUnchecked() = _state.update { it.copy(uncheckedPrompt = null) }
+
+    private suspend fun changeAddresses(s: SetupUiState, local: HttpUrl?, public: HttpUrl?) {
+        val addresses = s.addresses(local, public)
+        when (val r = addressChange.change(addresses, s.insecureTls, acceptedUnchecked.toSet())) {
+            AddressChange.Result.Saved -> {
+                sync.syncNow() // not awaited; what waited for the server goes up
+                _state.update { it.copy(loading = false, done = true) }
+            }
+            is AddressChange.Result.Unchecked -> {
+                uncheckedUrls = r.urls
+                _state.update { it.copy(loading = false, uncheckedPrompt = r.urls.map(HttpUrl::toString)) }
+            }
+            is AddressChange.Result.Failed -> fail(r.reason.error().orLeftOut(rule.use(addresses)))
+        }
+    }
+
+    private fun AddressChange.Reason.error(): SetupError = when (this) {
+        AddressChange.Reason.UNREACHABLE -> SetupError.UNREACHABLE
+        AddressChange.Reason.CERTIFICATE -> SetupError.CERTIFICATE
+        AddressChange.Reason.NOT_AUDIOBOOKSHELF -> SetupError.NOT_AUDIOBOOKSHELF
+        AddressChange.Reason.OTHER_SERVER -> SetupError.OTHER_SERVER
+        AddressChange.Reason.SESSION_REFUSED -> SetupError.SESSION_REFUSED
+        AddressChange.Reason.TAKEN -> SetupError.ADDRESS_TAKEN
+        AddressChange.Reason.NOT_SAVED -> SetupError.SAVE_FAILED
+    }
+
     private suspend fun attempt(s: SetupUiState, local: HttpUrl?, public: HttpUrl?) {
+        if (s.changesAddresses) return changeAddresses(s, local, public)
         val request = LoginRequest(s.username.trim(), s.password)
         val use = rule.use(s.addresses(local, public))
         val here = local.takeIf { use == LocalAddressUse.USED }
         val insecure = insecureTls(s, local, public, here)
         when (val r = signIn.withPassword(listOfNotNull(here, public), request, insecure, exceptionOn = s.insecureTls)) {
-            is SignIn.Result.SignedIn -> complete(s, local, public, r.response, insecure)?.let(::fail)
+            is SignIn.Result.SignedIn -> complete(s, local, public, r.response, r.url, insecure)?.let(::fail)
             is SignIn.Result.Failed -> fail(r.reason.error().orLeftOut(use))
         }
     }
@@ -722,15 +793,16 @@ class SetupViewModel(
         val public = handover.public?.let { it.toHttpUrlOrNull() ?: return HandoverReply.FAILED }
         if (local == null && public == null) return HandoverReply.FAILED
         val here = local.takeIf { rule.use(ServerAddresses(local, public)) == LocalAddressUse.USED }
-        val response = when (val r = signIn.withHandedOver(listOfNotNull(here, public), handover.refresh)) {
-            is SignIn.Result.SignedIn -> r.response
+        val signedIn = when (val r = signIn.withHandedOver(listOfNotNull(here, public), handover.refresh)) {
+            is SignIn.Result.SignedIn -> r
             is SignIn.Result.Failed -> return if (r.reason == SignIn.Reason.WRONG_LOGIN) HandoverReply.SIGN_IN_REFUSED else HandoverReply.SERVER_UNREACHABLE
         }
+        val response = signedIn.response
         // No SSID binding: the TV cannot read the Wi-Fi's name, and the handover carries none.
         // Nor the certificate exception: whatever the form's switch says, a handover never brings it (E3).
         val form = s.copy(ssidBinding = false, keptSsids = emptySet(), currentSsid = null, insecureTls = false)
         val error = try {
-            complete(form, local, public, response, insecure = emptySet())
+            complete(form, local, public, response, signedIn.url, insecure = emptySet())
         } catch (e: CancellationException) {
             // Saving switches the active account, and on the TV the old account's pages go at once, the caller's scope
             // with them. The account is in once `done` is set (inside the save), and the phone must hear so.
@@ -761,14 +833,30 @@ class SetupViewModel(
 
     /**
      * Shared by every way of signing in: validates the tokens, saves the account and finishes setup. Null: done; otherwise
-     * what went wrong, for the caller to show or answer.
+     * what went wrong, for the caller to show or answer. [answeredAt]: the address that let the user in.
      */
-    private suspend fun complete(s: SetupUiState, local: HttpUrl?, public: HttpUrl?, response: LoginResponse, insecure: Set<String>): SetupError? {
+    private suspend fun complete(
+        s: SetupUiState, local: HttpUrl?, public: HttpUrl?, response: LoginResponse, answeredAt: HttpUrl, insecure: Set<String>,
+    ): SetupError? {
         val user = response.user
         val access = user.accessToken
         val refresh = user.refreshToken
         if (access == null || refresh == null) return SetupError.SERVER_TOO_OLD
-        val account = signIn.accountFor(s.addresses(local, public), user, insecure)
+        val signedIn = signIn.accountFor(s.addresses(local, public), user, insecure)
+        val serverId = try {
+            // The way of a forgotten PIN is on the addresses of its account, so there the user alone says who it is.
+            if (s.unlockServerId != null) unlockTarget(s.unlockServerId)?.takeIf { it.userId == user.id }?.serverId ?: signedIn.serverId
+            else identity.of(signedIn, activesForm = !s.addProfile, answeredAt) { acceptedBy(it, access) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return SetupError.SAVE_FAILED // never a second, empty account because the first could not be read
+        }
+        if (serverId == null) {
+            withContext(NonCancellable) { endSession(signedIn, refresh) }
+            return SetupError.ADDRESS_TAKEN
+        }
+        val account = signedIn.copy(serverId = serverId)
         // The way of a forgotten PIN: exactly this account, on the addresses it has. Anyone else changes nothing.
         if (s.unlockServerId != null && account.serverId != s.unlockServerId) {
             withContext(NonCancellable) { endSession(account, refresh) }
@@ -778,8 +866,8 @@ class SetupViewModel(
         // sign-in has happened by then and goes through to the end.
         val saved = withContext(NonCancellable) {
             val stored = try {
-                // One more profile: the active account is set aside and stays signed in. A re-auth with another account or
-                // another public address is another server id: the old one is signed out keeping its data (it then shows
+                // One more profile: the active account is set aside and stays signed in. A re-auth with another account is
+                // another server id ([AccountIdentity]): the old one is signed out keeping its data (it then shows
                 // under „Downloads früherer Konten“), so none of its work keeps running and nothing of it is left
                 // unreachable – and replaced in the same step, so the app never shows "no account".
                 // One account operation, after any other one still running (a sign-out, a profile switch).
@@ -803,6 +891,20 @@ class SetupViewModel(
         // No host, no address: only that the exception is on.
         if (saved && account.allowInsecureTls.isNotEmpty()) diagnostics("signed in with the certificate exception on: certificates of its https servers are not checked")
         return if (saved) null else SetupError.SAVE_FAILED
+    }
+
+    /** The server of [account], at one of the addresses it has, accepts the session just made elsewhere: it is the same server. */
+    private suspend fun acceptedBy(account: Account, access: String): Boolean {
+        val local = account.addresses.local.takeIf { rule.use(account.addresses) == LocalAddressUse.USED }
+        return listOfNotNull(account.addresses.public, local).any { url ->
+            try {
+                loginClient.me(url, access, account.effectiveInsecureTls).id == account.userId
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                false
+            }
+        }
     }
 
     private fun fail(error: SetupError) {
@@ -830,6 +932,17 @@ class SetupViewModel(
         )
         const val STATUS_DEBOUNCE_MS = 500L
         const val RESUME_GRACE_MS = 1_000L
+        const val SESSION_CHECK_MS = 8_000L
+
+        /** What the present server says to a request of [serverId] now, renewing the access token if it has run out. */
+        suspend fun askPresent(api: ApiProvider, serverId: String): AddressChange.Present = try {
+            val me = withTimeoutOrNull(SESSION_CHECK_MS) { api.meApi(serverId).first()?.me() }
+            if (me != null) AddressChange.Present.ACCEPTS else AddressChange.Present.SILENT
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (e is HttpException && e.code() == 401) AddressChange.Present.REFUSES else AddressChange.Present.SILENT
+        }
     }
 }
 

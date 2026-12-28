@@ -78,16 +78,27 @@
     <string name="setup_error_local_not_home">Die Adresse zu Hause wird nur in deinem Heim-WLAN benutzt, und damit bist du nicht verbunden. Keine andere Adresse hat geantwortet.</string>
     <string name="setup_error_local_wifi_unknown">Die App erkennt nicht, ob das dein Heim-WLAN ist. Erlaube den genauen Standort und schalte den Standort des Geräts ein.</string>
     <string name="setup_error_local_mobile_data">Die Adresse zu Hause wird nicht über Mobilfunk benutzt. Keine andere Adresse hat geantwortet.</string>
-    <string name="setup_error_local_not_allowed">Die App darf nicht auf dein Heimnetz zugreifen, und keine andere Adresse hat geantwortet. Melde dich noch einmal an und erlaube den Zugriff.</string>
+    <string name="setup_error_local_not_allowed">Die App darf nicht auf dein Heimnetz zugreifen, und keine andere Adresse hat geantwortet. Versuche es noch einmal und erlaube den Zugriff.</string>
     <string name="local_network_title">Zugriff auf dein Heimnetz</string>
     <string name="local_network_message">Dein Server oder Fernseher steht in deinem Heimnetz. Android fragt jetzt, ob Lauschig Geräte in der Nähe finden und sich mit ihnen verbinden darf. Erlaube das, damit die App sie zu Hause erreicht.\n\nOhne die Erlaubnis nutzt die App nur die Adresse deines Servers für unterwegs. Heruntergeladene Titel funktionieren weiter.</string>
     <string name="local_network_continue">Weiter</string>
     <string name="local_network_later">Nicht jetzt</string>
     <string name="local_network_allow">Zugriff erlauben</string>
+    <string name="address_change_title">Serveradresse ändern</string>
+    <string name="address_change_hint">Wenn dein Server umgezogen ist oder eine weitere Adresse hat</string>
+    <string name="address_change_intro">Ändere, wo die App deinen Server findet. Downloads, Hörfortschritt und Einstellungen bleiben erhalten. Das gilt nur für dieses Profil.</string>
+    <string name="address_change_save">Speichern</string>
+    <string name="address_change_sign_in">Neu anmelden</string>
+    <string name="address_change_unchecked_title">Adresse nicht geprüft</string>
+    <string name="address_change_unchecked_message">Unter dieser Adresse antwortet gerade nichts, oder sie wird in diesem Netz nicht benutzt:\n\n%1$s\n\nDeinen Server hat die App unter der anderen Adresse gefunden. Speichere nur, wenn du sicher bist, dass die Adresse stimmt.</string>
+    <string name="address_change_unchecked_confirm">Trotzdem speichern</string>
+    <string name="setup_error_other_server">Dort antwortet ein anderer Audiobookshelf-Server. Es hat sich nichts geändert.</string>
+    <string name="setup_error_session_refused">Dort antwortet ein Audiobookshelf-Server, er nimmt die Anmeldung dieses Geräts aber nicht an. Prüfe die Adresse. Stimmt sie, melde dich neu an; mit demselben Konto bleibt alles erhalten.</string>
+    <string name="setup_error_address_taken">Auf diesem Gerät gibt es schon ein Profil mit deinem Konto unter dieser Adresse. Es hat sich nichts geändert.</string>
     <string name="connection_local_network">Kein Zugriff aufs Heimnetz</string>
     <string name="connection_local_network_hint">Android lässt die App nicht zu deinem Server zu Hause. Tippe, um es zu erlauben.</string>
     <string name="connection_binding">Lokale Adresse an dein WLAN binden</string>
-    <string name="connection_binding_hint">Bei http empfohlen: Die unverschlüsselte Adresse wird dann nur in deinem eigenen WLAN benutzt. Tippe, um dich neu anzumelden und das einzurichten.</string>
+    <string name="connection_binding_hint">Bei http empfohlen: Die unverschlüsselte Adresse wird dann nur in deinem eigenen WLAN benutzt. Tippe, um das einzurichten.</string>
     <string name="connection_wifi_unknown">Wird nur im Heim-WLAN versucht (%1$s). Der Name dieses WLANs lässt sich gerade nicht lesen.</string>
     <string name="connection_not_on_mobile_data">Wird nicht über Mobilfunk benutzt</string>
     <string name="connection_not_allowed">Nicht benutzt: kein Zugriff aufs Heimnetz</string>
@@ -838,8 +849,8 @@
         <item quantity="other">%1$d Änderungen sind noch nicht auf dem Server und gehen beim Abmelden verloren.</item>
     </plurals>
     <plurals name="sign_out_unsynced_kept">
-        <item quantity="one">%1$d Änderung ist noch nicht auf dem Server. Sie wird übertragen, sobald du dich wieder mit diesem Konto anmeldest.</item>
-        <item quantity="other">%1$d Änderungen sind noch nicht auf dem Server. Sie werden übertragen, sobald du dich wieder mit diesem Konto anmeldest.</item>
+        <item quantity="one">%1$d Änderung ist noch nicht auf dem Server. Sie wird übertragen, sobald du dich wieder mit diesem Konto unter derselben Adresse anmeldest.</item>
+        <item quantity="other">%1$d Änderungen sind noch nicht auf dem Server. Sie werden übertragen, sobald du dich wieder mit diesem Konto unter derselben Adresse anmeldest.</item>
     </plurals>
     <string name="previous_account_title">Downloads eines anderen Kontos</string>
     <string name="previous_account_message">Auf dem Gerät liegen noch Downloads von %1$s (%2$s, %3$s). Löschen?</string>

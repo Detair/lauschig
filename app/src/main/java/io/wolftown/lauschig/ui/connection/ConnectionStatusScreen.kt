@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Warning
@@ -66,7 +67,7 @@ import io.wolftown.lauschig.ui.common.SettingsSection
 import io.wolftown.lauschig.ui.common.rememberLocalNetworkRequest
 
 @Composable
-fun ConnectionStatusRoute(onBack: () -> Unit, onSignInAgain: () -> Unit = {}, viewModel: ConnectionStatusViewModel = hiltViewModel()) {
+fun ConnectionStatusRoute(onBack: () -> Unit, onChangeAddresses: () -> Unit = {}, viewModel: ConnectionStatusViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val allow = rememberLocalNetworkRequest(orSettings = true, onAnswered = viewModel::localNetworkAnswered)
@@ -87,7 +88,7 @@ fun ConnectionStatusRoute(onBack: () -> Unit, onSignInAgain: () -> Unit = {}, vi
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) Toast.makeText(context, R.string.connection_copied, Toast.LENGTH_SHORT).show()
         },
         onAllowLocalNetwork = allow,
-        onSignInAgain = onSignInAgain,
+        onChangeAddresses = onChangeAddresses,
     )
 }
 
@@ -100,7 +101,7 @@ fun ConnectionStatusScreen(
     modifier: Modifier = Modifier,
     now: Long = System.currentTimeMillis(),
     onAllowLocalNetwork: () -> Unit = {},
-    onSignInAgain: () -> Unit = {},
+    onChangeAddresses: () -> Unit = {},
 ) {
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).testTag("connectionScreen")) {
         PageHeader(stringResource(R.string.connection_title), onBack)
@@ -111,6 +112,14 @@ fun ConnectionStatusScreen(
             ListItem(headlineContent = { Text(stringResource(R.string.connection_not_signed_in)) })
         }
         state.addresses.forEach { AddressItem(it, state.homeSsids, now) }
+        if (state.signedIn) {
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.address_change_title)) },
+                supportingContent = { Text(stringResource(R.string.address_change_hint)) },
+                leadingContent = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onChangeAddresses).testTag("connectionChangeAddresses"),
+            )
+        }
         if (state.localNetworkBlocked) {
             ListItem(
                 headlineContent = { Text(stringResource(R.string.connection_local_network)) },
@@ -124,7 +133,7 @@ fun ConnectionStatusScreen(
                 headlineContent = { Text(stringResource(R.string.connection_binding)) },
                 supportingContent = { Text(stringResource(R.string.connection_binding_hint)) },
                 leadingContent = { Icon(Icons.Rounded.Wifi, contentDescription = null) },
-                modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onSignInAgain).testTag("connectionBinding"),
+                modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onChangeAddresses).testTag("connectionBinding"),
             )
         }
         if (state.insecureTls) {

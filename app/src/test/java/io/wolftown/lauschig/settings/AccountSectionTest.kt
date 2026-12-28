@@ -66,7 +66,7 @@ class AccountSectionTest {
         rule.onNodeWithText("Sign out?").assertExists()
         rule.onNodeWithTag("keepDownloads").assertIsOn()
         rule.onNodeWithText("Keep downloads on this device (1.5\u00A0GB)").assertExists()
-        rule.onNodeWithText("3 changes are not on the server yet. They are uploaded when you sign in with this account again.").assertExists()
+        rule.onNodeWithText("3 changes are not on the server yet. They are uploaded when you sign in with this account at the same address again.").assertExists()
         rule.onNodeWithTag("keepDownloads").performClick()
         rule.onNodeWithTag("confirmSignOut").performClick()
         assertEquals(listOf<Any>("keep:false", "confirm"), calls)
@@ -82,7 +82,7 @@ class AccountSectionTest {
         show(SignOutStep.Confirm(unsynced = 3, downloadBytes = 0))
         rule.onNodeWithTag("keepDownloads").assertIsOn()
         rule.onNodeWithText("Keep data on this device").assertExists()
-        rule.onNodeWithText("3 changes are not on the server yet. They are uploaded when you sign in with this account again.").assertExists()
+        rule.onNodeWithText("3 changes are not on the server yet. They are uploaded when you sign in with this account at the same address again.").assertExists()
     }
 
     @Test fun question_unknownCount_withDownloads_namesThemWithTheirSize() {

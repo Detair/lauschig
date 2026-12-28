@@ -71,18 +71,21 @@ class ConnectionStatusScreenTest {
 
     @Test fun theLocalNetworkAndTheBinding_showWhenThereIsSomethingToDo() {
         var allows = 0
-        var signIns = 0
+        var changes = 0
         var state by mutableStateOf(ConnectionStatusUi(signedIn = true))
         rule.setContent {
-            LauschigTheme { ConnectionStatusScreen(state, {}, {}, {}, onAllowLocalNetwork = { allows++ }, onSignInAgain = { signIns++ }) }
+            LauschigTheme { ConnectionStatusScreen(state, {}, {}, {}, onAllowLocalNetwork = { allows++ }, onChangeAddresses = { changes++ }) }
         }
         rule.onNodeWithTag("connectionLocalNetwork").assertDoesNotExist()
         rule.onNodeWithTag("connectionBinding").assertDoesNotExist()
         state = state.copy(localNetworkBlocked = true, bindingAdvised = true)
         rule.onNodeWithTag("connectionLocalNetwork").performClick()
         rule.onNodeWithTag("connectionBinding").performClick()
+        rule.onNodeWithTag("connectionChangeAddresses").performClick()
         assertEquals(1, allows)
-        assertEquals(1, signIns)
+        assertEquals(2, changes)
+        state = ConnectionStatusUi(signedIn = false)
+        rule.onNodeWithTag("connectionChangeAddresses").assertDoesNotExist()
     }
 
     /** The line is there before there is a result: only then does TalkBack read it out. */

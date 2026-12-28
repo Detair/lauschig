@@ -27,6 +27,9 @@ enum class SetupMode {
 
     /** A forgotten PIN: exactly the account [Setup.serverId] signs in; that takes the protection off and goes into it. */
     UNLOCK,
+
+    /** Nobody signs in: the active account gets other server addresses. */
+    ADDRESSES,
 }
 
 /**
