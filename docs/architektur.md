@@ -1,6 +1,6 @@
 # Architektur
 
-Stand: 2026-12-27 · `main` nach Version 0.9.0 (mit PR #73, #74, #75, #77 und #79), Datenbank-Version 13
+Stand: 2026-12-28 · `main` nach Version 0.9.0 (bis PR #84), Datenbank-Version 13
 
 Lauschig ist eine Android-App für Audiobookshelf (ABS). Diese Seite zeigt, aus welchen Teilen sie besteht und wie sie zusammenarbeiten. Sie ist für alle, die am Code arbeiten.
 
@@ -82,7 +82,7 @@ Sie liegen in `ui/common`. Neue Seiten nutzen sie, statt eigene Kopien anzulegen
 - **Wer hört?** Ab zwei Profilen fragt der Fernseher bei jedem Start. `TvSession` merkt sich nur im Speicher, dass die Frage beantwortet ist. Die Antwort endet mit dem Prozess und nach 15 Minuten im Hintergrund ohne Wiedergabe. Ist ein Profil geschützt, fragt `TvAccountPages` dann erneut und verwirft die alten Seiten.
 - **Play-Taste:** Solange die Frage offen und das aktive Profil geschützt ist, startet und setzt am Fernseher nichts fort. `CarStarts` lehnt den Start ab, `LibraryCallback` das Weiterspielen eines noch geladenen Titels, am Ende eines Titels auch Sprünge, weil sie ihn wieder starten. Pausieren geht immer. Am Handy gilt das nicht, dort schützt die PIN nur den Wechsel.
 - **Fokus:** `rememberCardFocus` ist das gemeinsame Gedächtnis für Reihen und Raster. Geht ein Element, während es den Fokus hat, wird das beim Komponieren entschieden (`Flag`), denn danach ist der Fokus schon weg. Eine Seite, die gerade ausblendet, holt sich den Fokus nicht zurück. Die Titelseite merkt sich die Stelle mit dem Tastendruck, nicht mit dem Fokus, denn beim Ausblenden fällt der Fokus auf das erste Element. `TvShell` bringt ihn in die Seite, falls er trotzdem einmal nirgends steht.
-- **Ohne Server:** `TvOfflineHint` zeigt über den Karten eine Zeile mit „Erneut versuchen“ und sagt, was daraus wurde. Seiten ohne Karten zeigen `TvMessage`. Solange die App auf dem Fernseher zu sehen ist, fragt `AddressResolver` den Server alle 30 Sekunden, auch bei nur einer Adresse (`watched`).
+- **Ohne Server:** `TvOfflineHint` zeigt über den Karten eine Zeile mit „Erneut versuchen“ und sagt, was daraus wurde. Seiten ohne Karten zeigen `TvMessage`. Solange die App auf dem Fernseher zu sehen ist, prüft `AddressResolver` auch einen Server mit nur einer Adresse, alle 30 Sekunden (`watched`).
 
 ## Einstiege
 
@@ -157,6 +157,7 @@ Anmeldung, Verbindung und jede einzelne Anfrage fragen dieselbe Regel.
 |---|---|
 | Netzwechsel, „Neu verbinden“, abgerissener Stream | sofort |
 | online mit zwei Adressen | alle 2 Minuten |
+| online mit einer Adresse | am Fernseher alle 30 Sekunden, solange die App zu sehen ist; am Handy nicht |
 | offline mit Netz | nach 5 Sekunden, dann doppelt so lang, höchstens alle 60 Sekunden |
 
 Bleibt das Netz gleich, gilt die App erst nach zwei weiteren Fehlversuchen als offline. Ein voller Download-Kanal soll nicht wie ein toter Server aussehen.

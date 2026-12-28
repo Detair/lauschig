@@ -1,6 +1,6 @@
 # Dokumentation von Lauschig
 
-Stand: 2026-12-27
+Stand: 2026-12-28
 
 Einstieg in die Doku im Repo. Was die App kann und wie man sie baut, steht im [README](../README.md) (Englisch).
 
@@ -12,7 +12,7 @@ Einstieg in die Doku im Repo. Was die App kann und wie man sie baut, steht im [R
 | eine Version veröffentlichen | [Release-Anleitung](release-anleitung.md) |
 | lesen, was in einer Version neu ist | [Release-Notes](release-notes/) |
 | den Fernseher mit dem Handy einrichten | [Ablauf, Format und Grenzen](tv-einrichtung-mit-dem-handy.md) |
-| Server-Adressen als QR-Code weitergeben | [Format des Codes](server-qr-code.md) |
+| Serveradressen als QR-Code weitergeben | [Format des Codes](server-qr-code.md) |
 | wissen, welche Daten die App verarbeitet | [Datenschutzerklärung](privacy-policy.md) |
 | Texte und Angaben für den Play Store | [Ordner `play-store`](play-store/) |
 
