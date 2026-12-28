@@ -134,6 +134,22 @@ class DataStoreAccountStore(
         }
     }
 
+    override suspend fun updateAddresses(serverId: String, addresses: ServerAddresses, allowCleartext: Set<String>, allowInsecureTls: Set<String>): Boolean {
+        fun Dto.moved() = toAccount().copy(addresses = addresses, allowCleartext = allowCleartext, allowInsecureTls = allowInsecureTls).toDto()
+        var done = false
+        store.edit {
+            val active = it.activeDto()
+            if (active?.serverId == serverId) {
+                it[ACCOUNT] = Json.encodeToString(active.moved())
+                done = true
+            } else {
+                done = it.savedList().any { s -> s.account.serverId == serverId }
+                it.updateSaved(serverId) { s -> s.copy(account = s.account.moved()) }
+            }
+        }
+        return done
+    }
+
     override suspend fun markNeedsReauth(serverId: String) {
         store.edit {
             if (it.activeDto()?.serverId == serverId) it[NEEDS_REAUTH] = true

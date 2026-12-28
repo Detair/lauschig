@@ -67,6 +67,7 @@ fun TvNavHost(pages: AccountNavigation, startDestination: Any, modifier: Modifie
         composable<TvSettings> {
             TvShell(TvSection.Settings, openSection, openPlayer.takeIf { titleLoaded.value }) {
                 TvSettingsRoute(
+                    onChangeAddresses = { navController.navigate(Setup(SetupMode.ADDRESSES)) { launchSingleTop = true } },
                     onSwitchProfile = { navController.navigate(TvProfiles) { launchSingleTop = true } },
                     onSignIn = { navController.navigate(Setup.unlock(it)) { launchSingleTop = true } },
                 )

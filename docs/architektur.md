@@ -178,6 +178,25 @@ Ein abgelaufener Token wird zuerst an der öffentlichen `https`-Adresse erneuert
 
 `ApiProvider` gibt eine Schnittstelle nur heraus, solange die App online ist, und nur für das angemeldete Konto. Nach einem Profilwechsel sendet ein alter Client nichts mehr.
 
+### Serveradresse ändern
+
+Zieht der Server um, ändert „Serveradresse ändern“ (Verbindungsstatus, am Fernseher in den Einstellungen) die Adressen und die WLAN-Bindung des aktiven Profils. Das Konto bleibt dasselbe:
+
+- **Die `serverId` entsteht einmal**, aus der Adresse der ersten Anmeldung und der Benutzer-ID. Beim Ändern bleibt sie gleich. Deshalb bleiben Downloads, Hörfortschritt, noch nicht übertragene Änderungen und Einstellungen, wo sie sind.
+- **`AccountIdentity` erkennt ein Konto wieder.** Anmelden, „PIN vergessen“ und das Abmelden mit behaltenen Daten vergleichen Benutzer und Adressen, nicht nur die neu berechnete `serverId`.
+- **`AddressChange` prüft, bevor etwas gespeichert wird:**
+
+| Lage | Ergebnis |
+|---|---|
+| Der Server an der neuen Adresse nimmt die Anmeldung an und nennt denselben Benutzer | gespeichert |
+| Adresse entfernt oder nur das Heim-WLAN geändert | gespeichert, auch offline |
+| Eine neue Adresse antwortet nicht, unter der anderen ist der Server gefunden | Rückfrage „Trotzdem speichern“ |
+| Kein Server gefunden, ein anderer Server, abgelehntes Zertifikat | nichts geändert, mit Grund |
+| Die Anmeldung ist abgelaufen | „Neu anmelden“ mit den neuen Adressen; das Konto bleibt |
+| Ein anderes Profil ist derselbe Benutzer unter dieser Adresse | nichts geändert |
+
+Zuerst fragt die App ohne Zugangsdaten, ob dort Audiobookshelf antwortet. Das Token zum Erneuern geht nur an die neue Adresse, wenn der bisherige Server die Anmeldung nicht mehr bestätigen kann.
+
 ## Wiedergabe und Downloads
 
 - `PlaybackService` spielt mit Media3 (ExoPlayer), aus der Datei oder als Stream.
@@ -194,7 +213,7 @@ Ein abgelaufener Token wird zuerst an der öffentlichen `https`-Adresse erneuert
 | Regel | Ort im Code |
 |---|---|
 | Tokens liegen verschlüsselt auf dem Gerät, der Schlüssel im Android-Keystore | `account/TinkTokenCipher` |
-| Ein Token geht nur an die Adressen seines Kontos | `net/AuthInterceptor` |
+| Ein Token geht nur an die Adressen seines Kontos, beim Ändern der Serveradresse auch an die eingetragene neue | `net/AuthInterceptor`, `account/AddressChange` |
 | `http://` nur an Server, die der Nutzer bestätigt hat | `net/CleartextGuardInterceptor` |
 | Zertifikatsfehler nur nach Zustimmung, nur für die Adressen des Kontos | `net/InsecureTls` |
 | Fremde Apps dürfen steuern, aber keine Titel lesen. Auto und Assistant erkennt die App am Namen und am System-Merkmal oder Signatur-Zertifikat. | `auto/CarAccess`, `auto/CallerCheck` |

@@ -5,6 +5,7 @@ import dagger.Module
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import io.wolftown.lauschig.absapi.AbsClientFactory
+import io.wolftown.lauschig.absapi.auth.AbsUser
 import io.wolftown.lauschig.absapi.auth.AuthApi
 import io.wolftown.lauschig.absapi.auth.LoginRequest
 import io.wolftown.lauschig.absapi.auth.LoginResponse
@@ -29,6 +30,9 @@ interface LoginClient {
 
     /** `POST /auth/refresh`: a session handed over by the phone becomes this device's own (new access and refresh token). */
     suspend fun refresh(baseUrl: HttpUrl, refreshToken: String, insecureTls: Set<String> = emptySet()): LoginResponse
+
+    /** `GET /api/me`: whose session [accessToken] is at a server the account is about to move to ([AddressChange]). */
+    suspend fun me(baseUrl: HttpUrl, accessToken: String, insecureTls: Set<String> = emptySet()): AbsUser
 }
 
 /** Plain OkHttp client (no auth, no authenticator); 5 s overall per address so a dead local address falls through quickly. */
@@ -49,6 +53,9 @@ class AbsLoginClient @Inject constructor() : LoginClient {
     // The same client as the password: the token, like the password, goes once and only to the address it was meant for.
     override suspend fun refresh(baseUrl: HttpUrl, refreshToken: String, insecureTls: Set<String>): LoginResponse =
         api(baseUrl, insecureTls).refresh(refreshToken)
+
+    override suspend fun me(baseUrl: HttpUrl, accessToken: String, insecureTls: Set<String>): AbsUser =
+        api(baseUrl, insecureTls).me("Bearer $accessToken")
 
     private fun api(baseUrl: HttpUrl, insecureTls: Set<String>): AuthApi {
         // Plain HTTP only to the very address that was confirmed for this attempt.

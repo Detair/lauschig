@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import io.wolftown.lauschig.absapi.auth.AbsUser
 import io.wolftown.lauschig.absapi.auth.LoginRequest
 import io.wolftown.lauschig.absapi.auth.LoginResponse
 import io.wolftown.lauschig.absapi.auth.StatusResponse
@@ -69,6 +70,7 @@ private class NoServer : LoginClient {
         refreshes++
         throw IOException("no server")
     }
+    override suspend fun me(baseUrl: HttpUrl, accessToken: String, insecureTls: Set<String>): AbsUser = throw IOException("no server")
 }
 
 private class NoOidc : OidcSignIn {

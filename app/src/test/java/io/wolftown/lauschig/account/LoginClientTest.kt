@@ -42,4 +42,25 @@ class LoginClientTest {
             assertEquals(0, b.requestCount)
         } finally { a.shutdown(); b.shutdown() }
     }
+
+    @Test
+    fun me_sendsTheTokenOnce_toTheOneAddress_andFollowsNoRedirect() {
+        val b = MockWebServer().apply { enqueue(MockResponse().setBody("{}")); start() }
+        val a = MockWebServer().apply {
+            enqueue(MockResponse().setResponseCode(307).addHeader("Location", b.url("/api/me").toString()))
+            enqueue(MockResponse().setBody("""{"id":"u1","username":"fabian","type":"user"}"""))
+            start()
+        }
+        try {
+            val e = runCatching { runBlocking { AbsLoginClient().me(a.url("/"), "acc") } }.exceptionOrNull()
+            assertTrue("expected HttpException(307), got $e", e is HttpException && e.code() == 307)
+            assertEquals("u1", runBlocking { AbsLoginClient().me(a.url("/"), "acc") }.id)
+            repeat(2) {
+                val request = a.takeRequest()
+                assertEquals("/api/me", request.path)
+                assertEquals("Bearer acc", request.getHeader("Authorization"))
+            }
+            assertEquals(0, b.requestCount)
+        } finally { a.shutdown(); b.shutdown() }
+    }
 }

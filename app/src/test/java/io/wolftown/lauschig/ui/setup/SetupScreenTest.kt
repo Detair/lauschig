@@ -355,4 +355,33 @@ class SetupScreenTest {
         rule.onNodeWithTag("setupPassword").performScrollTo().performImeAction()
         assertEquals(1, logins)
     }
+
+    @Test fun changingTheAddresses_asksForNothingElse_withAWayBack() {
+        show(SetupUiState(changesAddresses = true, public = "abs.example.org", ssoAvailable = true))
+        rule.onNodeWithText("Change server address").assertExists()
+        rule.onNodeWithTag("setupPublic").assertExists()
+        rule.onNodeWithTag("setupUsername").assertDoesNotExist()
+        rule.onNodeWithTag("setupPassword").assertDoesNotExist()
+        rule.onNodeWithTag("ssoButton").assertDoesNotExist()
+        rule.onNodeWithText("Save").assertExists()
+        rule.onNodeWithContentDescription("Back").performClick()
+        assertEquals(1, backs)
+    }
+
+    @Test fun changingTheAddresses_refusedSession_leadsToTheSignIn_andUncheckedOnesAreAsked() {
+        var state by mutableStateOf(SetupUiState(changesAddresses = true, public = "abs.example.org", error = SetupError.UNREACHABLE))
+        val calls = mutableListOf<String>()
+        rule.setContent {
+            LauschigTheme {
+                SetupScreen(state, {}, {}, {}, {}, {}, {}, {}, {}, {}, onConfirmUnchecked = { calls += "save" }, onSignInInstead = { calls += "signIn" })
+            }
+        }
+        rule.onNodeWithTag("signInInstead").assertDoesNotExist()
+        state = state.copy(error = SetupError.SESSION_REFUSED)
+        rule.onNodeWithTag("signInInstead").performScrollTo().performClick()
+        state = state.copy(error = null, uncheckedPrompt = listOf("https://neu.example.org/"))
+        rule.onNodeWithText("https://neu.example.org/", substring = true).assertExists()
+        rule.onNodeWithTag("uncheckedConfirm").performClick()
+        assertEquals(listOf("signIn", "save"), calls)
+    }
 }

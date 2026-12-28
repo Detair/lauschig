@@ -75,6 +75,9 @@ Version 0.9.0, in daily use on our own devices; not on Google Play yet (a closed
   PIN, and the play key waits for the answer; "Now playing" in the side rail leads back to the player; the end of a book
   offers the next volume; and pages say when the server is missing and what became of "Try again". Covered by automated
   tests, not yet tried on a real TV.
+- Next version: "Change server address" when your server has moved or got another address. The account stays the same, with
+  its downloads, listening progress and changes not uploaded yet; the app first checks that your server answers there.
+  Covered by automated tests, not yet tried on real devices.
 
 The design spec and the phase plans (mostly German) live in [`docs/superpowers/specs/`](docs/superpowers/specs/) and [`docs/superpowers/plans/`](docs/superpowers/plans/).
 

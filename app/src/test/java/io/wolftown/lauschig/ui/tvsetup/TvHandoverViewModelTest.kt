@@ -58,6 +58,7 @@ private class FakeLogin : LoginClient {
         refreshes += baseUrl to refreshToken
         return refreshBehaviour(refreshToken)
     }
+    override suspend fun me(baseUrl: HttpUrl, accessToken: String, insecureTls: Set<String>): AbsUser = error("not asked")
 }
 
 private const val USER_ID = "u1"

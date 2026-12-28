@@ -90,7 +90,7 @@ fun AppNavHost(
             }
         }
         composable<NavigationSettings> { page -> ReadableWidth { NavigationSettingsRoute(onBack = { navController.back(page) }) } }
-        composable<ConnectionStatus> { page -> ReadableWidth { ConnectionStatusRoute(onBack = { navController.back(page) }, onSignInAgain = { navController.open(page, Setup()) { launchSingleTop = true } }) } }
+        composable<ConnectionStatus> { page -> ReadableWidth { ConnectionStatusRoute(onBack = { navController.back(page) }, onChangeAddresses = { navController.open(page, Setup(SetupMode.ADDRESSES)) { launchSingleTop = true } }) } }
         composable<TvSetup> { page -> ReadableWidth { TvHandoverRoute(onBack = { navController.back(page) }) } }
         composable<ServerAdmin> { page -> ReadableWidth { ServerAdminRoute(onBack = { navController.back(page) }) } }
         composable<Downloads> { page ->

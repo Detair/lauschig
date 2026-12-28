@@ -1,6 +1,6 @@
 # Lauschig testen – Anleitung für Tester
 
-Stand: 2026-12-28. Teil A geht mit jeder Version ab 0.6.0. Teil B braucht Version 0.7.0 oder neuer. Der Abschnitt „Einrichten mit dem Handy“ braucht Version 0.8.0 oder neuer, am Handy und am Fernseher. Teil C braucht Version 0.9.0 oder neuer. Teil D und E gelten für die nächste Version.
+Stand: 2026-12-28. Teil A geht mit jeder Version ab 0.6.0. Teil B braucht Version 0.7.0 oder neuer. Der Abschnitt „Einrichten mit dem Handy“ braucht Version 0.8.0 oder neuer, am Handy und am Fernseher. Teil C braucht Version 0.9.0 oder neuer. Teil D, E und F gelten für die nächste Version.
 
 Fehler und Auffälligkeiten bitte als [Issue auf GitHub](https://github.com/Detair/lauschig/issues) melden oder direkt an Fabian. Hilfreich: Gerät, Android-Version, was du getan hast, was du erwartet hast, was passiert ist. Am Handy dazu das Diagnose-Log (Einstellungen → Über → Diagnose-Log teilen).
 
@@ -168,4 +168,25 @@ Bitte jede Zeile kurz beantworten. Stand 2026-12-27: Diese Punkte laufen in auto
 | E10 | Auf einer Titelseite die Serienzeile öffnen, dann Zurück. Erwartet: Der Fokus steht wieder auf der Serienzeile. | |
 | E11 | In „Weiterhören“ weit nach rechts gehen, einen Titel starten, zurück zur Startseite. Erwartet: Der Fokus ist zu sehen und nicht verloren. | |
 | E12 | Auf einer Titelseite mit Serie „Weiterhören“ drücken, kurz hören, Zurück. Erwartet: Der Fokus steht auf „Weiterhören“. | |
+| | Gerät und Android-Version | |
+
+## Teil F: Serveradresse ändern (Handy, Tablet oder Fernseher, nächste Version)
+
+Du brauchst: ein Konto auf einem Audiobookshelf-Server, der unter zwei Adressen erreichbar ist (zum Beispiel lokal und öffentlich), einen geladenen Titel und einen angefangenen Titel. Am besten mit einem Testkonto.
+
+Der Weg: Einstellungen → Verbindungsstatus → „Serveradresse ändern“. Am Fernseher: Einstellungen → „Serveradresse ändern“.
+
+Bitte jede Zeile kurz beantworten. Stand 2026-12-28: Diese Punkte laufen in automatischen Tests, auf einem echten Gerät sind sie ungeprüft.
+
+| Nr. | Was du tust und was passieren soll | Ergebnis |
+|---|---|---|
+| F1 | Die Adresse gegen die andere Adresse desselben Servers tauschen, „Speichern“. Erwartet: kein Passwort nötig. Bibliothek, Downloads und Hörfortschritt sind da wie vorher, nichts lädt neu herunter. | |
+| F2 | Im Flugmodus einen geladenen Titel ein paar Minuten hören, Flugmodus aus und sofort die Adresse ändern. Erwartet: Die neue Stelle kommt auf dem Server an. | |
+| F3 | Die Adresse ändern, während ein Titel als Stream läuft. Erwartet: Er spielt weiter oder setzt nach kurzer Pause an derselben Stelle fort. | |
+| F4 | Die Adresse eines anderen Audiobookshelf-Servers oder einen Tippfehler eintragen. Erwartet: eine Meldung mit dem Grund, und nach „Zurück“ geht alles wie vorher. | |
+| F5 | Zur richtigen Adresse eine zweite eintragen, die gerade nicht antwortet. Erwartet: „Adresse nicht geprüft“. „Abbrechen“ ändert nichts, „Trotzdem speichern“ speichert beide. | |
+| F6 | Im Flugmodus nur eine von zwei Adressen löschen oder das Heim-WLAN ändern. Erwartet: Es wird sofort gespeichert. | |
+| F7 | Nach F1 abmelden, Downloads behalten, mit der neuen Adresse wieder anmelden. Erwartet: Downloads und Hörfortschritt sind wieder da. | |
+| F8 | Mit zwei Profilen die Adresse des einen ändern. Erwartet: Das andere Profil hat noch seine alte Adresse. | |
+| F9 | Am Fernseher die Adresse mit der Fernbedienung ändern. Erwartet: Jedes Feld und „Speichern“ sind erreichbar, der Fokus ist immer zu sehen. | |
 | | Gerät und Android-Version | |

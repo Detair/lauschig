@@ -37,13 +37,18 @@ class DiagnosticSecrets(
 
     fun start(scope: CoroutineScope) {
         scope.launch {
+            val known = LinkedHashSet<String>()
             try {
                 combine(
                     account.catch { emit(null) },
                     kept.onStart { emit(emptyList()) }.catch { emit(emptyList()) },
                     rmab.onStart { emit(emptyList()) }.catch { emit(emptyList()) },
                     saved.onStart { emit(emptyList()) }.catch { emit(emptyList()) },
-                ) { a, k, r, s -> literals(a, k, r, s) }.collect { apply(it) }
+                ) { a, k, r, s -> literals(a, k, r, s) }.collect {
+                    // A former address, account or Wi-Fi still turns up in late lines: once masked, masked until the process ends.
+                    known += it
+                    apply(known.toSet())
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

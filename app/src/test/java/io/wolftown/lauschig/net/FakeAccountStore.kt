@@ -3,6 +3,7 @@ package io.wolftown.lauschig.net
 import io.wolftown.lauschig.account.Account
 import io.wolftown.lauschig.account.AccountStore
 import io.wolftown.lauschig.account.Credentials
+import io.wolftown.lauschig.connection.ServerAddresses
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
@@ -35,6 +36,18 @@ class FakeAccountStore : AccountStore {
         } else {
             aside.value = aside.value.map { if (it.account.serverId == serverId) it.copy(access = access, refresh = refresh, reauth = false) else it }
         }
+    }
+    override suspend fun updateAddresses(serverId: String, addresses: ServerAddresses, allowCleartext: Set<String>, allowInsecureTls: Set<String>): Boolean {
+        if (failUpdate) throw java.io.IOException("disk full")
+        fun Account.moved() = copy(addresses = addresses, allowCleartext = allowCleartext, allowInsecureTls = allowInsecureTls)
+        val active = acc.value
+        if (active?.serverId == serverId) {
+            acc.value = active.moved()
+            return true
+        }
+        val known = aside.value.any { it.account.serverId == serverId }
+        aside.value = aside.value.map { if (it.account.serverId == serverId) it.copy(account = it.account.moved()) else it }
+        return known
     }
     override suspend fun markNeedsReauth(serverId: String) {
         if (acc.value?.serverId == serverId) reauth.value = true

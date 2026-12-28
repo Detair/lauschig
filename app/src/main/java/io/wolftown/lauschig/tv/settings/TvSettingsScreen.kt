@@ -13,6 +13,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.People
@@ -90,6 +91,7 @@ internal const val ROW_PROFILE = "profile"
 internal const val ROW_PROTECT = "protect"
 internal const val ROW_SCREEN_OFF = "screenOff"
 internal const val ROW_CONNECTION = "connection"
+internal const val ROW_ADDRESSES = "addresses"
 internal const val ROW_LOCAL_NETWORK = "localNetwork"
 internal const val ROW_SIGN_OUT = "signOut"
 internal const val ROW_ABOUT = "about"
@@ -166,6 +168,7 @@ fun TvSettingsScreen(
     onSignIn: (serverId: String) -> Unit = {},
     onCancelProtection: () -> Unit = {},
     onAllowLocalNetwork: () -> Unit = {},
+    onChangeAddresses: () -> Unit = {},
 ) {
     var choosingScreenOff by rememberSaveable { mutableStateOf(false) }
     // A PIN or protection step: requests from outside (voice, the player) wait for it, and the rail stays shut while a PIN is typed.
@@ -176,7 +179,7 @@ fun TvSettingsScreen(
     when {
         gate is GatePrompt.Pin -> PinPage(gate, onGatePin, onCancelProtection, onForgot = { onSignIn(gate.row.serverId) })
         protectionStep is ProtectionStep.NewPin -> NewPinPage(protectionStep, onSetPin, onCancelProtection)
-        else -> SettingsRows(state, rowFocus, onSwitchProfile, onProtect, onScreenOffRow = { choosingScreenOff = true }, onReconnect, onSignOut, onAllowLocalNetwork)
+        else -> SettingsRows(state, rowFocus, onSwitchProfile, onProtect, onScreenOffRow = { choosingScreenOff = true }, onReconnect, onSignOut, onAllowLocalNetwork, onChangeAddresses)
     }
     TvSignInDialogs(gate, onSignIn, onCancelProtection)
     (protectionStep as? ProtectionStep.Choose)?.let { ProtectDialog(it, onChoosePin, onRemovePin, onCancelProtection) }
@@ -196,12 +199,13 @@ fun TvSettingsScreen(
 /**
  * The settings page's data. The account and the sign-out come from the phone's account section, the protection from the
  * profiles, the connection from the app and the connection status ("Reconnect"), "screen off" from the TV's own settings.
- * [onSwitchProfile] opens "who is listening?"; [onSignIn] the sign-in of an account (the way of a forgotten PIN).
+ * [onSwitchProfile] opens "who is listening?"; [onChangeAddresses] the form for the server's addresses; [onSignIn] the sign-in of an account (the way of a forgotten PIN).
  */
 @Composable
 fun TvSettingsRoute(
     onSwitchProfile: () -> Unit,
     onSignIn: (serverId: String) -> Unit,
+    onChangeAddresses: () -> Unit,
     app: AppViewModel = hiltViewModel(),
     account: AccountSectionViewModel = hiltViewModel(),
     profiles: ProfilesViewModel = hiltViewModel(),
@@ -241,6 +245,7 @@ fun TvSettingsRoute(
         onScreenOff = screenOffSetter(settings, scope),
         onReconnect = connection::reconnect,
         onAllowLocalNetwork = allowLocalNetwork,
+        onChangeAddresses = onChangeAddresses,
         onSignOut = account::startSignOut,
         onConfirmSignOut = account::confirm,
         onCancelSignOut = account::cancel,
@@ -287,6 +292,7 @@ private fun SettingsRows(
     onReconnect: () -> Unit,
     onSignOut: () -> Unit,
     onAllowLocalNetwork: () -> Unit,
+    onChangeAddresses: () -> Unit,
 ) {
     val connectionStatus = stringResource(
         when {
@@ -313,6 +319,8 @@ private fun SettingsRows(
             trailing = stringResource(R.string.connection_reconnect),
             onClick = onReconnect,
         ),
+        SettingsRow(ROW_ADDRESSES, Icons.Rounded.Edit, stringResource(R.string.address_change_title), stringResource(R.string.address_change_hint), onClick = onChangeAddresses)
+            .takeIf { state.host != null },
         SettingsRow(
             ROW_LOCAL_NETWORK, Icons.Rounded.Warning, stringResource(R.string.connection_local_network), stringResource(R.string.connection_local_network_hint),
             onClick = onAllowLocalNetwork,

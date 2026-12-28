@@ -9,7 +9,7 @@ Ein angemeldetes Gerät zeigt die Adressen seines Audiobookshelf-Servers als QR-
 | | |
 |---|---|
 | Zeigen | Einstellungen → Verbindungsstatus → „Serveradressen als QR-Code“ (nur mit angemeldetem Konto) |
-| Scannen | Einrichtungsformular (erste Einrichtung und „Profil hinzufügen“) → „QR-Code scannen“. Nicht bei „PIN vergessen“: dort steht die Adresse fest. |
+| Scannen | Einrichtungsformular (erste Einrichtung, „Profil hinzufügen“ und „Serveradresse ändern“) → „QR-Code scannen“. Nicht bei „PIN vergessen“: dort steht die Adresse fest. |
 | Inhalt | nur die lokale und die öffentliche Adresse des Servers |
 | Nie im Code | Benutzername, Passwort, Token, Profilname, WLAN-Namen |
 | Wer liest ihn | nur der Scanner in Lauschig; ein Link von außen öffnet die Einrichtung nicht |

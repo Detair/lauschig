@@ -403,7 +403,7 @@ class SignOut(
             step("pause downloads") { data.pauseDownloads(serverId) }
             step("remember") {
                 // Kept: the next account is asked about it. Set aside: still signed in, nobody is asked to delete it.
-                if (mode == Leave.KEEP) kept.put(KeptAccount(serverId, account.username, account.displayHost, userId = account.userId))
+                if (mode == Leave.KEEP) kept.put(KeptAccount(serverId, account.username, account.displayHost, userId = account.userId, addressIds = account.addressIds))
                 else kept.remove(serverId)
                 // A purge that failed earlier for this account must never run on the data the user now keeps.
                 kept.removePendingPurge(serverId)

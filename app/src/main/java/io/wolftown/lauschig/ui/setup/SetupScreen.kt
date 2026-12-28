@@ -149,6 +149,9 @@ fun SetupRoute(onDone: () -> Unit, modifier: Modifier = Modifier, onBack: () -> 
         },
         onCheckServer = viewModel::checkServer,
         onAppSettings = context::openAppSettings,
+        onConfirmUnchecked = viewModel::confirmUnchecked,
+        onDismissUnchecked = viewModel::dismissUnchecked,
+        onSignInInstead = viewModel::signInInstead,
     )
     if (state.localNetworkPrompt) LocalNetworkQuestion(viewModel::onLocalNetworkAnswered, state.localNetworkOrSettings)
 }
@@ -169,7 +172,7 @@ fun SetupScreen(
     onLocalScheme: (AddressScheme) -> Unit = {},
     onPublicScheme: (AddressScheme) -> Unit = {},
     onInsecureTls: (Boolean) -> Unit = {},
-    /** „Profil hinzufügen“ only: back to the active account's pages. */
+    /** Where the form has a header: back to the active account's pages. */
     onBack: () -> Unit = {},
     /** The device has a camera: the form offers to scan the addresses from another device's QR code. */
     canScan: Boolean = false,
@@ -177,12 +180,18 @@ fun SetupScreen(
     onCheckServer: () -> Unit = {},
     /** To the app's page in the system settings, where a refused permission can be given. */
     onAppSettings: () -> Unit = {},
+    onConfirmUnchecked: () -> Unit = {},
+    onDismissUnchecked: () -> Unit = {},
+    onSignInInstead: () -> Unit = {},
 ) {
     Column(
         modifier.verticalScroll(rememberScrollState()).imePadding().padding(16.dp).testTag("setupScreen"),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (state.addProfile || state.unlockServerId != null) {
+        if (state.changesAddresses) {
+            PageHeader(stringResource(R.string.address_change_title), onBack, Modifier.offset(x = (-12).dp), titleStyle = MaterialTheme.typography.headlineSmall)
+            Text(stringResource(R.string.address_change_intro), style = MaterialTheme.typography.bodyMedium)
+        } else if (state.addProfile || state.unlockServerId != null) {
             // The arrow's own inset makes it line up with the text below.
             PageHeader(
                 stringResource(if (state.unlockServerId != null) R.string.setup_unlock_title else R.string.profiles_add), onBack,
@@ -281,18 +290,20 @@ fun SetupScreen(
             }
         }
 
-        OutlinedTextField(
-            state.username, onUsername,
-            Modifier.fillMaxWidth().testTag("setupUsername").semantics { contentType = ContentType.Username }, singleLine = true,
-            label = { Text(stringResource(R.string.setup_username)) },
-            keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = ImeAction.Next),
-        )
-        PasswordField(
-            state.password, onPassword,
-            label = { Text(stringResource(R.string.setup_password)) },
-            modifier = Modifier.fillMaxWidth().testTag("setupPassword"),
-            onDone = onLogin,
-        )
+        if (!state.changesAddresses) {
+            OutlinedTextField(
+                state.username, onUsername,
+                Modifier.fillMaxWidth().testTag("setupUsername").semantics { contentType = ContentType.Username }, singleLine = true,
+                label = { Text(stringResource(R.string.setup_username)) },
+                keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = ImeAction.Next),
+            )
+            PasswordField(
+                state.password, onPassword,
+                label = { Text(stringResource(R.string.setup_password)) },
+                modifier = Modifier.fillMaxWidth().testTag("setupPassword"),
+                onDone = onLogin,
+            )
+        }
 
         // One group: no gap for an error that is not there.
         Column {
@@ -306,12 +317,15 @@ fun SetupScreen(
             if (state.error == SetupError.LOCAL_WIFI_UNKNOWN) {
                 TextButton(onClick = onAppSettings, modifier = Modifier.testTag("wifiSettings")) { Text(stringResource(R.string.app_settings_open)) }
             }
+            if (state.changesAddresses && state.error == SetupError.SESSION_REFUSED) {
+                TextButton(onClick = onSignInInstead, modifier = Modifier.testTag("signInInstead")) { Text(stringResource(R.string.address_change_sign_in)) }
+            }
             Button(onClick = onLogin, enabled = !state.loading, modifier = Modifier.fillMaxWidth().testTag("loginButton")) {
                 if (state.loading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                else Text(stringResource(R.string.setup_login))
+                else Text(stringResource(if (state.changesAddresses) R.string.address_change_save else R.string.setup_login))
             }
         }
-        if (state.ssoAvailable) {
+        if (state.ssoAvailable && !state.changesAddresses) {
             OutlinedButton(
                 onClick = onSso,
                 enabled = !state.loading && (state.local.isNotBlank() || state.public.isNotBlank()),
@@ -322,6 +336,7 @@ fun SetupScreen(
         }
     }
 
+    state.uncheckedPrompt?.let { UncheckedDialog(it, onConfirmUnchecked, onDismissUnchecked) }
     state.cleartextPrompt?.let { hosts ->
         AlertDialog(
             onDismissRequest = onDismissCleartext,
@@ -331,6 +346,18 @@ fun SetupScreen(
             dismissButton = { TextButton(onClick = onDismissCleartext) { Text(stringResource(R.string.setup_cancel)) } },
         )
     }
+}
+
+/** New addresses could not be checked from here: saved only if the person is sure. */
+@Composable
+private fun UncheckedDialog(addresses: List<String>, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.address_change_unchecked_title)) },
+        text = { Text(stringResource(R.string.address_change_unchecked_message, addresses.joinToString("\n"))) },
+        confirmButton = { TextButton(onClick = onConfirm, modifier = Modifier.testTag("uncheckedConfirm")) { Text(stringResource(R.string.address_change_unchecked_confirm)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.setup_cancel)) } },
+    )
 }
 
 /** "Zertifikatsfehler akzeptieren", and while it is on the warning what that means. */
@@ -450,6 +477,9 @@ internal fun SetupError.message(): Int = when (this) {
     SetupError.LOCAL_WIFI_UNKNOWN -> R.string.setup_error_local_wifi_unknown
     SetupError.LOCAL_ON_MOBILE_DATA -> R.string.setup_error_local_mobile_data
     SetupError.LOCAL_NOT_ALLOWED -> R.string.setup_error_local_not_allowed
+    SetupError.OTHER_SERVER -> R.string.setup_error_other_server
+    SetupError.SESSION_REFUSED -> R.string.setup_error_session_refused
+    SetupError.ADDRESS_TAKEN -> R.string.setup_error_address_taken
 }
 
 /** The words for [this] below the addresses; the TV form shows the same. */
