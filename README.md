@@ -69,14 +69,14 @@ Version 0.10.0, in daily use on our own devices; not on Google Play yet (a close
 - New in 0.10.0: pull down on the start page, the library and Discover to sync; the first load of a library, a failed
   load and "nothing here" look different, with a retry where one helps; filters, open menus and expanded search results
   survive turning the device; a voice request without a match opens the search with your words; and the hint about
-  another device names the title and never starts playback by itself. Tried on emulators, not yet on real devices.
+  another device names the title and never starts playback by itself. Tried on emulators and partly on one tablet.
 - New in 0.10.0, on the TV: "Who is listening?" comes again after 15 minutes away without playback when a profile has a
   PIN, and the play key waits for the answer; "Now playing" in the side rail leads back to the player; the end of a book
   offers the next volume; and pages say when the server is missing and what became of "Try again". Tried on an
   emulator, not yet on a real TV.
 - New in 0.10.0: "Change server address" when your server has moved or got another address. The account stays the same, with
   its downloads, listening progress and changes not uploaded yet; the app first checks that your server answers there.
-  Tried on emulators, not yet on real devices.
+  Tried on emulators and on one tablet.
 
 The design spec and the phase plans (mostly German) live in [`docs/superpowers/specs/`](docs/superpowers/specs/) and [`docs/superpowers/plans/`](docs/superpowers/plans/).
 

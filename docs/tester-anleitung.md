@@ -177,7 +177,7 @@ Du brauchst: ein Konto auf einem Audiobookshelf-Server, der unter zwei Adressen 
 
 Der Weg: Einstellungen → Verbindungsstatus → „Serveradresse ändern“. Am Fernseher: Einstellungen → „Serveradresse ändern“.
 
-Bitte jede Zeile kurz beantworten. Stand 2026-12-28: Diese Punkte laufen in automatischen Tests und im Emulator, auf einem echten Gerät sind sie ungeprüft.
+Bitte jede Zeile kurz beantworten. Stand 2026-12-28: Diese Punkte laufen in automatischen Tests und im Emulator. Auf einem echten Tablet ist nur ein Teil geprüft, darunter der Adresswechsel mit erhaltenen Downloads (F1).
 
 | Nr. | Was du tust und was passieren soll | Ergebnis |
 |---|---|---|
