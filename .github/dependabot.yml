@@ -31,6 +31,16 @@ updates:
       # Instrumented tests only, and it has to be the version media3-session brings in (see gradle/libs.versions.toml).
       - dependency-name: androidx.media:media
     groups:
+      # The compiler and its plugins on their own: Hilt and CodeQL follow a new Kotlin version later, and until then it
+      # must not hold back everything else.
+      kotlin:
+        patterns:
+          - org.jetbrains.kotlin.*
+          - org.jetbrains.kotlin:*
+          - com.google.devtools.ksp*
+        update-types:
+          - minor
+          - patch
       gradle-minor-and-patch:
         update-types:
           - minor
