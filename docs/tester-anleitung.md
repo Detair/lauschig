@@ -168,6 +168,7 @@ Bitte jede Zeile kurz beantworten. Stand 2026-12-27: Diese Punkte laufen in auto
 | E10 | Auf einer Titelseite die Serienzeile öffnen, dann Zurück. Erwartet: Der Fokus steht wieder auf der Serienzeile. | |
 | E11 | In „Weiterhören“ weit nach rechts gehen, einen Titel starten, zurück zur Startseite. Erwartet: Der Fokus ist zu sehen und nicht verloren. | |
 | E12 | Auf einer Titelseite mit Serie „Weiterhören“ drücken, kurz hören, Zurück. Erwartet: Der Fokus steht auf „Weiterhören“. | |
+| E13 | Einen Titel mindestens 30 Sekunden hören, Pause, den Server beenden, eine Minute warten, „Weiterhören“ drücken. Erwartet: Er springt ein paar Sekunden zurück und spielt weiter, soweit er geladen ist. | |
 | | Gerät und Android-Version | |
 
 ## Teil F: Serveradresse ändern (Handy, Tablet oder Fernseher, nächste Version)
