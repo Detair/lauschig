@@ -140,7 +140,7 @@ LAUSCHIG_KEYSTORE=~/keys/lauschig-release.jks LAUSCHIG_KEY_ALIAS=lauschig LAUSCH
 ```
 (Passwörter landen dabei in der History – Variante über Tag bevorzugen.)
 
-### CI und Schutzregeln (Stand 2026-11-16)
+### CI und Schutzregeln (Stand 2026-12-28)
 
 | Was | Wie |
 |---|---|
@@ -150,7 +150,7 @@ LAUSCHIG_KEYSTORE=~/keys/lauschig-release.jks LAUSCHIG_KEY_ALIAS=lauschig LAUSCH
 | `main` | Nur über einen PR, und nur wenn `test`, `lint` und `build` grün sind. Kein Force-Push, kein Löschen. |
 | Tags `v*` | Lassen sich nicht löschen und nicht verschieben. |
 | Actions | Nur mit festem Commit-Hash. Dependabot schlägt neue Versionen vor. |
-| Abhängigkeiten | Dependabot warnt bei bekannten Lücken und öffnet Sicherheits-Updates sofort; normale Gradle-Updates einmal im Monat gebündelt. |
+| Abhängigkeiten | Dependabot warnt bei bekannten Lücken und öffnet Sicherheits-Updates sofort; normale Gradle-Updates einmal im Monat gebündelt. Kotlin und KSP kommen als eigener PR: Hilt und CodeQL müssen die neue Kotlin-Version erst unterstützen. |
 | Code-Scanning | CodeQL für Kotlin und die Workflow-Dateien, Funde im Reiter „Security“. |
 
 Die Regeln für `main` und die Tags stehen unter Settings → Rules → Rulesets. Für einen Notfall lässt sich ein Regelsatz dort abschalten.
