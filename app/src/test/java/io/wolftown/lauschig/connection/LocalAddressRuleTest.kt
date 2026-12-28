@@ -4,6 +4,7 @@ import io.wolftown.lauschig.connection.NetworkDescription.Transport
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -122,5 +123,12 @@ class LocalAddressRuleTest {
         ).forEach { assertTrue(it, "http://$it/".toHttpUrl().isHomeNetworkHost()) }
         listOf("172.32.0.1", "100.128.0.1", "100.63.0.1", "8.8.8.8", "127.0.0.1", "localhost", "[2001:db8::1]", "[::1]", "abs.example.org", "local.example.org")
             .forEach { assertFalse(it, "http://$it/".toHttpUrl().isHomeNetworkHost()) }
+    }
+
+    /** While an address is typed. Android asks a name server for these, on the main thread; they count as home without asking. */
+    @Test fun anIncompleteIpAddress_isNotLookedUp_andCountsAsHome() {
+        listOf("1", "127", "192.168", "192.168.1", "8.8.8", "192.168.1.", "192.168.1.300", "1.2.3.4.5", "99999999999")
+            .forEach { host -> "http://$host/".toHttpUrlOrNull()?.let { assertTrue(host, it.isHomeNetworkHost()) } }
+        listOf("127", "192.168", "192.168.1").forEach { assertTrue(it, "http://$it/".toHttpUrl().isHomeNetworkHost()) }
     }
 }

@@ -195,6 +195,8 @@ Zieht der Server um, ändert „Serveradresse ändern“ (Verbindungsstatus, am 
 | Die Anmeldung ist abgelaufen | „Neu anmelden“ mit den neuen Adressen; das Konto bleibt |
 | Ein anderes Profil ist derselbe Benutzer unter dieser Adresse | nichts geändert |
 
+Bei jeder Anmeldung gelten danach die Adressen aus dem Formular, auch wenn ein vorhandenes Profil über „Profil hinzufügen“ wiederkommt.
+
 Zuerst fragt die App ohne Zugangsdaten, ob dort Audiobookshelf antwortet. Das Token zum Erneuern geht nur dann an die neue Adresse, wenn unter der bisherigen nichts mehr antwortet.
 
 ## Wiedergabe und Downloads
