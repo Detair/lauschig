@@ -952,6 +952,15 @@
     <string name="cast_sound_unavailable_description">Klang: beim Casten nicht verfügbar</string>
     <string name="cast_speed_limit">Cast-Geräte spielen höchstens mit 2×.</string>
     <string name="cast_understood">Verstanden</string>
+    <string-array name="whatsnew_0_10_0">
+        <item>Neu: Serveradresse ändern. Downloads und Hörfortschritt bleiben. In den Einstellungen unter „Verbindungsstatus“</item>
+        <item>Android 17: Lauschig fragt nach dem Zugriff auf dein Heimnetz. Ohne ihn nutzt die App nur die Adresse für unterwegs</item>
+        <item>Heim-WLAN gebunden? Dafür braucht die App jetzt den genauen Standort. Der Verbindungsstatus zeigt, was fehlt</item>
+        <item>Startseite, Bibliothek und Entdecken nach unten ziehen, um abzugleichen. Klappt das Laden nicht, steht es da</item>
+        <item>Hörfortschritt: Es gilt die Stelle vom zuletzt benutzten Gerät, auch wenn es offline war</item>
+        <item>Fernseher: Am Ende eines Buchs geht es zum nächsten Band. Profile mit PIN fragen nach 15 Minuten Pause erneut</item>
+        <item>Fernseher spielen nur noch vom Server. Alte Downloads dort werden gelöscht, dein Hörfortschritt bleibt</item>
+    </string-array>
     <string-array name="whatsnew_0_9_0">
         <item>Neu: Logbuch. Es zeigt alles Gehörte und bringt dich an den Anfang eines Eintrags zurück. Im Player, beim Titel und in den Einstellungen</item>
         <item>Adresse eingeben: http oder https auswählen und nur die Adresse tippen. Ein Beispiel steht im leeren Feld</item>
