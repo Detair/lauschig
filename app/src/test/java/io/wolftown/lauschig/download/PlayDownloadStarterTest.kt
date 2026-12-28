@@ -3,9 +3,7 @@ package io.wolftown.lauschig.download
 import androidx.work.NetworkType
 import io.wolftown.lauschig.db.entities.DownloadEntity
 import io.wolftown.lauschig.db.entities.DownloadState
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -16,10 +14,8 @@ import org.junit.Test
 class PlayDownloadStarterTest {
     private val s = "aaaaaaaaaaaaaaaa"
     private val enqueued = mutableListOf<Pair<String, NetworkType?>>()
-    private val manager = object : DownloadManager {
+    private val manager = object : IdleDownloads() {
         override suspend fun enqueue(serverId: String, itemId: String, network: NetworkType?) { enqueued += itemId to network }
-        override suspend fun cancel(serverId: String, itemId: String, deleteFiles: Boolean) {}
-        override fun observe(serverId: String, itemId: String): Flow<DownloadProgress?> = flowOf(null)
     }
     private val prompts = DownloadPrompts()
     private val enabled = MutableStateFlow(true)

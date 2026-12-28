@@ -6,7 +6,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.MediaStore
 import io.wolftown.lauschig.MainActivity
-import io.wolftown.lauschig.ui.setup.OidcCallback
+import io.wolftown.lauschig.account.OidcCallback
 
 /** "Spiel X in Lauschig" from the Assistant outside the car. */
 data class VoiceRequest(val query: String?, val extras: Bundle?)

@@ -11,6 +11,7 @@ import io.wolftown.lauschig.absapi.library.coverUrl
 import io.wolftown.lauschig.account.AccountStore
 import io.wolftown.lauschig.catalog.Catalog
 import io.wolftown.lauschig.connection.ConnectionState
+import io.wolftown.lauschig.covers.CoverStore
 import io.wolftown.lauschig.db.dao.CatalogDao
 import io.wolftown.lauschig.db.dao.DownloadDao
 import io.wolftown.lauschig.db.dao.EpisodeDao

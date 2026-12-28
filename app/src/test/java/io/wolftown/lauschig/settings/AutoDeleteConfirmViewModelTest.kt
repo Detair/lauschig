@@ -19,6 +19,7 @@ import io.wolftown.lauschig.download.DefaultDownloadManager
 import io.wolftown.lauschig.download.DownloadFiles
 import io.wolftown.lauschig.download.DownloadSettings
 import io.wolftown.lauschig.net.FakeAccountStore
+import io.wolftown.lauschig.scope.guardedScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -64,7 +65,7 @@ class AutoDeleteConfirmViewModelTest {
         val seen = FinishedDownloadCleanerTest.InMemorySeen()
         val cleaner = FinishedDownloadCleaner(
             accounts, db.downloadDao(), db.progressDao()::observeFinishedKeys, download, app,
-            DefaultDownloadManager(ctx, db.downloadDao(), db.audioFileDao(), files, download), files::completedAt, seen,
+            DefaultDownloadManager(ctx, db.downloadDao(), db.audioFileDao(), files, download, guardedScope(Dispatchers.Default)), files::completedAt, seen,
             MutableStateFlow(null), { null }, { MutableStateFlow(emptyList()) }, db.audioFileDao()::observeLocalBytes,
         )
         // One heard title downloaded before it was finished: turning the clean-up on would delete it.

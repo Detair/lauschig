@@ -71,16 +71,10 @@ interface AccountSignOut {
     suspend fun execute(keepDownloads: Boolean, shownUnsynced: Int? = null): SignOutResult
 
     /**
-     * Signs the stored account out keeping its data (as „Abmelden“ with „Behalten“) and stores [next] in its place as
-     * the last step, instead of clearing it: the app never sees "no account" in between, so a re-auth Setup on top of
-     * the app finishes like any re-auth. For a re-auth that turned out to be another account or another public address
-     * (another server id). Without a stored account it just saves [next].
-     */
-    suspend fun switchTo(next: Account, accessToken: String, refreshToken: String)
-
-    /**
-     * A sign-in (setup, re-auth): another account than the stored one goes through [switchTo] (the old one keeps its
-     * data), the same one – or none stored – just saves the new tokens. If it is a saved profile, the stored one is set
+     * A sign-in (setup, re-auth). The same account as the stored one, or none stored: just saves [next]. Another account
+     * or another public address (another server id): the stored one is signed out keeping its data (as „Abmelden“ with
+     * „Behalten“) and [next] takes its place as the last step, so the app never sees "no account" in between and a re-auth
+     * Setup on top of the app finishes like any re-auth. If it is a saved profile, the stored one is set
      * aside, as with [ProfileSwitch.addProfile]. Waits for any other account operation to finish (sign-out, switch,
      * removing a profile), like each of those.
      */
@@ -88,7 +82,7 @@ interface AccountSignOut {
 }
 
 /**
- * Profile switch on a shared device (no screen uses it yet). First the active account's playback pauses – its position is
+ * Profile switch on a shared device, behind the screens of `ProfileOperations`. First the active account's playback pauses – its position is
  * final – and its changes go up, at most [SignOut.SWITCH_PUSH_TIMEOUT_MS]; offline or out of time the switch goes on and
  * they stay in Room until the account is active again. Then it is left like a sign-out with „Behalten“ – playback stops,
  * its work stops, waiting downloads pause (and are noted) – but it stays signed in: no server logout, its tokens are set
@@ -256,10 +250,8 @@ class SignOut(
     }
 
     override suspend fun execute(keepDownloads: Boolean, shownUnsynced: Int?): SignOutResult = exclusive {
-        leave(if (keepDownloads) Leave.KEEP else Leave.PURGE, shownUnsynced) { accounts.clear(keepDownloads) }
+        leave(if (keepDownloads) Leave.KEEP else Leave.PURGE, shownUnsynced) { accounts.clear() }
     }
-
-    override suspend fun switchTo(next: Account, accessToken: String, refreshToken: String) = exclusive { replaceWith(next, accessToken, refreshToken) }
 
     override suspend fun signIn(next: Account, accessToken: String, refreshToken: String) = exclusive<Unit> {
         when {
@@ -271,7 +263,7 @@ class SignOut(
         step("signed in") { onSignedIn(next.serverId) }
     }
 
-    /** [switchTo] itself (callers hold [operations]). [next] may be a profile that was set aside: what waits for it goes on. */
+    /** Signs the stored account out keeping its data and puts [next] in its place (callers hold [operations]). [next] may be a profile that was set aside: what waits for it goes on. */
     private suspend fun replaceWith(next: Account, accessToken: String, refreshToken: String) {
         if (accounts.account.first() == null) accounts.save(next, accessToken, refreshToken)
         else leave(Leave.KEEP, shownUnsynced = null) { accounts.save(next, accessToken, refreshToken) }

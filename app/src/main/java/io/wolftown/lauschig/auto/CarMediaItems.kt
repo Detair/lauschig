@@ -8,6 +8,8 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaConstants
 import io.wolftown.lauschig.R
+import io.wolftown.lauschig.covers.CoverRef
+import io.wolftown.lauschig.covers.CoverUris
 
 /**
  * [CarEntry] → Media3 item for browsers (Android Auto, SystemUI, Assistant): title + subtitle as the description,

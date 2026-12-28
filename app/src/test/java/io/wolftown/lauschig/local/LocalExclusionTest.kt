@@ -35,23 +35,23 @@ import io.wolftown.lauschig.db.entities.ItemEntity
 import io.wolftown.lauschig.db.entities.LocalSessionEntity
 import io.wolftown.lauschig.download.DefaultDownloadManager
 import io.wolftown.lauschig.download.DownloadFiles
-import io.wolftown.lauschig.download.DownloadManager
-import io.wolftown.lauschig.download.DownloadProgress
 import io.wolftown.lauschig.download.DownloadPrompts
 import io.wolftown.lauschig.download.DownloadSettings
+import io.wolftown.lauschig.download.IdleDownloads
 import io.wolftown.lauschig.download.MeteredDownload
 import io.wolftown.lauschig.download.PlayDownloadStarter
 import io.wolftown.lauschig.history.logbookRepository
 import io.wolftown.lauschig.net.FakeAccountStore
+import io.wolftown.lauschig.playback.IdlePlayer
 import io.wolftown.lauschig.playback.LastPlayed
 import io.wolftown.lauschig.playback.LastPlayedStore
 import io.wolftown.lauschig.playback.LastTitleStarter
 import io.wolftown.lauschig.playback.NextVolumePrefetcher
-import io.wolftown.lauschig.playback.PlayerController
 import io.wolftown.lauschig.playback.PlayerUiState
 import io.wolftown.lauschig.playback.ProgressActions
 import io.wolftown.lauschig.queue.QueueEntryState
 import io.wolftown.lauschig.queue.queueEntryState
+import io.wolftown.lauschig.scope.guardedScope
 import io.wolftown.lauschig.settings.AppSettings
 import io.wolftown.lauschig.settings.NextVolumeMode
 import io.wolftown.lauschig.sync.BookmarkSync
@@ -61,9 +61,8 @@ import io.wolftown.lauschig.sync.SyncTrigger
 import io.wolftown.lauschig.ui.common.ProgressEntry
 import io.wolftown.lauschig.ui.common.progressEntries
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
@@ -116,11 +115,9 @@ private class RecordingLibrary(private val serverItems: List<String>) : LibraryA
     override suspend fun item(id: String, expanded: Int): LibraryItemDto { calls += "item $id"; error("must not be asked") }
 }
 
-private class RecordingDownloads : DownloadManager {
+private class RecordingDownloads : IdleDownloads() {
     val enqueued = mutableListOf<String>()
     override suspend fun enqueue(serverId: String, itemId: String, network: NetworkType?) { enqueued += "$serverId/$itemId" }
-    override suspend fun cancel(serverId: String, itemId: String, deleteFiles: Boolean) {}
-    override fun observe(serverId: String, itemId: String): Flow<DownloadProgress?> = emptyFlow()
 }
 
 @RunWith(RobolectricTestRunner::class)
@@ -234,7 +231,7 @@ class LocalExclusionTest {
             ),
         )
         val files = DownloadFiles(File(ctx.cacheDir, "excl-${System.nanoTime()}"), db.audioFileDao())
-        val mgr = DefaultDownloadManager(ctx, db.downloadDao(), db.audioFileDao(), files, DownloadSettings(ctx))
+        val mgr = DefaultDownloadManager(ctx, db.downloadDao(), db.audioFileDao(), files, DownloadSettings(ctx), guardedScope(Dispatchers.Default))
         mgr.enqueue(dev, local)
         mgr.enqueue(s, local, NetworkType.CONNECTED)
         assertNull(db.downloadDao().get(dev, local))
@@ -264,16 +261,7 @@ class LocalExclusionTest {
         seedLocal()
         val settings = AppSettings(ctx).apply { setNextVolumeMode(NextVolumeMode.PREFETCH) }
         val accounts = FakeAccountStore().apply { acc.value = Account(s, "u", "n", false, ServerAddresses(null, null), emptySet()) }
-        val player = object : PlayerController {
-            override val state = MutableStateFlow(PlayerUiState(itemId = local, durationSec = 100.0, positionSec = 90.0))
-            override fun play(serverId: String, itemId: String, startSec: Double?) {}
-            override fun togglePlayPause() {}
-            override fun pause() {}
-            override fun seekBy(deltaSec: Int) {}
-            override fun seekTo(globalSec: Double) {}
-            override fun seekToChapter(index: Int) {}
-            override fun setSpeed(speed: Float) {}
-        }
+        val player = IdlePlayer(PlayerUiState(itemId = local, durationSec = 100.0, positionSec = 90.0))
         val downloads = RecordingDownloads()
         NextVolumePrefetcher(player, settings, accounts, db.itemDao(), db.downloadDao(), downloads)
             .start(CoroutineScope(backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler)))
@@ -286,16 +274,7 @@ class LocalExclusionTest {
     @Test fun progressActions_onLocalTitles_stayOnTheDevice() = runTest {
         seedLocal()
         var syncs = 0
-        val player = object : PlayerController {
-            override val state = MutableStateFlow(PlayerUiState())
-            override fun play(serverId: String, itemId: String, startSec: Double?) {}
-            override fun togglePlayPause() {}
-            override fun pause() {}
-            override fun seekBy(deltaSec: Int) {}
-            override fun seekTo(globalSec: Double) {}
-            override fun seekToChapter(index: Int) {}
-            override fun setSpeed(speed: Float) {}
-        }
+        val player = IdlePlayer()
         val actions = ProgressActions(db.progressDao(), db.itemDao(), db.episodeDao(), player, { flowOf(me) }, object : SyncTrigger { override fun syncNow() { syncs++ } }, settleMs = 0)
         assertFalse(actions.pullFromServer(dev, local))
         actions.markFinished(dev, local)
@@ -328,16 +307,7 @@ class LocalExclusionTest {
             override suspend fun set(last: LastPlayed, account: String?) {}
             override suspend fun forget(serverId: String) {}
         }
-        val player = object : PlayerController {
-            override val state = MutableStateFlow(PlayerUiState())
-            override fun play(serverId: String, itemId: String, startSec: Double?) {}
-            override fun togglePlayPause() {}
-            override fun pause() {}
-            override fun seekBy(deltaSec: Int) {}
-            override fun seekTo(globalSec: Double) {}
-            override fun seekToChapter(index: Int) {}
-            override fun setSpeed(speed: Float) {}
-        }
+        val player = IdlePlayer()
         assertEquals(LastTitleStarter.Last(dev, local, 7), LastTitleStarter(accounts, store, db.progressDao(), db.itemDao(), db.episodeDao(), player).last())
     }
 

@@ -1,8 +1,6 @@
 package io.wolftown.lauschig.ui.collections
 
-import io.wolftown.lauschig.playback.PlayerController
-import io.wolftown.lauschig.playback.PlayerUiState
-import io.wolftown.lauschig.ui.common.CoverPathCache
+import io.wolftown.lauschig.playback.IdlePlayer
 import io.wolftown.lauschig.net.FakeAccountStore
 import io.wolftown.lauschig.connection.ServerAddresses
 import io.wolftown.lauschig.account.Account
@@ -12,6 +10,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import io.wolftown.lauschig.R
+import io.wolftown.lauschig.covers.CoverPathCache
 import io.wolftown.lauschig.db.LauschigDatabase
 import io.wolftown.lauschig.db.entities.CollectionEntity
 import io.wolftown.lauschig.db.entities.CollectionKind
@@ -24,7 +23,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -45,16 +43,9 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = android.app.Application::class)
 class CollectionViewModelTest {
-    private class Player : PlayerController {
-        override val state = MutableStateFlow(PlayerUiState())
+    private class Player : IdlePlayer() {
         val played = CopyOnWriteArrayList<String>()
         override fun play(serverId: String, itemId: String, startSec: Double?) { played += itemId }
-        override fun togglePlayPause() {}
-        override fun pause() {}
-        override fun seekBy(deltaSec: Int) {}
-        override fun seekTo(globalSec: Double) {}
-        override fun seekToChapter(index: Int) {}
-        override fun setSpeed(speed: Float) {}
     }
 
     private val s = "aaaaaaaaaaaaaaaa"

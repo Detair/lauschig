@@ -12,19 +12,16 @@ import androidx.work.WorkerParameters
 import androidx.work.testing.TestListenableWorkerBuilder
 import io.wolftown.lauschig.absapi.auth.AbsUser
 import io.wolftown.lauschig.absapi.library.LibrariesResponse
-import io.wolftown.lauschig.absapi.library.LibraryApi
 import io.wolftown.lauschig.absapi.library.LibraryItemDto
 import io.wolftown.lauschig.absapi.library.LibraryItemsPage
 import io.wolftown.lauschig.absapi.me.DeviceInfoDto
 import io.wolftown.lauschig.absapi.me.LocalSessionsBody
 import io.wolftown.lauschig.absapi.me.LocalSessionsResult
-import io.wolftown.lauschig.absapi.me.MeApi
 import io.wolftown.lauschig.absapi.me.ProgressUpdate
 import io.wolftown.lauschig.account.Account
 import io.wolftown.lauschig.connection.ServerAddresses
 import io.wolftown.lauschig.db.LauschigDatabase
-import io.wolftown.lauschig.download.DownloadManager
-import io.wolftown.lauschig.download.DownloadProgress
+import io.wolftown.lauschig.download.IdleDownloads
 import io.wolftown.lauschig.settings.AutoDownloadMode
 import io.wolftown.lauschig.net.FakeAccountStore
 import kotlinx.coroutines.delay
@@ -72,11 +69,7 @@ class SyncWorkerTest {
         override suspend fun syncLocalSessions(body: LocalSessionsBody) = LocalSessionsResult(emptyList())
     }
 
-    private val noDownloads = object : DownloadManager {
-        override suspend fun enqueue(serverId: String, itemId: String, network: androidx.work.NetworkType?) {}
-        override suspend fun cancel(serverId: String, itemId: String, deleteFiles: Boolean) {}
-        override fun observe(serverId: String, itemId: String): kotlinx.coroutines.flow.Flow<DownloadProgress?> = flowOf(null)
-    }
+    private val noDownloads = IdleDownloads()
 
     private val order = java.util.concurrent.CopyOnWriteArrayList<String>()
     private val listeningAsked = AtomicInteger()

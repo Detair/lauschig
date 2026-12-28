@@ -123,12 +123,12 @@ class PlayerControllerTest {
             loadById = { sid, id -> loadPlayable(db.itemDao(), db.episodeDao(), sid, id) },
         )
 
-    @Test fun seekToAndPlay_seeksAndResumesAPausedTitle() = runTest {
+    @Test fun playAt_seeksAndResumesAPausedTitle() = runTest {
         val f = FakeFacade()
         val c = controller(f, item(listOf(file(0, 1800.0))))
         c.play(s, "it")
         c.pause()
-        c.seekToAndPlay(1000.0)
+        c.playAt(s, "it", 1000.0)
         assertTrue(f.snap.isPlaying)
         assertEquals(1_000_000L, f.snap.positionMs)
         assertEquals(1000.0, c.state.value.positionSec, 0.0)

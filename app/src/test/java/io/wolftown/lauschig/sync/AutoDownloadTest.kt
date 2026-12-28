@@ -9,11 +9,9 @@ import io.wolftown.lauschig.db.entities.DownloadState
 import io.wolftown.lauschig.db.entities.EpisodeEntity
 import io.wolftown.lauschig.db.entities.ItemEntity
 import io.wolftown.lauschig.db.entities.ProgressEntity
-import io.wolftown.lauschig.download.DownloadManager
-import io.wolftown.lauschig.download.DownloadProgress
+import io.wolftown.lauschig.download.IdleDownloads
 import io.wolftown.lauschig.playback.PlayableKey
 import io.wolftown.lauschig.settings.AutoDownloadMode
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -33,10 +31,8 @@ class AutoDownloadTest {
     private val enqueued = mutableListOf<String>()
     private var saved: Set<String> = emptySet()
 
-    private val manager = object : DownloadManager {
+    private val manager = object : IdleDownloads() {
         override suspend fun enqueue(serverId: String, itemId: String, network: androidx.work.NetworkType?) { enqueued += itemId }
-        override suspend fun cancel(serverId: String, itemId: String, deleteFiles: Boolean) {}
-        override fun observe(serverId: String, itemId: String): Flow<DownloadProgress?> = flowOf(null)
     }
 
     @Before fun setUp() {

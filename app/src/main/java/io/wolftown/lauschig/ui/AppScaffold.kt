@@ -1,6 +1,5 @@
 package io.wolftown.lauschig.ui
 
-import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,11 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Explore
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.LibraryBooks
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -46,7 +40,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -63,17 +56,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.wolftown.lauschig.R
 import io.wolftown.lauschig.connection.ConnectionState
+import io.wolftown.lauschig.settings.TopLevelTab
 import io.wolftown.lauschig.ui.common.LocalBackdropReach
 import io.wolftown.lauschig.ui.common.backdropReach
 import kotlinx.coroutines.delay
-
-/** The four top-level tabs; their order, visibility and the start screen are the user's (`TabLayout`). */
-enum class TopLevelTab(@StringRes val label: Int, val icon: ImageVector) {
-    Start(R.string.nav_start, Icons.Rounded.Home),
-    Library(R.string.nav_library, Icons.Rounded.LibraryBooks),
-    Discover(R.string.nav_discover, Icons.Rounded.Explore),
-    Search(R.string.nav_search, Icons.Rounded.Search),
-}
 
 /**
  * Not-online must persist this long before a banner appears: the shared connection flow starts as

@@ -6,8 +6,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import io.wolftown.lauschig.download.DownloadPrompt
 import io.wolftown.lauschig.download.DownloadPrompts
 import io.wolftown.lauschig.rmab.RmabRepository
-import io.wolftown.lauschig.ui.search.RecentSearches
-import io.wolftown.lauschig.ui.setup.OidcLogin
+import io.wolftown.lauschig.search.RecentSearches
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob

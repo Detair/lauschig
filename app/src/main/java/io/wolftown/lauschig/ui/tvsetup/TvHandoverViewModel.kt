@@ -4,10 +4,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.wolftown.lauschig.absapi.auth.LoginRequest
-import io.wolftown.lauschig.absapi.auth.LoginResponse
 import io.wolftown.lauschig.account.Account
 import io.wolftown.lauschig.account.AccountStore
+import io.wolftown.lauschig.account.LoginClient
 import io.wolftown.lauschig.account.ServerLogout
+import io.wolftown.lauschig.account.SignIn
 import io.wolftown.lauschig.account.cleartextKey
 import io.wolftown.lauschig.account.effectiveInsecureTls
 import io.wolftown.lauschig.account.tlsKey
@@ -15,7 +16,6 @@ import io.wolftown.lauschig.connection.ConnectionState
 import io.wolftown.lauschig.connection.LocalNetworkPermission
 import io.wolftown.lauschig.connection.belongsTo
 import io.wolftown.lauschig.net.ApiProvider
-import io.wolftown.lauschig.net.isCertificateFailure
 import io.wolftown.lauschig.serverqr.ServerQr
 import io.wolftown.lauschig.serverqr.ServerQrResult
 import io.wolftown.lauschig.tvsetup.HandoverSender
@@ -26,7 +26,6 @@ import io.wolftown.lauschig.tvsetup.TvSetupCode
 import io.wolftown.lauschig.tvsetup.TvSetupCodeError
 import io.wolftown.lauschig.tvsetup.TvSetupCodeResult
 import io.wolftown.lauschig.tvsetup.TvSetupCodes
-import io.wolftown.lauschig.ui.setup.LoginClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,7 +35,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
-import retrofit2.HttpException
 import javax.inject.Inject
 
 /** Where „Fernseher einrichten“ stands (docs/tv-einrichtung-mit-dem-handy.md). */
@@ -89,7 +87,7 @@ enum class TvHandoverError {
 @HiltViewModel
 class TvHandoverViewModel(
     private val accounts: AccountStore,
-    private val loginClient: LoginClient,
+    loginClient: LoginClient,
     private val send: suspend (TvSetupCode, PhoneHandover) -> SendResult,
     /** Logs a session out at one address of the account; never throws, time-bounded ([ServerLogout.logoutAt]). True: confirmed. */
     private val logoutAt: suspend (Account, HttpUrl, refreshToken: String) -> Boolean,
@@ -106,6 +104,8 @@ class TvHandoverViewModel(
     ) : this(
         accounts, loginClient, sender::send, logout::logoutAt, { api.connectionState.value }, { network.ownAddress() != null }, permission::missing,
     )
+
+    private val signIn = SignIn(loginClient)
 
     private val _step = MutableStateFlow<TvHandoverStep>(TvHandoverStep.Intro())
     val step: StateFlow<TvHandoverStep> = _step.asStateFlow()
@@ -160,14 +160,7 @@ class TvHandoverViewModel(
     private suspend fun needsException(account: Account): Boolean {
         val url = (connection() as? ConnectionState.Online)?.takeIf { it.belongsTo(account.addresses) }?.baseUrl ?: return false
         if (!url.isHttps || url.tlsKey() !in account.effectiveInsecureTls) return false
-        return try {
-            loginClient.status(url)
-            false
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            e.isCertificateFailure()
-        }
+        return signIn.refusesCertificate(url)
     }
 
     private fun note(reason: TvSetupCodeError, text: String): TvHandoverNote = when (reason) {
@@ -221,9 +214,11 @@ class TvHandoverViewModel(
             password.take()
             return stay(TvHandoverError.SERVER_UNREACHABLE)
         }
-        val response = when (val login = signIn(account, baseUrl, password)) {
-            is SignIn.Error -> return stay(login.error)
-            is SignIn.Ok -> login.response
+        // Taken here, so nothing holds the password once the one login that uses it returns.
+        val request = LoginRequest(account.username, password.take() ?: return stay(TvHandoverError.FAILED))
+        val response = when (val login = signIn.withPassword(listOf(baseUrl), request)) {
+            is SignIn.Result.SignedIn -> login.response
+            is SignIn.Result.Failed -> return stay(login.error())
         }
         val refresh = response.user.refreshToken ?: return TvHandoverStep.Failed(TvHandoverError.FAILED)
         // Another user than the account's: the password belongs to it, but the TV is not set up for someone else.
@@ -254,53 +249,8 @@ class TvHandoverViewModel(
         return TvHandoverStep.Failed(reason, sessionMayBeOpen = !ended)
     }
 
-    /**
-     * Audiobookshelf logs out only the session whose current refresh token is sent, and whoever exchanged the handed-over
-     * token [handed] has rotated it. For 10 minutes after a rotation the old token still yields the current one, without
-     * rotating again: so exchange it once more and log out with what comes back. `/logout` answers 200 even when it deleted
-     * nothing, so each logout is checked by one more exchange of the token just logged out: refused (401/403) means gone.
-     * A new token means the session still lives (someone rotated in between): log that one out and check again, at most
-     * [END_ROUNDS] times. True only when a check said gone. If the first exchange fails, a logout with [handed] still
-     * covers a token nobody exchanged, but nothing confirms it. The tokens seen here are used for nothing else.
-     */
-    private suspend fun endSession(account: Account, baseUrl: HttpUrl, handed: String): Boolean {
-        var current = when (val first = exchange(baseUrl, handed)) {
-            is Exchange.Alive -> first.token
-            else -> {
-                logoutAt(account, baseUrl, handed)
-                return false
-            }
-        }
-        repeat(END_ROUNDS) {
-            logoutAt(account, baseUrl, current)
-            when (val check = exchange(baseUrl, current)) {
-                Exchange.Gone -> return true
-                is Exchange.Alive -> current = check.token
-                Exchange.Unknown -> return false
-            }
-        }
-        return false
-    }
-
-    private sealed interface Exchange {
-        /** The server refused the token: its session no longer exists. */
-        data object Gone : Exchange
-        class Alive(val token: String) : Exchange {
-            override fun toString() = "Alive"
-        }
-        /** No answer, or one that says nothing about the session. */
-        data object Unknown : Exchange
-    }
-
-    private suspend fun exchange(baseUrl: HttpUrl, token: String): Exchange = try {
-        loginClient.refresh(baseUrl, token).user.refreshToken?.let { Exchange.Alive(it) } ?: Exchange.Unknown
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: HttpException) {
-        if (e.code() == 401 || e.code() == 403) Exchange.Gone else Exchange.Unknown
-    } catch (_: Exception) {
-        Exchange.Unknown
-    }
+    private suspend fun endSession(account: Account, baseUrl: HttpUrl, handed: String): Boolean =
+        signIn.endHandedOver(baseUrl, handed) { token -> logoutAt(account, baseUrl, token) }
 
     /** After a failure: a new scan, since the TV shows a new code (spec E16). */
     fun again() {
@@ -310,36 +260,17 @@ class TvHandoverViewModel(
         _step.value = TvHandoverStep.Intro()
     }
 
-    private sealed interface SignIn {
-        class Ok(val response: LoginResponse) : SignIn {
-            override fun toString() = "Ok"
-        }
-        data class Error(val error: TvHandoverError) : SignIn
-    }
-
-    /** One login at [baseUrl]. The password is taken out of [password] here, so nothing holds it after this returns. */
-    private suspend fun signIn(account: Account, baseUrl: HttpUrl, password: OneShot): SignIn {
-        val request = LoginRequest(account.username, password.take() ?: return SignIn.Error(TvHandoverError.FAILED))
-        return try {
-            SignIn.Ok(loginClient.login(baseUrl, request))
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: HttpException) {
-            // The server answered: a wrong password, or another error at the one address there is.
-            SignIn.Error(if (e.code() == 401 || e.code() == 403) TvHandoverError.WRONG_PASSWORD else TvHandoverError.SERVER_ERROR)
-        } catch (e: Exception) {
-            SignIn.Error(if (e.isCertificateFailure()) TvHandoverError.CERTIFICATE else TvHandoverError.SERVER_UNREACHABLE)
-        }
+    private fun SignIn.Result.Failed.error(): TvHandoverError = when {
+        reason == SignIn.Reason.WRONG_LOGIN -> TvHandoverError.WRONG_PASSWORD
+        reason == SignIn.Reason.CERTIFICATE -> TvHandoverError.CERTIFICATE
+        // The server answered with another error, at the one address there is.
+        answered -> TvHandoverError.SERVER_ERROR
+        else -> TvHandoverError.SERVER_UNREACHABLE
     }
 
     /** The account's two addresses as the setup form writes them: the very text the TV will get. */
     private fun Account.servers(): Pair<String?, String?> =
         addresses.local?.let(ServerQr::plain) to addresses.public?.let(ServerQr::plain)
-
-    private companion object {
-        /** Logout-and-check rounds before the page says the session may be open. */
-        const val END_ROUNDS = 3
-    }
 
     /** Holds the typed password until the one login that uses it; a second [take] gets nothing. */
     private class OneShot(private var value: String?) {

@@ -9,6 +9,7 @@ import io.wolftown.lauschig.account.AccountStore
 import io.wolftown.lauschig.catalog.Catalog
 import io.wolftown.lauschig.connection.CONNECTION_ANSWER_WAIT_MS
 import io.wolftown.lauschig.connection.awaitConnectionAnswer
+import io.wolftown.lauschig.covers.CoverPathCache
 import io.wolftown.lauschig.db.dao.CatalogDao
 import io.wolftown.lauschig.db.dao.LibraryDao
 import io.wolftown.lauschig.db.dao.ProgressDao
@@ -25,7 +26,6 @@ import io.wolftown.lauschig.stats.StatsPeriod
 import io.wolftown.lauschig.stats.StatsSessions
 import io.wolftown.lauschig.stats.YearReview
 import io.wolftown.lauschig.sync.ListeningSessionSync
-import io.wolftown.lauschig.ui.common.CoverPathCache
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers

@@ -1,11 +1,11 @@
 package io.wolftown.lauschig.net
 
+import io.wolftown.lauschig.account.AbsLoginClient
 import io.wolftown.lauschig.account.Account
 import io.wolftown.lauschig.account.tlsKey
 import io.wolftown.lauschig.connection.OkHttpReachabilityProbe
 import io.wolftown.lauschig.connection.ServerAddresses
 import io.wolftown.lauschig.external.AudibleClient
-import io.wolftown.lauschig.ui.setup.AbsLoginClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOf

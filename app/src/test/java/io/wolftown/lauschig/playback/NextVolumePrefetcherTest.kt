@@ -9,8 +9,7 @@ import io.wolftown.lauschig.account.AccountStore
 import io.wolftown.lauschig.connection.ServerAddresses
 import io.wolftown.lauschig.db.LauschigDatabase
 import io.wolftown.lauschig.db.entities.ItemEntity
-import io.wolftown.lauschig.download.DownloadManager
-import io.wolftown.lauschig.download.DownloadProgress
+import io.wolftown.lauschig.download.IdleDownloads
 import io.wolftown.lauschig.net.FakeAccountStore
 import io.wolftown.lauschig.settings.AppSettings
 import io.wolftown.lauschig.settings.NextVolumeMode
@@ -20,9 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -42,21 +39,10 @@ class NextVolumePrefetcherTest {
     private val b = "bbbbbbbbbbbbbbbb"
     private fun account(id: String) = Account(id, "u", "n", false, ServerAddresses(null, null), emptySet())
 
-    private val player = object : PlayerController {
-        override val state = MutableStateFlow(PlayerUiState())
-        override fun play(serverId: String, itemId: String, startSec: Double?) {}
-        override fun togglePlayPause() {}
-        override fun pause() {}
-        override fun seekBy(deltaSec: Int) {}
-        override fun seekTo(globalSec: Double) {}
-        override fun seekToChapter(index: Int) {}
-        override fun setSpeed(speed: Float) {}
-    }
+    private val player = IdlePlayer()
     private val queued = mutableListOf<String>()
-    private val downloads = object : DownloadManager {
+    private val downloads = object : IdleDownloads() {
         override suspend fun enqueue(serverId: String, itemId: String, network: NetworkType?) { queued += "$serverId:$itemId" }
-        override suspend fun cancel(serverId: String, itemId: String, deleteFiles: Boolean) {}
-        override fun observe(serverId: String, itemId: String): Flow<DownloadProgress?> = flowOf(null)
     }
 
     @After fun tearDown() = db.close()

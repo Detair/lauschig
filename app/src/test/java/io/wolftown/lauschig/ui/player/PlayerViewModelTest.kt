@@ -1,11 +1,11 @@
 package io.wolftown.lauschig.ui.player
 
+import io.wolftown.lauschig.playback.IdlePlayer
 import org.junit.Assert.assertTrue
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.flow.MutableSharedFlow
 import io.wolftown.lauschig.TestViewModels
-import io.wolftown.lauschig.playback.PlayerController
 import io.wolftown.lauschig.playback.PlayerUiState
 import io.wolftown.lauschig.ui.detail.ChapterRow
 import kotlinx.coroutines.Dispatchers
@@ -22,12 +22,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
 
-private class RecordingPlayer : PlayerController {
-    override val state = MutableStateFlow(PlayerUiState())
+private class RecordingPlayer : IdlePlayer() {
     val calls = mutableListOf<String>()
     override fun play(serverId: String, itemId: String, startSec: Double?) { calls += "play" }
     override fun togglePlayPause() { calls += "toggle" }
-    override fun pause() {}
     override fun seekBy(deltaSec: Int) { calls += "seekBy:$deltaSec" }
     override fun seekTo(globalSec: Double) { calls += "seekTo:$globalSec" }
     override fun seekToChapter(index: Int) { calls += "chapter:$index" }

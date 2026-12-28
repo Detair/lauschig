@@ -166,10 +166,7 @@ class PlaybackComfort(
         onTitleActivity(k.serverId, k.itemId)
     }
 
-    private fun MediaItem.key(): Key? {
-        val extras = mediaMetadata.extras ?: return null
-        return Key(extras.getString(MediaItemFactory.EXTRA_SERVER_ID) ?: return null, extras.getString(MediaItemFactory.EXTRA_ITEM_ID) ?: return null)
-    }
+    private fun MediaItem.key(): Key? = playableKey()?.let { (serverId, itemId) -> Key(serverId, itemId) }
 
     private companion object {
         const val SAVE_DELAY_MS = 600L

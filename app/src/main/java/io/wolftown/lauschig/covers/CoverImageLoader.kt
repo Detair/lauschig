@@ -1,4 +1,4 @@
-package io.wolftown.lauschig.ui.common
+package io.wolftown.lauschig.covers
 
 import android.content.Context
 import androidx.lifecycle.Lifecycle
@@ -10,7 +10,6 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import io.wolftown.lauschig.net.ApiProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -24,7 +23,7 @@ import okio.Path.Companion.toOkioPath
 
 /**
  * Coil's network requests: the guarded client without credentials, so plain HTTP still only goes to a server the signed-in
- * account confirmed. Nothing Coil loads needs a token. The server's covers ([coverModel]) are public, like its author images,
+ * account confirmed. Nothing Coil loads needs a token. The server's covers (`coverModel`) are public, like its author images,
  * from the oldest server this app works with on: `Auth.ignorePatterns` in Audiobookshelf 2.26.0 (commit 264ae928), and checked
  * on 2.37.1. The rest are third-party images (Audible's). So a tile cannot send anyone's token, also not the next account's in
  * the moments around a profile switch.
@@ -81,8 +80,8 @@ fun deleteLegacyCoverCaches(context: Context) {
     for (name in LEGACY_COVER_CACHE_DIRS) runCatching { context.cacheDir.resolve(name).deleteRecursively() }
 }
 
-fun newCoverImageLoader(context: Context, api: ApiProvider): ImageLoader {
-    val calls = GuardedCallFactory(api, CoroutineScope(SupervisorJob() + Dispatchers.Default), processStarted())
+fun newCoverImageLoader(context: Context, api: ApiProvider, scope: CoroutineScope): ImageLoader {
+    val calls = GuardedCallFactory(api, scope, processStarted())
     return ImageLoader.Builder(context)
         .components { add(OkHttpNetworkFetcherFactory(callFactory = { calls })) }
         .diskCache { newCoverDiskCache(context) }

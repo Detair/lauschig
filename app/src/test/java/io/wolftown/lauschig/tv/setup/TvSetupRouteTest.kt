@@ -12,6 +12,14 @@ import io.wolftown.lauschig.absapi.auth.LoginResponse
 import io.wolftown.lauschig.absapi.auth.StatusResponse
 import io.wolftown.lauschig.account.Account
 import io.wolftown.lauschig.account.AccountSignOut
+import io.wolftown.lauschig.account.LoginClient
+import io.wolftown.lauschig.account.OidcCallback
+import io.wolftown.lauschig.account.OidcCallbackBus
+import io.wolftown.lauschig.account.OidcException
+import io.wolftown.lauschig.account.OidcFlowContext
+import io.wolftown.lauschig.account.OidcResult
+import io.wolftown.lauschig.account.OidcSignIn
+import io.wolftown.lauschig.account.OidcStart
 import io.wolftown.lauschig.account.SignOutCheck
 import io.wolftown.lauschig.account.SignOutResult
 import io.wolftown.lauschig.connection.NetworkInfo
@@ -24,14 +32,6 @@ import io.wolftown.lauschig.tvsetup.HomeNetwork
 import io.wolftown.lauschig.tvsetup.PhoneHandover
 import io.wolftown.lauschig.tvsetup.TvSetupCode
 import io.wolftown.lauschig.ui.nav.SetupMode
-import io.wolftown.lauschig.ui.setup.LoginClient
-import io.wolftown.lauschig.ui.setup.OidcCallback
-import io.wolftown.lauschig.ui.setup.OidcCallbackBus
-import io.wolftown.lauschig.ui.setup.OidcException
-import io.wolftown.lauschig.ui.setup.OidcFlowContext
-import io.wolftown.lauschig.ui.setup.OidcResult
-import io.wolftown.lauschig.ui.setup.OidcSignIn
-import io.wolftown.lauschig.ui.setup.OidcStart
 import io.wolftown.lauschig.ui.setup.SetupViewModel
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -82,7 +82,6 @@ private class NoSignOut : AccountSignOut {
     override suspend fun check(): SignOutCheck? = null
     override suspend fun downloadBytes(): Long = 0
     override suspend fun execute(keepDownloads: Boolean, shownUnsynced: Int?): SignOutResult = error("not here")
-    override suspend fun switchTo(next: Account, accessToken: String, refreshToken: String) = error("not here")
     override suspend fun signIn(next: Account, accessToken: String, refreshToken: String) = error("not here")
 }
 

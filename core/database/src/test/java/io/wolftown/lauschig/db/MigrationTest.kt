@@ -218,7 +218,7 @@ class MigrationTest {
             assertEquals(1, room.bookmarkDao().observeForKey("s", "a").first().size)
             room.queueDao().add("s", "a", 1)
             assertEquals(listOf("a"), room.queueDao().entries("s").map { it.itemKey })
-            assertEquals(emptyList<Any>(), room.historyDao().observeForKey("s", "a").first())
+            assertEquals(emptyList<Any>(), room.historyDao().observeForKeySince("s", "a", 0).first())
             assertEquals(emptyList<Any>(), room.collectionDao().observeByKind("s", io.wolftown.lauschig.db.entities.CollectionKind.PLAYLIST).first())
         } finally {
             room.close()
@@ -280,7 +280,7 @@ class MigrationTest {
         try {
             assertEquals(12.5, room.progressDao().get("s", "a")!!.currentTimeSec, 0.0)
             assertEquals(listOf("sess"), room.sessionDao().observeAll("s").first().map { it.id })
-            assertEquals(listOf("h"), room.historyDao().observeForKey("s", "a").first().map { it.id })
+            assertEquals(listOf("h"), room.historyDao().observeForKeySince("s", "a", 0).first().map { it.id })
             val dao = room.listeningSessionDao()
             assertEquals(emptyList<Any>(), dao.observeAll("s").first())
             dao.upsertAll(listOf(io.wolftown.lauschig.db.entities.ListeningSessionEntity("s", "x", "a", "T", null, 1, 2, 30.0, 100.0, 40.0)))
@@ -378,7 +378,7 @@ class MigrationTest {
         try {
             assertEquals(12.5, room.progressDao().get("s", "a")!!.currentTimeSec, 0.0)
             assertEquals(listOf("sess"), room.sessionDao().observeAll("s").first().map { it.id })
-            assertEquals("Web", room.historyDao().observeForKey("s", "a").first().single().deviceName)
+            assertEquals("Web", room.historyDao().observeForKeySince("s", "a", 0).first().single().deviceName)
             val old = room.listeningSessionDao().observeAll("s").first().single()
             assertEquals(30.0, old.timeListeningSec, 0.0)
             assertEquals(null, old.startTimeSec)

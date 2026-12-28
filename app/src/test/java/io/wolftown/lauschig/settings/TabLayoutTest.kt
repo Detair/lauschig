@@ -1,9 +1,10 @@
-package io.wolftown.lauschig.ui.nav
+package io.wolftown.lauschig.settings
 
-import io.wolftown.lauschig.ui.TopLevelTab.Discover
-import io.wolftown.lauschig.ui.TopLevelTab.Library
-import io.wolftown.lauschig.ui.TopLevelTab.Search
-import io.wolftown.lauschig.ui.TopLevelTab.Start
+import io.wolftown.lauschig.settings.TopLevelTab.Discover
+import io.wolftown.lauschig.settings.TopLevelTab.Library
+import io.wolftown.lauschig.settings.TopLevelTab.Search
+import io.wolftown.lauschig.settings.TopLevelTab.Start
+import io.wolftown.lauschig.ui.nav.route
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

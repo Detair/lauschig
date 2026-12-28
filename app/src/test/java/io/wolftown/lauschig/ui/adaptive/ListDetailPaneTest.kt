@@ -27,9 +27,9 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import androidx.window.core.layout.WindowSizeClass
 import io.wolftown.lauschig.connection.ConnectionState
+import io.wolftown.lauschig.settings.TopLevelTab
 import io.wolftown.lauschig.ui.AppScaffold
 import io.wolftown.lauschig.ui.LauschigTheme
-import io.wolftown.lauschig.ui.TopLevelTab
 import io.wolftown.lauschig.ui.nav.Browse
 import io.wolftown.lauschig.ui.nav.BrowseKind
 import io.wolftown.lauschig.ui.nav.Discover

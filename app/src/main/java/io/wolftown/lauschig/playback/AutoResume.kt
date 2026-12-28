@@ -1,6 +1,5 @@
 package io.wolftown.lauschig.playback
 
-import io.wolftown.lauschig.local.DeviceLibrary
 import android.content.Context
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo

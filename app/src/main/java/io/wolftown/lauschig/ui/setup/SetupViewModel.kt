@@ -5,20 +5,26 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
-import io.wolftown.lauschig.absapi.auth.AbsUser
 import io.wolftown.lauschig.absapi.auth.LoginRequest
 import io.wolftown.lauschig.absapi.auth.LoginResponse
 import io.wolftown.lauschig.absapi.auth.StatusResponse
 import io.wolftown.lauschig.account.Account
 import io.wolftown.lauschig.account.AccountSignOut
 import io.wolftown.lauschig.account.AccountStore
+import io.wolftown.lauschig.account.LoginClient
+import io.wolftown.lauschig.account.OidcCallback
+import io.wolftown.lauschig.account.OidcCallbackBus
+import io.wolftown.lauschig.account.OidcException
+import io.wolftown.lauschig.account.OidcFlowContext
+import io.wolftown.lauschig.account.OidcSignIn
+import io.wolftown.lauschig.account.OidcStart
 import io.wolftown.lauschig.account.ServerLogout
+import io.wolftown.lauschig.account.SignIn
 import io.wolftown.lauschig.account.cleartextKey
 import io.wolftown.lauschig.account.tlsKey
 import io.wolftown.lauschig.connection.LocalAddressRule
 import io.wolftown.lauschig.connection.LocalAddressUse
 import io.wolftown.lauschig.diagnostics.Log
-import io.wolftown.lauschig.net.isCertificateFailure
 import io.wolftown.lauschig.connection.NetworkInfo
 import io.wolftown.lauschig.connection.ServerAddresses
 import io.wolftown.lauschig.serverqr.ServerQr
@@ -48,10 +54,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import retrofit2.HttpException
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
-import java.io.IOException
 
 enum class SetupError {
     INVALID_ADDRESS, UNREACHABLE, WRONG_LOGIN, SERVER_TOO_OLD, SAVE_FAILED, SSO_REDIRECT_NOT_ALLOWED, SSO_FAILED, UNLOCK_OTHER_ACCOUNT,
@@ -208,7 +212,7 @@ fun setupUnlockTarget(savedState: SavedStateHandle): String? = savedState.toRout
 @HiltViewModel
 class SetupViewModel(
     private val accounts: AccountStore,
-    private val loginClient: LoginClient,
+    loginClient: LoginClient,
     private val network: NetworkInfo,
     private val sync: SyncTrigger,
     private val oidc: OidcSignIn,
@@ -237,6 +241,8 @@ class SetupViewModel(
         setupUnlockTarget(savedState), operations::unlock, { account, refresh -> logout.logoutProfile(account, refresh) },
         { Log.i(TAG, it) }, rule, settings::setLocalNetworkAsked,
     )
+
+    private val signIn = SignIn(loginClient)
 
     private val _state = MutableStateFlow(SetupUiState(addProfile = mode == SetupMode.ADD_PROFILE, unlockServerId = unlockTarget))
     val state: StateFlow<SetupUiState> = _state.asStateFlow()
@@ -499,12 +505,14 @@ class SetupViewModel(
             val problems = mutableSetOf<ServerCheck>()
             var check: ServerCheck? = null
             for (url in urls) {
-                when (val answer = statusOf(s, url)) {
-                    is StatusAnswer.Found -> {
+                when (val answer = signIn.probe(url, acceptInsecure = s.insecureTls)) {
+                    is SignIn.Probe.Found -> {
                         status = answer.status
                         check = if (url.isHttps) ServerCheck.FOUND else ServerCheck.FOUND_UNENCRYPTED
                     }
-                    is StatusAnswer.Problem -> problems += answer.check
+                    SignIn.Probe.Certificate -> problems += ServerCheck.CERTIFICATE
+                    SignIn.Probe.OtherAnswer -> problems += ServerCheck.OTHER_ANSWER
+                    SignIn.Probe.NoAnswer -> problems += ServerCheck.NO_ANSWER
                 }
                 if (status != null) break
             }
@@ -528,64 +536,9 @@ class SetupViewModel(
         }
     }
 
-    /**
-     * `GET /status` at [url], strictly first. Only a refused certificate at an https address, with the switch on, asks again
-     * with the exception for that one server.
-     */
-    private suspend fun statusOf(s: SetupUiState, url: HttpUrl): StatusAnswer = try {
-        loginClient.status(url).answer()
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        if (s.insecureTls && url.isHttps && e.isCertificateFailure()) {
-            try {
-                loginClient.status(url, setOf(url.tlsKey())).answer()
-            } catch (e2: CancellationException) {
-                throw e2
-            } catch (e2: Exception) {
-                StatusAnswer.Problem(problemOf(e2))
-            }
-        } else {
-            StatusAnswer.Problem(if (url.isHttps && e.isCertificateFailure()) ServerCheck.CERTIFICATE else problemOf(e))
-        }
-    }
-
-    private sealed interface StatusAnswer {
-        class Found(val status: StatusResponse) : StatusAnswer
-        class Problem(val check: ServerCheck) : StatusAnswer
-    }
-
-    /** Any JSON object reads as a status; only Audiobookshelf's says a version or how to sign in. */
-    private fun StatusResponse.answer(): StatusAnswer =
-        if (serverVersion != null || authMethods.isNotEmpty()) StatusAnswer.Found(this) else StatusAnswer.Problem(ServerCheck.OTHER_ANSWER)
-
-    private fun problemOf(e: Exception): ServerCheck = if (e is IOException) ServerCheck.NO_ANSWER else ServerCheck.OTHER_ANSWER
-
-    /**
-     * With the switch on: the https addresses of [urls] that need the exception. Each is asked strictly first (`GET /status`
-     * without it). One that passes stays checked, also in the sign-in itself. One whose certificate is refused needs it. One
-     * that does not answer at all cannot be decided now; the person switched the exception on on purpose, so it gets it.
-     * Nor can one that is not used here ([leftOut]): it is not asked at all, unless another address is the same server, whose
-     * answer then counts. With the switch off: none.
-     */
-    private suspend fun neededInsecureTls(s: SetupUiState, urls: List<HttpUrl>, leftOut: HttpUrl?): Set<String> {
-        if (!s.insecureTls) return emptySet()
-        // Removes it once: the other address may be the same one.
-        val used = (if (leftOut == null) urls else urls - leftOut).filter { it.isHttps }
-        val undecided = leftOut?.takeIf { it.isHttps }?.tlsKey()?.takeIf { key -> used.none { it.tlsKey() == key } }
-        return used.filter { url ->
-            try {
-                loginClient.status(url)
-                false
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: HttpException) {
-                false // the server answered over a strictly checked connection
-            } catch (_: Exception) {
-                true // the certificate was refused, or no answer
-            }
-        }.map { it.tlsKey() }.toSet() + setOfNotNull(undecided)
-    }
+    /** The servers of this sign-in with the certificate exception: none while the switch is off. */
+    private suspend fun insecureTls(s: SetupUiState, local: HttpUrl?, public: HttpUrl?, here: HttpUrl?): Set<String> =
+        if (s.insecureTls) signIn.neededInsecureTls(listOfNotNull(local, public), leftOut = local.takeIf { here == null }) else emptySet()
 
     /** SSO button: asks the server for the identity provider's page (public address first), the screen then opens it. */
     fun loginWithSso() {
@@ -604,7 +557,7 @@ class SetupViewModel(
             _state.update { it.copy(error = null) }
             val use = rule.use(s.addresses(local, public))
             val here = local.takeIf { use == LocalAddressUse.USED }
-            val insecure = neededInsecureTls(s, listOfNotNull(local, public), leftOut = local.takeIf { here == null })
+            val insecure = insecureTls(s, local, public, here)
             val flow = OidcFlowContext(
                 local = local?.toString(), public = public?.toString(),
                 ssidBinding = s.ssidBinding, currentSsid = s.currentSsid, keptSsids = s.keptSsids,
@@ -614,7 +567,7 @@ class SetupViewModel(
                 insecureTls = insecure,
             )
             var failure = SetupError.UNREACHABLE
-            for (url in inOrder(listOfNotNull(public, here), insecure)) {
+            for (url in signIn.inOrder(listOfNotNull(public, here), insecure)) {
                 when (val r = oidc.start(url, flow)) {
                     is OidcStart.Launch -> {
                         _state.update { it.copy(ssoLaunchUrl = r.url) }
@@ -719,43 +672,23 @@ class SetupViewModel(
         val request = LoginRequest(s.username.trim(), s.password)
         val use = rule.use(s.addresses(local, public))
         val here = local.takeIf { use == LocalAddressUse.USED }
-        val insecure = neededInsecureTls(s, listOfNotNull(local, public), leftOut = local.takeIf { here == null })
-        val urls = inOrder(listOfNotNull(here, public), insecure)
-        var failure = SetupError.UNREACHABLE
-        // The first thing a server said counts more than that another address did not answer.
-        fun note(error: SetupError) { if (failure == SetupError.UNREACHABLE) failure = error }
-        for (url in urls) {
-            try {
-                complete(s, local, public, loginClient.login(url, request, insecure), insecure)?.let(::fail)
-                return
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: HttpException) {
-                val refused = e.code() == 401 || e.code() == 403
-                if (refused && e.isFinal(url, urls, insecure)) return fail(SetupError.WRONG_LOGIN)
-                note(if (refused) SetupError.WRONG_LOGIN else e.toSetupError(url))
-            } catch (e: IOException) {
-                // A refused certificate says so, unless another address answered; with the switch on it stays "unreachable".
-                if (url.isHttps && !s.insecureTls && e.isCertificateFailure()) note(SetupError.CERTIFICATE)
-            } catch (_: Exception) {
-                note(SetupError.NOT_AUDIOBOOKSHELF) // an answer that cannot be read
-            }
+        val insecure = insecureTls(s, local, public, here)
+        when (val r = signIn.withPassword(listOfNotNull(here, public), request, insecure, exceptionOn = s.insecureTls)) {
+            is SignIn.Result.SignedIn -> complete(s, local, public, r.response, insecure)?.let(::fail)
+            is SignIn.Result.Failed -> fail(r.reason.error().orLeftOut(use))
         }
-        fail(failure.orLeftOut(use))
     }
 
-    /**
-     * Refused credentials are final from a server that has proven itself, and at the last address; otherwise the next one has
-     * its say. A 403 may also come from a proxy in front of the server.
-     */
-    private fun HttpException.isFinal(url: HttpUrl, urls: List<HttpUrl>, insecure: Set<String>) =
-        url == urls.last() || (code() == 401 && url.isProven(insecure))
-
-    private fun HttpUrl.isProven(insecure: Set<String>) = isHttps && tlsKey() !in insecure
-
-    /** Where a sign-in goes first: a checked https address, then one with the certificate exception, then http. */
-    private fun inOrder(urls: List<HttpUrl>, insecure: Set<String>): List<HttpUrl> =
-        urls.sortedBy { if (it.isProven(insecure)) 0 else if (it.isHttps) 1 else 2 }
+    private fun SignIn.Reason.error(): SetupError = when (this) {
+        SignIn.Reason.WRONG_LOGIN -> SetupError.WRONG_LOGIN
+        SignIn.Reason.CERTIFICATE -> SetupError.CERTIFICATE
+        SignIn.Reason.REDIRECT_TO_HTTPS -> SetupError.REDIRECT_TO_HTTPS
+        SignIn.Reason.REDIRECT -> SetupError.REDIRECT
+        SignIn.Reason.TOO_MANY_TRIES -> SetupError.TOO_MANY_TRIES
+        SignIn.Reason.SERVER_ERROR -> SetupError.SERVER_ERROR
+        SignIn.Reason.NOT_AUDIOBOOKSHELF -> SetupError.NOT_AUDIOBOOKSHELF
+        SignIn.Reason.UNREACHABLE -> SetupError.UNREACHABLE
+    }
 
     /** Nothing answered, and the local address was not even tried: then that is what to say. */
     private fun SetupError.orLeftOut(use: LocalAddressUse): SetupError = if (this != SetupError.UNREACHABLE) this else when (use) {
@@ -764,18 +697,6 @@ class SetupViewModel(
         LocalAddressUse.WIFI_UNKNOWN -> SetupError.LOCAL_WIFI_UNKNOWN
         LocalAddressUse.MOBILE_DATA -> SetupError.LOCAL_ON_MOBILE_DATA
         LocalAddressUse.NOT_ALLOWED -> SetupError.LOCAL_NOT_ALLOWED
-    }
-
-    /** An error status other than refused credentials, from the server at [url]. */
-    private fun HttpException.toSetupError(url: HttpUrl): SetupError = when (code()) {
-        // Not followed ([AbsLoginClient]), but worth saying where it leads.
-        in 300..399 -> {
-            val target = response()?.headers()?.get("Location")?.let(url::resolve)
-            if (!url.isHttps && target?.isHttps == true) SetupError.REDIRECT_TO_HTTPS else SetupError.REDIRECT
-        }
-        429 -> SetupError.TOO_MANY_TRIES
-        in 500..599 -> SetupError.SERVER_ERROR
-        else -> SetupError.NOT_AUDIOBOOKSHELF
     }
 
     /**
@@ -801,42 +722,27 @@ class SetupViewModel(
         val public = handover.public?.let { it.toHttpUrlOrNull() ?: return HandoverReply.FAILED }
         if (local == null && public == null) return HandoverReply.FAILED
         val here = local.takeIf { rule.use(ServerAddresses(local, public)) == LocalAddressUse.USED }
-        val urls = inOrder(listOfNotNull(here, public), insecure = emptySet())
-        var refused = false
-        for (url in urls) {
-            val response = try {
-                // Never with the certificate exception: a handover must not switch the check off (E3).
-                loginClient.refresh(url, handover.refresh)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: HttpException) {
-                if (e.code() == 401 || e.code() == 403) {
-                    refused = true
-                    if (e.isFinal(url, urls, insecure = emptySet())) return HandoverReply.SIGN_IN_REFUSED
-                }
-                continue
-            } catch (_: Exception) {
-                continue
-            }
-            // No SSID binding: the TV cannot read the Wi-Fi's name, and the handover carries none.
-            // Nor the certificate exception: whatever the form's switch says, a handover never brings it (E3).
-            val form = s.copy(ssidBinding = false, keptSsids = emptySet(), currentSsid = null, insecureTls = false)
-            val error = try {
-                complete(form, local, public, response, insecure = emptySet())
-            } catch (e: CancellationException) {
-                // Saving switches the active account, and on the TV the old account's pages go at once, the caller's scope
-                // with them. The account is in once `done` is set (inside the save), and the phone must hear so.
-                if (_state.value.done) return HandoverReply.SIGNED_IN
-                endUnusedSession(form, local, public, response)
-                throw e
-            }
-            // Nothing between `done` (set in complete) and this answer may suspend: the page leaves at once, and the
-            // listener writes what this returns even when its scope is cancelled right after.
-            if (error == null) return HandoverReply.SIGNED_IN
-            endUnusedSession(form, local, public, response)
-            return HandoverReply.FAILED
+        val response = when (val r = signIn.withHandedOver(listOfNotNull(here, public), handover.refresh)) {
+            is SignIn.Result.SignedIn -> r.response
+            is SignIn.Result.Failed -> return if (r.reason == SignIn.Reason.WRONG_LOGIN) HandoverReply.SIGN_IN_REFUSED else HandoverReply.SERVER_UNREACHABLE
         }
-        return if (refused) HandoverReply.SIGN_IN_REFUSED else HandoverReply.SERVER_UNREACHABLE
+        // No SSID binding: the TV cannot read the Wi-Fi's name, and the handover carries none.
+        // Nor the certificate exception: whatever the form's switch says, a handover never brings it (E3).
+        val form = s.copy(ssidBinding = false, keptSsids = emptySet(), currentSsid = null, insecureTls = false)
+        val error = try {
+            complete(form, local, public, response, insecure = emptySet())
+        } catch (e: CancellationException) {
+            // Saving switches the active account, and on the TV the old account's pages go at once, the caller's scope
+            // with them. The account is in once `done` is set (inside the save), and the phone must hear so.
+            if (_state.value.done) return HandoverReply.SIGNED_IN
+            endUnusedSession(form, local, public, response)
+            throw e
+        }
+        // Nothing between `done` (set in complete) and this answer may suspend: the page leaves at once, and the
+        // listener writes what this returns even when its scope is cancelled right after.
+        if (error == null) return HandoverReply.SIGNED_IN
+        endUnusedSession(form, local, public, response)
+        return HandoverReply.FAILED
     }
 
     /**
@@ -847,7 +753,7 @@ class SetupViewModel(
         val refresh = response.user.refreshToken ?: return
         withContext(NonCancellable) {
             try {
-                endSession(accountFor(s, local, public, response.user, insecure = emptySet()), refresh)
+                endSession(signIn.accountFor(s.addresses(local, public), response.user, insecure = emptySet()), refresh)
             } catch (_: Exception) {
             }
         }
@@ -862,7 +768,7 @@ class SetupViewModel(
         val access = user.accessToken
         val refresh = user.refreshToken
         if (access == null || refresh == null) return SetupError.SERVER_TOO_OLD
-        val account = accountFor(s, local, public, user, insecure)
+        val account = signIn.accountFor(s.addresses(local, public), user, insecure)
         // The way of a forgotten PIN: exactly this account, on the addresses it has. Anyone else changes nothing.
         if (s.unlockServerId != null && account.serverId != s.unlockServerId) {
             withContext(NonCancellable) { endSession(account, refresh) }
@@ -897,20 +803,6 @@ class SetupViewModel(
         // No host, no address: only that the exception is on.
         if (saved && account.allowInsecureTls.isNotEmpty()) diagnostics("signed in with the certificate exception on: certificates of its https servers are not checked")
         return if (saved) null else SetupError.SAVE_FAILED
-    }
-
-    /** [insecure]: the servers that need the certificate exception, as decided for this sign-in ([neededInsecureTls]). */
-    private fun accountFor(s: SetupUiState, local: HttpUrl?, public: HttpUrl?, user: AbsUser, insecure: Set<String>): Account {
-        val addresses = s.addresses(local, public)
-        return Account(
-            serverId = Account.computeServerId(addresses, user.id),
-            userId = user.id,
-            username = user.username,
-            isAdmin = user.type == "admin" || user.type == "root",
-            addresses = addresses,
-            allowCleartext = listOfNotNull(local, public).filter { !it.isHttps }.map { it.cleartextKey() }.toSet(),
-            allowInsecureTls = insecure,
-        )
     }
 
     private fun fail(error: SetupError) {

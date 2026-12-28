@@ -56,9 +56,6 @@ interface PlayerController {
     /** Seeks to the absolute book-wide position [globalSec] (clamped to the book). */
     fun seekTo(globalSec: Double)
 
-    /** Seeks the loaded title to [globalSec] and plays from there. Does nothing when no title is loaded in the player. */
-    fun seekToAndPlay(globalSec: Double) = seekTo(globalSec)
-
     /**
      * Plays [itemId] of [serverId] from exactly [startSec] (log entries, bookmarks): seeks when the player really holds
      * that title, otherwise starts it there. A title that is only shown (after the service stopped, on a profile's return,

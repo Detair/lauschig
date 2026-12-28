@@ -1,4 +1,4 @@
-package io.wolftown.lauschig.ui.setup
+package io.wolftown.lauschig.account
 
 import android.content.Context
 import android.net.Uri
@@ -17,8 +17,6 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import io.wolftown.lauschig.absapi.AbsJson
 import io.wolftown.lauschig.absapi.auth.LoginResponse
-import io.wolftown.lauschig.account.TokenCipher
-import io.wolftown.lauschig.account.cleartextKey
 import io.wolftown.lauschig.net.CleartextNotConfirmedException
 import io.wolftown.lauschig.net.acceptingInsecureTls
 import kotlinx.coroutines.CancellationException

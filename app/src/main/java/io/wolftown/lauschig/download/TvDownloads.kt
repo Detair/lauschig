@@ -3,8 +3,8 @@ package io.wolftown.lauschig.download
 import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.wolftown.lauschig.db.dao.DownloadDao
+import io.wolftown.lauschig.device.isTelevision
 import io.wolftown.lauschig.diagnostics.Log
-import io.wolftown.lauschig.tv.isTelevision
 import javax.inject.Inject
 
 /**

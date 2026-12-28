@@ -1,4 +1,4 @@
-package io.wolftown.lauschig.ui.setup
+package io.wolftown.lauschig.account
 
 import io.wolftown.lauschig.absapi.auth.LoginRequest
 import kotlinx.coroutines.runBlocking

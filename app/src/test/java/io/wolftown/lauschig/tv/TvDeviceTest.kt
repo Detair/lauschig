@@ -3,6 +3,8 @@ package io.wolftown.lauschig.tv
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import io.wolftown.lauschig.MainActivity
+import io.wolftown.lauschig.device.isTelevision
+import io.wolftown.lauschig.playerScreenIntent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

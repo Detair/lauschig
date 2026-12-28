@@ -1,6 +1,6 @@
 package io.wolftown.lauschig.widget
 
-import io.wolftown.lauschig.auto.CoverRef
+import io.wolftown.lauschig.covers.CoverRef
 import io.wolftown.lauschig.playback.PlayableKey
 
 /**

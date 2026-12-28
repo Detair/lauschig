@@ -1,5 +1,7 @@
 package io.wolftown.lauschig.download
 
+import io.wolftown.lauschig.scope.guardedScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import android.content.Context
 import androidx.room.Room
@@ -33,7 +35,7 @@ class DownloadManagerTest {
         db = Room.inMemoryDatabaseBuilder(ctx, LauschigDatabase::class.java).allowMainThreadQueries().build()
         WorkManagerTestInitHelper.initializeTestWorkManager(ctx)
         val files = DownloadFiles(File(ctx.cacheDir, "dm-test-${System.nanoTime()}"), db.audioFileDao())
-        mgr = DefaultDownloadManager(ctx, db.downloadDao(), db.audioFileDao(), files, DownloadSettings(ctx))
+        mgr = DefaultDownloadManager(ctx, db.downloadDao(), db.audioFileDao(), files, DownloadSettings(ctx), guardedScope(Dispatchers.Default))
     }
 
     @After fun tearDown() = db.close()

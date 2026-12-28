@@ -86,10 +86,7 @@ class MediaControllerFacade @Inject constructor(@ApplicationContext private val 
         )
     }
 
-    override fun currentKey(): Pair<String, String>? {
-        val extras = controller?.currentMediaItem?.mediaMetadata?.extras ?: return null
-        return (extras.getString(MediaItemFactory.EXTRA_SERVER_ID) ?: return null) to (extras.getString(MediaItemFactory.EXTRA_ITEM_ID) ?: return null)
-    }
+    override fun currentKey(): Pair<String, String>? = controller?.currentMediaItem?.playableKey()
 
     override fun hasMedia() = controller?.let { it.isConnected && it.mediaItemCount > 0 } == true
     override fun setOnError(onError: (Int) -> Unit) { this.onError = onError }

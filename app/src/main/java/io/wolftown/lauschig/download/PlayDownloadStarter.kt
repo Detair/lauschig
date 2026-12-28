@@ -10,19 +10,20 @@ import io.wolftown.lauschig.db.dao.EpisodeDao
 import io.wolftown.lauschig.db.dao.ItemDao
 import io.wolftown.lauschig.db.entities.DownloadEntity
 import io.wolftown.lauschig.db.entities.DownloadState
+import io.wolftown.lauschig.device.isTelevision
 import io.wolftown.lauschig.playback.loadPlayable
+import io.wolftown.lauschig.scope.ApplicationScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import io.wolftown.lauschig.sync.UnmeteredNetwork
-import io.wolftown.lauschig.tv.isTelevision
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.plus
 
 /**
  * Downloads a title in the background when playing it started a stream ("download on play"). On Wi-Fi it is queued
@@ -53,6 +54,7 @@ class PlayDownloadStarter(
         episodeDao: EpisodeDao,
         downloads: DownloadManager,
         prompts: DownloadPrompts,
+        @ApplicationScope scope: CoroutineScope,
     ) : this(
         // A television has no downloads: nothing there shows, stops or deletes them.
         enabled = if (context.isTelevision()) flowOf(false) else settings.downloadOnPlay,
@@ -65,7 +67,7 @@ class PlayDownloadStarter(
         },
         downloads = downloads,
         prompts = prompts,
-        scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+        scope = scope + Dispatchers.IO,
     )
 
     /** Fire-and-forget entry for the player (main thread). */

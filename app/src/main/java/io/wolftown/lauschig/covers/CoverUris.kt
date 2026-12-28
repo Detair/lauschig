@@ -1,6 +1,7 @@
-package io.wolftown.lauschig.auto
+package io.wolftown.lauschig.covers
 
 import android.net.Uri
+import io.wolftown.lauschig.auto.CoverProvider
 import io.wolftown.lauschig.local.DeviceLibrary
 
 /** The cover of a playable [key] (a book, an episode: the podcast's cover, a device title) in [version]. */

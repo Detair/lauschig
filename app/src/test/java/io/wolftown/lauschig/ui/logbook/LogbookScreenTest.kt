@@ -10,7 +10,6 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performSemanticsAction
 import io.wolftown.lauschig.db.entities.ListenLogEntity
 import io.wolftown.lauschig.history.LogbookEntry
 import io.wolftown.lauschig.history.LogbookItem

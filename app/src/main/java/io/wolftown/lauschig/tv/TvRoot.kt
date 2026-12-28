@@ -24,7 +24,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.MaterialTheme
@@ -34,6 +34,7 @@ import io.wolftown.lauschig.AppPages
 import io.wolftown.lauschig.MainActivity
 import io.wolftown.lauschig.connection.ConnectionState
 import io.wolftown.lauschig.links.VoiceRequest
+import io.wolftown.lauschig.playback.TvSession
 import io.wolftown.lauschig.tv.profiles.TvNoticeDialog
 import io.wolftown.lauschig.ui.profiles.profileOutcomeText
 import io.wolftown.lauschig.tv.nav.TvNavHost

@@ -1,4 +1,4 @@
-package io.wolftown.lauschig.tv
+package io.wolftown.lauschig.playback
 
 import io.wolftown.lauschig.account.Account
 import io.wolftown.lauschig.account.FakeProfileLocks

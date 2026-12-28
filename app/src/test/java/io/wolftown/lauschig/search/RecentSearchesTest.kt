@@ -1,4 +1,4 @@
-package io.wolftown.lauschig.ui.search
+package io.wolftown.lauschig.search
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.edit

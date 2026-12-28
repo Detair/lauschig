@@ -74,14 +74,14 @@ class MainViewModelTest {
     }
 
     @Test fun startDestination_isTheChosenStartTab() {
-        val layout = io.wolftown.lauschig.ui.nav.TabLayout.DEFAULT.withStart(io.wolftown.lauschig.ui.TopLevelTab.Library)
+        val layout = io.wolftown.lauschig.settings.TabLayout.DEFAULT.withStart(io.wolftown.lauschig.settings.TopLevelTab.Library)
         val vm = viewModels.own(MainViewModel(signedIn(), tabLayoutSource = kotlinx.coroutines.flow.flowOf(layout)))
         assertEquals(io.wolftown.lauschig.ui.nav.Library, vm.startDestination.value)
         assertEquals(layout, vm.tabLayout.value)
     }
 
     @Test fun startDestination_withoutAccount_isSetup_whateverTheLayout() {
-        val layout = io.wolftown.lauschig.ui.nav.TabLayout.DEFAULT.withStart(io.wolftown.lauschig.ui.TopLevelTab.Search)
+        val layout = io.wolftown.lauschig.settings.TabLayout.DEFAULT.withStart(io.wolftown.lauschig.settings.TopLevelTab.Search)
         assertEquals(Setup(), viewModels.own(MainViewModel(FakeAccountStore(), tabLayoutSource = kotlinx.coroutines.flow.flowOf(layout))).startDestination.value)
     }
 
@@ -91,17 +91,17 @@ class MainViewModelTest {
     }
 
     @Test fun startDestination_staysFixed_whenTheLayoutChangesLater() {
-        val source = kotlinx.coroutines.flow.MutableStateFlow(io.wolftown.lauschig.ui.nav.TabLayout.DEFAULT)
+        val source = kotlinx.coroutines.flow.MutableStateFlow(io.wolftown.lauschig.settings.TabLayout.DEFAULT)
         val vm = viewModels.own(MainViewModel(signedIn(), tabLayoutSource = source))
         assertEquals(Start, vm.startDestination.value)
-        source.value = io.wolftown.lauschig.ui.nav.TabLayout.DEFAULT.withStart(io.wolftown.lauschig.ui.TopLevelTab.Discover)
+        source.value = io.wolftown.lauschig.settings.TabLayout.DEFAULT.withStart(io.wolftown.lauschig.settings.TopLevelTab.Discover)
         assertEquals(Start, vm.startDestination.value) // used on the next cold start
-        assertEquals(io.wolftown.lauschig.ui.TopLevelTab.Discover, vm.tabLayout.value.start) // the bar follows at once
+        assertEquals(io.wolftown.lauschig.settings.TopLevelTab.Discover, vm.tabLayout.value.start) // the bar follows at once
     }
 
     @Test fun continueOnStart_runsAlsoWithAnotherStartScreen() {
         var runs = 0
-        val layout = io.wolftown.lauschig.ui.nav.TabLayout.DEFAULT.withStart(io.wolftown.lauschig.ui.TopLevelTab.Library)
+        val layout = io.wolftown.lauschig.settings.TabLayout.DEFAULT.withStart(io.wolftown.lauschig.settings.TopLevelTab.Library)
         val vm = viewModels.own(MainViewModel(signedIn(), tabLayoutSource = kotlinx.coroutines.flow.flowOf(layout)) { runs++ })
         assertEquals(io.wolftown.lauschig.ui.nav.Library, vm.startDestination.value)
         vm.continueOnLauncherStart()
@@ -112,7 +112,7 @@ class MainViewModelTest {
         val store = signedIn()
         val vm = viewModels.own(MainViewModel(store))
         assertEquals(true, vm.signedIn.value)
-        kotlinx.coroutines.runBlocking { store.clear(keepDownloads = true) }
+        kotlinx.coroutines.runBlocking { store.clear() }
         assertEquals(false, vm.signedIn.value)
         assertEquals(Setup(), vm.startDestination.value) // the sign-in, with new pages (AccountPages)
         kotlinx.coroutines.runBlocking { store.save(store.acc.value ?: Account("s2", "u", "n", false, io.wolftown.lauschig.connection.ServerAddresses(null, null), emptySet()), "a", "r") }
@@ -122,7 +122,7 @@ class MainViewModelTest {
     private fun account(id: String) = Account(id, "u-$id", "n-$id", false, io.wolftown.lauschig.connection.ServerAddresses(null, null), emptySet())
 
     @Test fun pages_belongToTheActiveAccount_aSwitchMeansNewPagesOnTheStartTab() {
-        val layout = io.wolftown.lauschig.ui.nav.TabLayout.DEFAULT.withStart(io.wolftown.lauschig.ui.TopLevelTab.Library)
+        val layout = io.wolftown.lauschig.settings.TabLayout.DEFAULT.withStart(io.wolftown.lauschig.settings.TopLevelTab.Library)
         val store = FakeAccountStore().apply {
             acc.value = account("a")
             aside.value = listOf(FakeAccountStore.Aside(account("b"), "acc", "ref", false))
@@ -145,7 +145,7 @@ class MainViewModelTest {
     @Test fun pages_signedOut_theSignIn_thenTheChosenStartTab() {
         val store = signedIn()
         val vm = viewModels.own(MainViewModel(store))
-        kotlinx.coroutines.runBlocking { store.clear(keepDownloads = false) }
+        kotlinx.coroutines.runBlocking { store.clear() }
         assertEquals(AppPages(null, Setup()), vm.pages.value)
         kotlinx.coroutines.runBlocking { store.save(account("b"), "a", "r") }
         assertEquals(AppPages("b", Start), vm.pages.value)
@@ -170,7 +170,7 @@ class MainViewModelTest {
     @Test fun pages_signingOutWithAnotherProfileLeft_thePicker_noAutomaticSwitch() {
         val store = withSaved(account("a"))
         val vm = viewModels.own(MainViewModel(store))
-        kotlinx.coroutines.runBlocking { store.clear(keepDownloads = true) }
+        kotlinx.coroutines.runBlocking { store.clear() }
         assertEquals(AppPages(null, io.wolftown.lauschig.ui.nav.ProfilePicker), vm.pages.value)
         assertEquals(null, store.acc.value)
     }
@@ -203,7 +203,7 @@ class MainViewModelTest {
     @Test fun theWelcome_onlyAtTheStart_notAfterASignOut() {
         val store = signedIn()
         val vm = viewModels.own(MainViewModel(store, welcomeDue = { true }))
-        kotlinx.coroutines.runBlocking { store.clear(keepDownloads = false) }
+        kotlinx.coroutines.runBlocking { store.clear() }
         assertEquals(Setup(), vm.pages.value!!.start)
     }
 

@@ -1,5 +1,6 @@
 package io.wolftown.lauschig.playback
 
+import io.wolftown.lauschig.scope.MainScope
 import android.content.Context
 import android.hardware.Sensor
 import android.hardware.SensorEvent
@@ -8,9 +9,7 @@ import android.hardware.SensorManager
 import android.os.SystemClock
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import io.wolftown.lauschig.settings.PlaybackSettings
 import kotlinx.coroutines.flow.Flow
@@ -82,8 +81,9 @@ class SleepTimer(
         @ApplicationContext context: Context,
         chime: AudioTrackChime,
         settings: PlaybackSettings,
+        @MainScope scope: CoroutineScope,
     ) : this(
-        player, shakes, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate), onExtended = { vibrate(context) },
+        player, shakes, scope, onExtended = { vibrate(context) },
         chime = chime, chimeEnabled = settings.sleepChime,
     )
 

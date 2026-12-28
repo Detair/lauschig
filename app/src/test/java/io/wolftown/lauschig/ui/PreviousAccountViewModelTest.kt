@@ -67,7 +67,7 @@ class PreviousAccountViewModelTest {
         signIn(a, "fabian")
         val vm = vm()
         // Sign-out with "keep", then the same account signs in again in the same process.
-        runBlocking { kept.put(KeptAccount(a, "fabian", "abs.example.org")); accounts.clear(true) }
+        runBlocking { kept.put(KeptAccount(a, "fabian", "abs.example.org")); accounts.clear() }
         signIn(a, "fabian")
         assertNull(vm.question.value)
         assertEquals(emptyList<KeptAccount>(), kept.list.value)
@@ -92,7 +92,7 @@ class PreviousAccountViewModelTest {
         vm.keep()
         assertNull(vm.question.value)
         assertEquals(listOf(KeptAccount(a, "fabian", "abs.example.org", asked = true)), kept.list.value)
-        runBlocking { accounts.clear(true) }
+        runBlocking { accounts.clear() }
         signIn(c, "lukas")
         assertNull(vm.question.value)
         assertEquals(emptyList<String>(), purged)

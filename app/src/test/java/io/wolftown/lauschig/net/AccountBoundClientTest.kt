@@ -117,7 +117,7 @@ class AccountBoundClientTest {
 
     @Test fun afterASignOut_aRequestOfTheAccount_isNotSent() {
         val made = signedInClient(x.url("/"))
-        runBlocking { store.clear(keepDownloads = false) }
+        runBlocking { store.clear() }
         assertTrue(runCatching { get(made, x) }.exceptionOrNull() is IOException)
         assertEquals(0, x.requestCount)
     }

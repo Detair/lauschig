@@ -23,6 +23,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.tv.material3.Text
 import io.wolftown.lauschig.AppPages
 import io.wolftown.lauschig.MainActivity
+import io.wolftown.lauschig.playback.TV_SESSION_AWAY_MS
+import io.wolftown.lauschig.playback.TvSession
 import io.wolftown.lauschig.tv.nav.TvPlayer
 import io.wolftown.lauschig.tv.nav.TvHome
 import io.wolftown.lauschig.tv.nav.TvProfiles

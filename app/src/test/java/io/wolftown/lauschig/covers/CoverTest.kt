@@ -1,6 +1,9 @@
-package io.wolftown.lauschig.auto
+package io.wolftown.lauschig.covers
 
 import android.net.Uri
+import io.wolftown.lauschig.auto.CoverPipe
+import io.wolftown.lauschig.auto.CoverSink
+import io.wolftown.lauschig.auto.PipeSink
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals

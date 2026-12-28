@@ -119,7 +119,7 @@ class Phase3bDaoTest {
         h.replaceForKey(s, "a", listOf(row("1", "a"), row("2", "a")))
         h.replaceForKey(s, "b", listOf(row("3", "b")))
         h.replaceForKey(s, "a", listOf(row("4", "a")))
-        assertEquals(listOf("4"), h.observeForKey(s, "a").first().map { it.id })
-        assertEquals(listOf("3"), h.observeForKey(s, "b").first().map { it.id })
+        assertEquals(listOf("4"), h.observeForKeySince(s, "a", 0).first().map { it.id })
+        assertEquals(listOf("3"), h.observeForKeySince(s, "b", 0).first().map { it.id })
     }
 }

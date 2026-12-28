@@ -18,7 +18,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -28,13 +27,12 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import io.wolftown.lauschig.connection.ConnectionState
-import io.wolftown.lauschig.playback.PlayerController
+import io.wolftown.lauschig.playback.IdlePlayer
 import io.wolftown.lauschig.playback.PlayerUiState
+import io.wolftown.lauschig.settings.TopLevelTab
 import io.wolftown.lauschig.sync.PositionJump
 import io.wolftown.lauschig.sync.PositionJumpBus
 import io.wolftown.lauschig.ui.common.PositionJumpSnackbar
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -46,18 +44,13 @@ import org.robolectric.annotation.Config
 
 private val ONLINE = ConnectionState.Online("https://abs.example/".toHttpUrl(), ConnectionState.Via.PUBLIC)
 
-private class FakePlayer(initial: PlayerUiState = PlayerUiState()) : PlayerController {
-    override val state = MutableStateFlow(initial)
+private class FakePlayer(initial: PlayerUiState = PlayerUiState()) : IdlePlayer(initial) {
     val seeks = mutableListOf<Int>()
     val plays = mutableListOf<Triple<String, String, Double?>>()
     override fun play(serverId: String, itemId: String, startSec: Double?) { plays += Triple(serverId, itemId, startSec) }
-    override fun togglePlayPause() {}
-    override fun pause() {}
     override fun seekBy(deltaSec: Int) { seeks += deltaSec }
     val absSeeks = mutableListOf<Double>()
     override fun seekTo(globalSec: Double) { absSeeks += globalSec }
-    override fun seekToChapter(index: Int) {}
-    override fun setSpeed(speed: Float) {}
 }
 
 @RunWith(RobolectricTestRunner::class)

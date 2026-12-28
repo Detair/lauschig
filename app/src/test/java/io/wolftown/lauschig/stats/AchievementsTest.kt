@@ -63,7 +63,7 @@ class AchievementsTest {
         )
         assertEquals(28, Achievements.TOTAL_TIERS)
         // A progress line for every one that counts towards something; "Stufe x von y" only with more than one tier.
-        assertEquals(setOf(Achievement.NIGHT_OWL, Achievement.EARLY_BIRD, Achievement.ONE_GO), Achievement.entries.filterNot { it.tiered }.toSet())
+        assertEquals(setOf(Achievement.NIGHT_OWL, Achievement.EARLY_BIRD, Achievement.ONE_GO), Achievement.entries.filter { it.measure == AchievementMeasure.NONE }.toSet())
         assertEquals(setOf(Achievement.HOURS, Achievement.STREAK, Achievement.BOOKS, Achievement.SERIES), Achievement.entries.filter { it.leveled }.toSet())
         assertEquals(Achievement.NIGHT_OWL, Achievement.byId("night_owl"))
         assertNull(Achievement.byId("gone"))

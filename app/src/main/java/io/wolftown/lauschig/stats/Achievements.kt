@@ -57,9 +57,6 @@ enum class Achievement(val id: String, val tiers: List<Double>, val measure: Ach
     GENRES("genres", listOf(5.0), AchievementMeasure.GENRES),
     ;
 
-    /** Counts towards a threshold and shows its progress (all but the three single events). */
-    val tiered: Boolean get() = measure != AchievementMeasure.NONE
-
     /** More than one tier: the card says which one („Stufe 2 von 5“). */
     val leveled: Boolean get() = tiers.size > 1
 

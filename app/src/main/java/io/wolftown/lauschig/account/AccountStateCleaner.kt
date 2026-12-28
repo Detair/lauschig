@@ -6,13 +6,12 @@ import androidx.core.app.NotificationManagerCompat
 import coil3.SingletonImageLoader
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.wolftown.lauschig.cleanup.CleanupReminderWorker
+import io.wolftown.lauschig.covers.deleteLegacyCoverCaches
 import io.wolftown.lauschig.diagnostics.DiagnosticLog
 import io.wolftown.lauschig.diagnostics.DiagnosticReport
 import io.wolftown.lauschig.download.DownloadPrompts
 import io.wolftown.lauschig.rmab.RmabRepository
-import io.wolftown.lauschig.ui.common.deleteLegacyCoverCaches
-import io.wolftown.lauschig.ui.search.RecentSearches
-import io.wolftown.lauschig.ui.setup.OidcSignIn
+import io.wolftown.lauschig.search.RecentSearches
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -26,7 +25,7 @@ import javax.inject.Inject
  *   kept download's cover is a file in its download directory), the cleanup reminder (it names the account's titles), the
  *   diagnostic log and what this process holds in memory about the account.
  * - [setAside], a profile switch: the same, but the account's own protection, Audible answer, RMAB connection and searches wait for its return, and
- *   the covers on disk stay. Their keys are the cover URLs, without any token ([io.wolftown.lauschig.ui.common.coverModel]),
+ *   the covers on disk stay. Their keys are the cover URLs, without any token (`coverModel`),
  *   and the next account only asks for the titles of its own rows; back on the account its covers are there at once.
  * - [forget], a saved profile is removed while another account is active: its protection, Audible answer, connection and searches, and like at a
  *   sign-out the image caches (the active account fetches its own covers again; they cannot be told apart by account).

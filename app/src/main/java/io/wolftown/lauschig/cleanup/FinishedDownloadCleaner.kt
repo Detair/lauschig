@@ -169,7 +169,7 @@ class FinishedDownloadCleaner(
         h.picked,
     )
 
-    /** Seam for tests: how many passes ran. */
+    /** Seam for tests: how many passes are over (done, failed or cut short by a change). */
     @Volatile internal var passes = 0
         private set
 
@@ -285,8 +285,16 @@ class FinishedDownloadCleaner(
     private suspend fun pass(
         sid: String, rows: List<FinishedDownload>, finished: Set<String>, mode: AutoDeleteMode, kept: Set<String>, hold: PlayerHold,
         departures: Departures,
-    ): PassResult {
+    ): PassResult = try {
+        decideAndDelete(sid, rows, finished, mode, kept, hold, departures)
+    } finally {
         passes++
+    }
+
+    private suspend fun decideAndDelete(
+        sid: String, rows: List<FinishedDownload>, finished: Set<String>, mode: AutoDeleteMode, kept: Set<String>, hold: PlayerHold,
+        departures: Departures,
+    ): PassResult {
         val seenAt = seen.reconcile(sid, finished, clock())
         if (mode == AutoDeleteMode.NEVER || rows.isEmpty()) return PassResult(emptyList(), null)
         val now = clock()

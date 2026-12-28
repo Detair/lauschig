@@ -41,10 +41,10 @@ class FakeAccountStore : AccountStore {
         else aside.value = aside.value.map { if (it.account.serverId == serverId) it.copy(reauth = true) else it }
     }
     /** The flag of the last [clear], null if it was never called. */
-    var clearedKeeping: Boolean? = null
+    var cleared = false
     /** Called on [clear] (tests that record the order of a sign-out). */
     var onClear: () -> Unit = {}
-    override suspend fun clear(keepDownloads: Boolean) { onClear(); acc.value = null; access = null; refresh = null; clearedKeeping = keepDownloads }
+    override suspend fun clear() { onClear(); acc.value = null; access = null; refresh = null; cleared = true }
 
     private fun active(): Aside? = acc.value?.let { Aside(it, access, refresh, reauth.value) }
 

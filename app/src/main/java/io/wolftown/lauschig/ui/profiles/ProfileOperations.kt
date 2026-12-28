@@ -4,10 +4,9 @@ import io.wolftown.lauschig.account.Account
 import io.wolftown.lauschig.account.ProfileLocks
 import io.wolftown.lauschig.account.ProfileSwitch
 import io.wolftown.lauschig.diagnostics.Log
+import io.wolftown.lauschig.scope.ApplicationScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -43,7 +42,7 @@ class ProfileOperations(
     /** Takes the protection off a profile. */
     private val removeProtection: suspend (serverId: String) -> Unit = {},
 ) {
-    @Inject constructor(profiles: ProfileSwitch, locks: ProfileLocks) : this(profiles, CoroutineScope(SupervisorJob() + Dispatchers.Default), locks::remove)
+    @Inject constructor(profiles: ProfileSwitch, locks: ProfileLocks, @ApplicationScope scope: CoroutineScope) : this(profiles, scope, locks::remove)
 
     private val _running = MutableStateFlow<ProfileWork?>(null)
     val running: StateFlow<ProfileWork?> = _running.asStateFlow()
