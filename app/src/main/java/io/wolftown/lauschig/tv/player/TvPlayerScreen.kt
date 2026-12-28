@@ -1,5 +1,6 @@
 package io.wolftown.lauschig.tv.player
 
+import kotlinx.coroutines.flow.Flow
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -18,9 +19,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.runtime.Composable
@@ -53,10 +54,16 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.tv.material3.Button
+import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Text
 import io.wolftown.lauschig.R
 import io.wolftown.lauschig.playback.SleepMode
@@ -68,6 +75,9 @@ import io.wolftown.lauschig.tv.common.TvMessage
 import io.wolftown.lauschig.tv.common.requestFocusWhenPlaced
 import io.wolftown.lauschig.tv.rememberTvSettings
 import io.wolftown.lauschig.ui.common.CoverArt
+import io.wolftown.lauschig.ui.common.ItemActionsViewModel
+import io.wolftown.lauschig.db.entities.ItemEntity
+import kotlinx.coroutines.flow.map
 import io.wolftown.lauschig.ui.common.LocalServerBaseUrl
 import io.wolftown.lauschig.ui.common.coverModel
 import io.wolftown.lauschig.ui.detail.formatClock
@@ -81,6 +91,8 @@ internal const val TAG_STAGE = "tvPlayerStage"
 internal const val TAG_SCREEN_OFF = "tvPlayerScreenOff"
 internal const val TAG_EXTEND_HINT = "tvPlayerExtendHint"
 internal const val TAG_PROGRESS = "tvPlayerProgress"
+internal const val TAG_NEXT_VOLUME = "tvPlayerNextVolume"
+internal const val TAG_AGAIN = "tvPlayerAgain"
 
 /** Not playing for this long is a pause, which brings the picture back; shorter is buffering. */
 internal const val PAUSE_WAKES_MS = 3_000L
@@ -105,11 +117,16 @@ fun TvPlayerRoute(
     onBack: () -> Unit,
     viewModel: PlayerViewModel = hiltViewModel(),
     comfort: ComfortViewModel = hiltViewModel(),
+    actions: ItemActionsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val comfortState by comfort.state.collectAsStateWithLifecycle()
     val settings = rememberTvSettings()
     val screenOffMinutes by settings.screenOffMinutes.collectAsStateWithLifecycle(TvSettingsStore.DEFAULT_SCREEN_OFF_MINUTES)
+    val itemId = state.itemId
+    val progress by remember(itemId) { actions.progressState(itemId) }.collectAsStateWithLifecycle(null)
+    val nextRead = rememberNextVolume(itemId, actions::nextVolume)
+    val next = nextRead?.volume
     TvPlayerScreen(
         state = state,
         sleep = comfortState.sleep,
@@ -121,8 +138,38 @@ fun TvPlayerRoute(
         onSleep = { mode -> if (mode == null) comfort.cancelSleep() else comfort.startSleep(mode) },
         onExtendSleep = comfort::extendSleep,
         onBack = onBack,
+        atEnd = isAtEnd(state, finished = progress?.isFinished == true),
+        nextVolume = next?.let { n ->
+            n.seriesSequence?.let { stringResource(R.string.finished_next_volume, it, n.title) } ?: stringResource(R.string.finished_next, n.title)
+        },
+        nextVolumeRead = nextRead != null,
+        onNextVolume = { next?.let { actions.play(it.id) } },
+        onAgain = { itemId?.let(actions::playFromStart) },
     )
 }
+
+/** The volume after [of], as read; null within: there is none. */
+internal class NextVolume(val of: String?, val volume: ItemEntity?)
+
+/**
+ * The volume after [itemId], null until it has been read. While the page opens there is no title yet, and "nothing follows" for
+ * that one must not count for the title that comes next: a collected state keeps its last value when its flow changes.
+ */
+@Composable
+internal fun rememberNextVolume(itemId: String?, lookUp: (String?) -> Flow<ItemEntity?>): NextVolume? {
+    val read by remember(itemId) { lookUp(itemId).map { NextVolume(itemId, it) } }.collectAsStateWithLifecycle(null)
+    return read?.takeIf { it.of == itemId }
+}
+
+/**
+ * The title was heard to its end and stopped there. A [finished] one may stop a little before the length the server names, as
+ * that is an estimate for some files; without the mark only the very end counts.
+ */
+internal fun isAtEnd(state: PlayerScreenState, finished: Boolean): Boolean =
+    !state.isPlaying && !state.isLoading && state.chapterDurationSec > 0 && state.bookRemainingSec <= (if (finished) FINISHED_SLACK_SEC else END_SLACK_SEC)
+
+private const val END_SLACK_SEC = 1.0
+private const val FINISHED_SLACK_SEC = 30.0
 
 /**
  * The player (TV spec: "Player"): a large cover, title, author, the chapter with its progress and times, the book's time
@@ -134,6 +181,9 @@ fun TvPlayerRoute(
  * 0 never. A pause of more than [PAUSE_WAKES_MS] brings it back too (buffering does not), and the TV's own screen saver may
  * then take over: the app never holds the screen awake (TV spec E7). Coming back to the page (after HOME) starts the wait
  * again on a lit page.
+ *
+ * At the end of the title ([atEnd]) it says so and offers the next volume of the series ([nextVolume], its label) and to hear
+ * this one again.
  *
  * Nothing loaded: a hint, and [onBack] to leave.
  */
@@ -149,10 +199,16 @@ fun TvPlayerScreen(
     onSleep: (SleepMode?) -> Unit,
     onExtendSleep: () -> Unit,
     onBack: () -> Unit = {},
+    atEnd: Boolean = false,
+    nextVolume: String? = null,
+    /** False while [nextVolume] is still being looked up: the buttons wait for it, as the focus goes to the first one. */
+    nextVolumeRead: Boolean = true,
+    onNextVolume: () -> Unit = {},
+    onAgain: () -> Unit = {},
 ) {
     if (state.opening) return TvMessage(stringResource(R.string.tv_loading))
     if (state.itemId == null) {
-        TvMessage(stringResource(R.string.tv_player_nothing), stringResource(R.string.tv_back), onBack)
+        TvMessage(stringResource(R.string.tv_player_nothing), stringResource(R.string.tv_back), onAction = onBack)
         return
     }
     var screenOff by remember { mutableStateOf(false) }
@@ -215,7 +271,11 @@ fun TvPlayerScreen(
                 true
             },
     ) {
-        if (screenOff) ScreenOff() else Player(state, sleep, sleepEnding, onToggle, onSeekBy, onChapter, onSpeed, onSleep, onExtendSleep)
+        if (screenOff) ScreenOff() else Player(
+            state, sleep, sleepEnding, onToggle, onSeekBy, onChapter, onSpeed, onSleep, onExtendSleep,
+            // Not while a queued title is just taking over: the buttons would come and go.
+            atEnd, endActions = atEnd && paused && nextVolumeRead, nextVolume, onNextVolume, onAgain,
+        )
     }
 }
 
@@ -238,7 +298,13 @@ private fun Player(
     onSpeed: (Float) -> Unit,
     onSleep: (SleepMode?) -> Unit,
     onExtendSleep: () -> Unit,
+    atEnd: Boolean,
+    endActions: Boolean,
+    nextVolume: String?,
+    onNextVolume: () -> Unit,
+    onAgain: () -> Unit,
 ) {
+    val endButton = remember { FocusRequester() }
     val stage = remember { FocusRequester() }
     val firstControl = remember { FocusRequester() }
     val chaptersButton = remember { FocusRequester() }
@@ -275,6 +341,13 @@ private fun Player(
         panel = TvPlayerPanel.None
         stage.requestFocusWhenPlaced()
     }
+    // Heard to the end: what comes next is the thing to choose now, so the bar and any list make way for it.
+    LaunchedEffect(endActions) {
+        if (!endActions) return@LaunchedEffect
+        controls = false
+        panel = TvPlayerPanel.None
+        endButton.requestFocusWhenPlaced()
+    }
     // Another title without chapters: their list has nothing left to show.
     LaunchedEffect(hasChapters) { if (!hasChapters && panel == TvPlayerPanel.Chapters) panel = TvPlayerPanel.None }
     // The bar's focused button went (the "Chapters" button of a title without chapters): Compose hands the focus to the stage
@@ -283,12 +356,18 @@ private fun Player(
         if (stageFocused && controls && panel == TvPlayerPanel.None) firstControl.requestFocusWhenPlaced()
     }
     // The focused element went with nothing around it to take the focus (a list that closed by itself): it would be on
-    // nothing. Given a few frames first, as closing a list moves the focus back to its button by itself.
-    LaunchedEffect(pageHasFocus) {
-        if (pageHasFocus) return@LaunchedEffect
+    // nothing. Given a few frames first, as closing a list moves the focus back to its button by itself. Only while the page is
+    // on top: one that is fading out has given the focus to the next page and would take it along when it goes.
+    val onTop = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value == Lifecycle.State.RESUMED
+    LaunchedEffect(pageHasFocus, onTop) {
+        if (pageHasFocus || !onTop) return@LaunchedEffect
         repeat(FOCUS_SETTLE_FRAMES) { withFrameNanos { } }
         if (pageHasFocus) return@LaunchedEffect
-        if (controls && panel == TvPlayerPanel.None) firstControl.requestFocusWhenPlaced() else stage.requestFocusWhenPlaced()
+        when {
+            controls && panel == TvPlayerPanel.None -> firstControl.requestFocusWhenPlaced()
+            endActions -> endButton.requestFocusWhenPlaced()
+            else -> stage.requestFocusWhenPlaced()
+        }
     }
     BackHandler(enabled = panel != TvPlayerPanel.None) { closePanel() }
     BackHandler(enabled = controls && panel == TvPlayerPanel.None) { hideControls() }
@@ -315,11 +394,14 @@ private fun Player(
                             }
                         }
                         // Holding OK or down acts once.
-                        TvPlayerAction.Toggle -> if (!repeat) onToggle()
+                        TvPlayerAction.Toggle -> if (!repeat) { if (atEnd) onAgain() else onToggle() }
                         TvPlayerAction.ExtendSleep -> if (!repeat) onExtendSleep()
                         TvPlayerAction.ShowControls -> if (!repeat) {
-                            controls = true
-                            scope.launch { firstControl.requestFocusWhenPlaced() }
+                            if (endActions) endButton.requestFocus()
+                            else {
+                                controls = true
+                                scope.launch { firstControl.requestFocusWhenPlaced() }
+                            }
                         }
                         TvPlayerAction.Wake -> Unit
                     }
@@ -329,7 +411,7 @@ private fun Player(
                 .testTag(TAG_STAGE)
                 .padding(horizontal = TvDimens.overscanHorizontal, vertical = TvDimens.overscanVertical),
         ) {
-            Stage(state, sleep, sleepEnding, Modifier.weight(1f))
+            Stage(state, sleep, sleepEnding, atEnd, Modifier.weight(1f))
             if (controls) {
                 TvControlBar(
                     speed = state.speed,
@@ -348,6 +430,16 @@ private fun Player(
                             if (event.type == KeyEventType.KeyDown) hideControls()
                             true
                         },
+                )
+            } else if (endActions) {
+                EndActions(
+                    nextVolume, onNextVolume, onAgain, first = endButton,
+                    // Up to the stage, where left goes back a little.
+                    modifier = Modifier.padding(top = 24.dp).onPreviewKeyEvent { event ->
+                        if (event.key != Key.DirectionUp) return@onPreviewKeyEvent false
+                        if (event.type == KeyEventType.KeyDown) stage.requestFocus()
+                        true
+                    },
                 )
             } else {
                 Text(
@@ -378,9 +470,28 @@ private fun Player(
     }
 }
 
+/** After the end: on with the series, or this title once more. */
+@Composable
+private fun EndActions(nextVolume: String?, onNextVolume: () -> Unit, onAgain: () -> Unit, first: FocusRequester, modifier: Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+        if (nextVolume != null) {
+            Button(
+                onClick = onNextVolume,
+                modifier = Modifier.weight(1f, fill = false).focusRequester(first).testTag(TAG_NEXT_VOLUME),
+                colors = ButtonDefaults.colors(containerColor = scheme.primary, contentColor = scheme.onPrimary),
+            ) { Text(nextVolume, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        }
+        OutlinedButton(
+            onClick = onAgain,
+            modifier = Modifier.then(if (nextVolume == null) Modifier.focusRequester(first) else Modifier).testTag(TAG_AGAIN),
+        ) { Text(stringResource(R.string.detail_listen_again), maxLines = 1) }
+    }
+}
+
 /** What the stage shows: the cover on the left, on the right what plays and where it stands. */
 @Composable
-private fun Stage(state: PlayerScreenState, sleep: SleepTimerUi?, sleepEnding: Boolean, modifier: Modifier) {
+private fun Stage(state: PlayerScreenState, sleep: SleepTimerUi?, sleepEnding: Boolean, atEnd: Boolean, modifier: Modifier) {
     val scheme = MaterialTheme.colorScheme
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(48.dp), verticalAlignment = Alignment.CenterVertically) {
         // As on the phone: a server cover only once this title's version is known, so it is not requested twice.
@@ -412,23 +523,39 @@ private fun Stage(state: PlayerScreenState, sleep: SleepTimerUi?, sleepEnding: B
                     style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant,
                 )
             }
-            Status(state, sleep, sleepEnding)
+            Status(state, sleep, sleepEnding, atEnd)
         }
     }
 }
 
-/** Playing or paused (what OK does next), loading, an error, the sleep timer and, at its end, how to extend it. */
+/** What went wrong, with the title it is about when that is another one than the page shows. */
 @Composable
-private fun Status(state: PlayerScreenState, sleep: SleepTimerUi?, sleepEnding: Boolean) {
+private fun errorText(error: Int, title: String?): String =
+    if (title == null) stringResource(error) else stringResource(R.string.tv_player_other_title_error, title, stringResource(error))
+
+/** Playing or paused (what OK does next), heard to the end, loading, an error, the sleep timer and, at its end, how to extend it. */
+@Composable
+private fun Status(state: PlayerScreenState, sleep: SleepTimerUi?, sleepEnding: Boolean, atEnd: Boolean) {
     val scheme = MaterialTheme.colorScheme
     Row(Modifier.padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        val label = stringResource(if (state.isPlaying) R.string.tv_player_playing else R.string.tv_player_paused)
+        val label = stringResource(
+            when {
+                state.isPlaying -> R.string.tv_player_playing
+                atEnd -> R.string.finished_title
+                else -> R.string.tv_player_paused
+            },
+        )
         Icon(
-            if (state.isPlaying) Icons.Rounded.PlayArrow else Icons.Rounded.Pause, contentDescription = null,
+            when {
+                state.isPlaying -> Icons.Rounded.PlayArrow
+                atEnd -> Icons.Rounded.CheckCircle
+                else -> Icons.Rounded.Pause
+            },
+            contentDescription = null,
             modifier = Modifier.size(28.dp).semantics { contentDescription = label },
         )
         when {
-            state.error != null -> Text(stringResource(state.error), style = MaterialTheme.typography.bodyLarge, color = scheme.error)
+            state.error != null -> Text(errorText(state.error, state.errorTitle), style = MaterialTheme.typography.bodyLarge, color = scheme.error)
             state.isLoading -> Text(stringResource(R.string.player_loading), style = MaterialTheme.typography.bodyLarge)
             !state.isPlaying -> Text(label, style = MaterialTheme.typography.bodyLarge)
         }

@@ -24,6 +24,7 @@ class CarStartsTest {
     private var last: CarNode.Title? = null
     private var loaded: CarNode.Title? = null
     private var account: String? = s
+    private var locked = false
 
     private val starts = CarStarts(
         resolveTitle = { sid, key, rewind -> resolved += Triple(sid, key, rewind); result },
@@ -32,6 +33,7 @@ class CarStartsTest {
         accountServer = { account },
         current = { loaded },
         pick = { picked += it },
+        locked = { locked },
     )
     private val picked = mutableListOf<String>()
 
@@ -190,5 +192,19 @@ class CarStartsTest {
     @Test fun aSignOutWhileResolving_saysSignedOut() = runTest {
         last = CarNode.Title(s, "b")
         assertEquals(CarStarts.Outcome.Failed(CarStarts.Reason.SIGNED_OUT), startsWhereTheAccountChangesWhileResolving(null).forResumption())
+    }
+
+    /** A television before "who is listening?" is answered: the last title of a profile with a PIN stays silent. */
+    @Test fun locked_nothingStarts() = runTest {
+        locked = true
+        last = CarNode.Title(s, "last")
+        found = last
+        assertEquals(CarStarts.Outcome.Failed(CarStarts.Reason.LOCKED), starts.forResumption())
+        assertEquals(CarStarts.Outcome.Failed(CarStarts.Reason.LOCKED), starts.forRequest(listOf(bySearch("last")), 0))
+        assertEquals(CarStarts.Outcome.Failed(CarStarts.Reason.LOCKED), starts.forRequest(listOf(byId("title/$s/b")), 0))
+        assertTrue(resolved.isEmpty())
+        assertTrue(picked.isEmpty())
+        locked = false
+        assertTrue(starts.forResumption() is CarStarts.Outcome.Ready)
     }
 }

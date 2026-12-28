@@ -73,6 +73,7 @@ import io.wolftown.lauschig.tv.profiles.TvPinPad
 import io.wolftown.lauschig.tv.profiles.TvSignInDialogs
 import io.wolftown.lauschig.tv.rememberTvSettings
 import io.wolftown.lauschig.ui.AppViewModel
+import io.wolftown.lauschig.tv.common.reconnectText
 import io.wolftown.lauschig.ui.common.AnnouncedLine
 import io.wolftown.lauschig.ui.common.rememberLocalNetworkRequest
 import io.wolftown.lauschig.ui.connection.ConnectionStatusViewModel
@@ -362,11 +363,7 @@ private fun SettingsRows(
             if (row.key == ROW_CONNECTION) {
                 // Always there, so that a new result is read out (AnnouncedLine), even if the line above did not change.
                 AnnouncedLine(
-                    when (val r = state.reconnect) {
-                        null -> null
-                        ReconnectState.Running -> stringResource(R.string.connection_reconnecting)
-                        is ReconnectState.Done -> stringResource(if (r.online) R.string.connection_reconnect_online else R.string.tv_settings_reconnect_offline)
-                    },
+                    reconnectText(state.reconnect),
                     tag = TAG_RECONNECT_RESULT,
                     modifier = Modifier.widthIn(max = 720.dp).padding(start = 72.dp),
                     style = MaterialTheme.typography.bodyMedium,
@@ -386,7 +383,7 @@ private fun screenOffText(minutes: Int): String =
 @Composable
 private fun ScreenOffDialog(current: Int, onChoose: (Int) -> Unit, onCancel: () -> Unit) {
     // A value the TV no longer offers: the focus on the default, which is where most people want to be.
-    val start = SCREEN_OFF_CHOICES.indexOf(current).takeIf { it >= 0 } ?: SCREEN_OFF_CHOICES.indexOf(DEFAULT_CHOICE)
+    val start = SCREEN_OFF_CHOICES.indexOf(current).takeIf { it >= 0 } ?: SCREEN_OFF_CHOICES.indexOf(TvSettingsStore.DEFAULT_SCREEN_OFF_MINUTES)
     val focus = remember { FocusRequester() }
     AlertDialog(
         onDismissRequest = onCancel,
@@ -420,8 +417,6 @@ private fun ScreenOffDialog(current: Int, onChoose: (Int) -> Unit, onCancel: () 
         modifier = Modifier.testTag(TAG_SCREEN_OFF_DIALOG),
     )
 }
-
-private const val DEFAULT_CHOICE = 5
 
 /** After the current protection was passed: set (or change) the PIN, or take it off. The device lock is not offered (TV spec E12). */
 @Composable

@@ -177,7 +177,7 @@ class PlayerControllerImpl(
         facade.setOnChange { refresh() }
         facade.setOnError { code ->
             starting = false
-            _state.update { it.copy(isPlaying = false, isLoading = false, error = R.string.error_playback_failed) }
+            _state.update { it.copy(isPlaying = false, isLoading = false, error = R.string.error_playback_failed, errorTitle = null) }
             // A stream that ran dry at an old address (home LAN, now in the car): move to the new one. It plays on only
             // because ExoPlayer still wants to (playWhenReady survives the error); nothing here ever starts playback.
             if (code in IO_ERRORS && facade.streamBase() != null) {
@@ -228,12 +228,13 @@ class PlayerControllerImpl(
             starting = true
             last = serverId to itemId
             _state.value = freshState(itemId, item.item.title, isLoading = true)
-            /** Start failed: the previous title (if any) stays loaded, the error is shown. */
+            val failed = item.item.title
+            /** Start failed: the previous title (if any) stays loaded, the error is shown and names the one that failed. */
             fun fail(error: Int) {
                 starting = false
                 current = previous
                 if (previous == null) _state.update { it.copy(isLoading = false, error = error) }
-                else { refresh(); watchDownloads(previous); _state.update { it.copy(error = error) } }
+                else { refresh(); watchDownloads(previous); _state.update { it.copy(error = error, errorTitle = failed) } }
             }
             // A device title never touches a server: no base URL, no details, no download on play.
             val deviceTitle = DeviceLibrary.isLocal(serverId, itemId)
@@ -375,7 +376,7 @@ class PlayerControllerImpl(
             if (current === c && facade.hasMedia()) {
                 facade.pause(); refresh()
                 val error = if (DeviceLibrary.isLocal(fresh.item.serverId, fresh.item.id)) R.string.error_local_unavailable else R.string.error_not_downloaded_offline
-                _state.update { it.copy(error = error) }
+                _state.update { it.copy(error = error, errorTitle = null) }
             }
             return false
         }
@@ -432,7 +433,7 @@ class PlayerControllerImpl(
             val next = Current(fresh, mapper, c.coverPath, c.streaming, base, items).apply { reloaded = true }
             current = next
             facade.setMediaItems(items, index, offsetMs)
-            _state.update { it.copy(error = null) }
+            _state.update { it.copy(error = null, errorTitle = null) }
             refresh()
             watchDownloads(next)
         }
@@ -642,6 +643,7 @@ class PlayerControllerImpl(
                 isLoading = loading,
                 streamLoad = if (loading && c.streaming) load else null,
                 error = if (snap.isPlaying) null else it.error,
+                errorTitle = if (snap.isPlaying) null else it.errorTitle,
             )
         }
         if (snap.isPlaying || starting) startPolling() else { pollJob?.cancel(); pollJob = null }

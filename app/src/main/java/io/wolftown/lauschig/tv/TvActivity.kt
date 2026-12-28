@@ -2,22 +2,20 @@ package io.wolftown.lauschig.tv
 
 import android.content.Intent
 import android.os.Bundle
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dagger.hilt.android.AndroidEntryPoint
+import io.wolftown.lauschig.connection.AddressResolver
 import io.wolftown.lauschig.MainActivity
 import io.wolftown.lauschig.MainViewModel
 import io.wolftown.lauschig.R
 import io.wolftown.lauschig.auto.VoicePlayer
 import io.wolftown.lauschig.links.IncomingIntents
 import androidx.lifecycle.lifecycleScope
-import io.wolftown.lauschig.ui.profiles.AndroidDeviceLockPrompter
-import io.wolftown.lauschig.ui.profiles.LocalDeviceLockPrompter
 import kotlinx.coroutines.flow.MutableStateFlow
 import javax.inject.Inject
 
@@ -26,12 +24,14 @@ import javax.inject.Inject
  * [io.wolftown.lauschig.MainActivity]: accounts, library, playback.
  *
  * Unlike the phone it neither applies the in-app text size (a TV sets its own for the viewing distance) nor follows the
- * appearance settings: it is always dark. A FragmentActivity because the device lock prompt (BiometricPrompt) needs one.
+ * appearance settings: it is always dark. No device lock prompt either: a TV does not offer that protection (TV spec E12).
  */
 @AndroidEntryPoint
-class TvActivity : FragmentActivity() {
+class TvActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
     @Inject lateinit var voicePlayer: VoicePlayer
+    @Inject lateinit var session: TvSession
+    @Inject lateinit var addresses: AddressResolver
 
     /** A request to show a page (the media session's "open the player"); TvRoot takes it once and clears it. */
     private val openRequest = MutableStateFlow<String?>(null)
@@ -44,8 +44,6 @@ class TvActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Here and not later: the prompt's answer can come right after a recreation (see AndroidDeviceLockPrompter).
-        val deviceLock = AndroidDeviceLockPrompter(this)
         // No "continue on start" here, unlike the phone: a TV belongs to everyone in the room, and it must not play the last
         // title of a profile, perhaps a protected one, before "who is listening?" has been answered (TV spec E8).
         handleOpen(intent, replay = IncomingIntents.isReplay(intent, recreated = savedInstanceState != null))
@@ -55,27 +53,39 @@ class TvActivity : FragmentActivity() {
             val open by openRequest.collectAsStateWithLifecycle()
             val voice by voiceInbox.pending.collectAsStateWithLifecycle()
             val notice by voiceNotice.collectAsStateWithLifecycle()
-            CompositionLocalProvider(LocalDeviceLockPrompter provides deviceLock) {
-                pages?.let {
-                    TvRoot(
-                        pages = it,
-                        openRequest = open,
-                        onOpenHandled = { openRequest.value = null },
-                        voice = voice,
-                        onVoiceDone = voiceInbox::done,
-                        // Once a title plays, its player page opens, as from the now-playing card.
-                        playVoice = { v ->
-                            voicePlayer.playFromSearch(
-                                v.query, v.extras,
-                                onNothing = { words -> voiceNotice.value = if (words.isBlank()) R.string.car_error_nothing_to_resume else R.string.car_error_nothing_found },
-                            ) { openRequest.value = MainActivity.OPEN_PLAYER }
-                        },
-                        voiceNotice = notice,
-                        onVoiceNoticeDone = { voiceNotice.value = null },
-                    )
-                }
+            pages?.let {
+                TvRoot(
+                    pages = it,
+                    openRequest = open,
+                    onOpenHandled = { openRequest.value = null },
+                    voice = voice,
+                    onVoiceDone = voiceInbox::done,
+                    // Once a title plays, its player page opens, as from the now-playing card.
+                    playVoice = { v ->
+                        voicePlayer.playFromSearch(
+                            v.query, v.extras,
+                            onNothing = { words -> voiceNotice.value = if (words.isBlank()) R.string.car_error_nothing_to_resume else R.string.car_error_nothing_found },
+                        ) { openRequest.value = MainActivity.OPEN_PLAYER }
+                    },
+                    voiceNotice = notice,
+                    onVoiceNoticeDone = { voiceNotice.value = null },
+                    session = session,
+                )
             }
         }
+    }
+
+    // Before the pages draw again: after a long time away "who is listening?" is the first thing on screen, not the last page.
+    override fun onStart() {
+        session.shown()
+        super.onStart()
+        addresses.watched(true)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        addresses.watched(false)
+        session.hidden()
     }
 
     override fun onNewIntent(intent: Intent) {

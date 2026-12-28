@@ -1,5 +1,7 @@
 package io.wolftown.lauschig.tv.home
 
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -42,7 +44,11 @@ import io.wolftown.lauschig.R
 import io.wolftown.lauschig.playback.PlayableKey
 import io.wolftown.lauschig.tv.common.TvCardRow
 import io.wolftown.lauschig.tv.common.TvCoverCard
+import io.wolftown.lauschig.tv.common.TvLibraryLoadFailed
 import io.wolftown.lauschig.tv.common.TvMessage
+import io.wolftown.lauschig.tv.common.TvOfflineHint
+import io.wolftown.lauschig.tv.common.offlineNotice
+import io.wolftown.lauschig.connection.ReconnectState
 import io.wolftown.lauschig.tv.common.TvSeriesCard
 import io.wolftown.lauschig.tv.common.bringIntoReach
 import io.wolftown.lauschig.tv.common.requestFocusWhenPlaced
@@ -77,8 +83,10 @@ fun TvHomeRoute(
     val state by start.state.collectAsStateWithLifecycle()
     val discoverState by discover.state.collectAsStateWithLifecycle()
     val syncing by library.syncing.collectAsStateWithLifecycle()
+    val firstLoadFailed by library.firstLoadFailed.collectAsStateWithLifecycle()
     val needsReauth by app.needsReauth.collectAsStateWithLifecycle()
     val serverId by app.serverId.collectAsStateWithLifecycle()
+    val status by connection.state.collectAsStateWithLifecycle()
     // "Continue" may have moved on while the page was away, as on the phone.
     LifecycleResumeEffect(start) {
         start.onResume()
@@ -94,8 +102,11 @@ fun TvHomeRoute(
         onOpenItem = { onOpenItem(PlayableKey.parse(it).libraryItemId) },
         onOpenSeries = onOpenSeries,
         syncing = syncing,
+        firstLoadFailed = firstLoadFailed,
+        onReload = library::refreshLibrary,
         needsReauth = needsReauth && serverId != null,
         onSignInAgain = { serverId?.let(onSignIn) },
+        reconnect = status.reconnect,
     )
 }
 
@@ -128,7 +139,8 @@ private class HomeRow(val key: String, val content: @Composable (Modifier, Focus
 /**
  * The start page (TV spec E9): rows "Continue", "Next in your series", "New on the server" and "Series"; a row without
  * titles is left out. The focus starts on the first card of the first row, and coming back from another page it is on the
- * card it was on. While the library loads, when it is empty, and offline without anything to show, a message says so.
+ * card it was on. While the library loads, when it is empty, and offline without anything to show, a message says so; offline
+ * with rows to show, a line above them does.
  */
 @Composable
 fun TvHomeScreen(
@@ -140,9 +152,14 @@ fun TvHomeScreen(
     onOpenSeries: (String) -> Unit,
     /** A library sync is waiting or running: with nothing to show yet, the library is not empty but on its way. */
     syncing: Boolean = false,
+    /** The first library could not be fetched: the page says so instead of loading on, with the way to [onReload]. */
+    firstLoadFailed: Boolean = false,
+    onReload: () -> Unit = {},
     /** The server turned the session down: a hint on top, with the way to [onSignInAgain]. The page stays usable below it. */
     needsReauth: Boolean = false,
     onSignInAgain: () -> Unit = {},
+    /** What became of [onRetry]. */
+    reconnect: ReconnectState? = null,
 ) {
     val itemRow = { key: String, title: Int, items: List<ItemSummary> ->
         HomeRow(key) { modifier, focus ->
@@ -167,9 +184,10 @@ fun TvHomeScreen(
         Box(Modifier.weight(1f)) {
             when {
                 state.loading -> TvMessage(stringResource(R.string.tv_home_loading))
-                rows.isNotEmpty() -> HomeRows(rows)
+                rows.isNotEmpty() -> TvOfflineHint(online, reconnect, onRetry) { HomeRows(rows) }
                 // Offline first: a sync waits for the network then and would never end the loading.
-                !online -> TvMessage(stringResource(R.string.tv_home_offline), stringResource(R.string.tv_retry), onRetry)
+                !online -> TvMessage(stringResource(R.string.tv_home_offline), stringResource(R.string.tv_retry), offlineNotice(reconnect), onAction = onRetry)
+                firstLoadFailed -> TvLibraryLoadFailed(onReload)
                 syncing -> TvMessage(stringResource(R.string.tv_home_loading))
                 else -> TvMessage(stringResource(R.string.tv_home_empty))
             }
@@ -197,16 +215,22 @@ private fun HomeRows(rows: List<HomeRow>) {
     SideEffect { pending.shown = keys }
     val railHasFocus = LocalRailHasFocus.current
     LaunchedEffect(keys) {
-        if (pending.entered && pending.refocus == null) return@LaunchedEffect
+        if (pending.entered && pending.refocus == null) {
+            // New rows above push the row with the focus down, perhaps half off the screen.
+            if (inside) columnState.showWhole(keys.indexOf(focusedRow))
+            return@LaunchedEffect
+        }
         // A lazy list drops the row that went when it lays itself out, and the focus with it: ask after that.
         if (pending.refocus != null) withFrameNanos { }
         val key = pending.refocus ?: focusedRow?.takeIf { it in keys } ?: keys.first()
+        // Rows that arrive while the person is in the rail wait there: right comes back into them.
+        if (!railHasFocus()) {
+            columnState.bringIntoReach(keys.indexOf(key))
+            requesters.of(key).requestFocusWhenPlaced()
+        }
+        // Only now: rows that change on the way here start this over, and the focus must still arrive.
         pending.entered = true
         pending.refocus = null
-        // Rows that arrive while the person is in the rail wait there: right comes back into them.
-        if (railHasFocus()) return@LaunchedEffect
-        columnState.bringIntoReach(keys.indexOf(key))
-        requesters.of(key).requestFocusWhenPlaced()
     }
     LazyColumn(
         Modifier.fillMaxSize().onFocusChanged { inside = it.hasFocus },
@@ -221,6 +245,15 @@ private fun HomeRows(rows: List<HomeRow>) {
             )
         }
     }
+}
+
+/** Rolls on until the item at [index] is on screen as a whole, if its end is cut off. */
+private suspend fun LazyListState.showWhole(index: Int) {
+    withFrameNanos { }
+    val info = layoutInfo
+    val item = info.visibleItemsInfo.find { it.index == index } ?: return
+    val cutOff = item.offset + item.size - (info.viewportEndOffset - info.afterContentPadding)
+    if (cutOff > 0) animateScrollBy(cutOff.toFloat())
 }
 
 /** One requester per row, kept for as long as the page: it reaches the card the row remembers. */

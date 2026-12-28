@@ -1289,6 +1289,12 @@
     <string name="tv_home_empty">Deine Bibliothek ist leer. Titel, die auf dem Server dazukommen, erscheinen hier.</string>
     <string name="tv_home_offline">Der Server ist nicht erreichbar, und von deiner Bibliothek ist noch nichts auf diesem Fernseher.</string>
     <string name="tv_retry">Erneut versuchen</string>
+    <string name="tv_play_locked">Wähle erst in Lauschig, wer zuhört.</string>
+    <string name="tv_offline_hint">Der Server ist nicht erreichbar. Titel spielen erst wieder mit Verbindung.</string>
+    <string name="tv_now_playing">Läuft gerade</string>
+    <string name="tv_player_other_title_error">„%1$s“ startet nicht. %2$s</string>
+    <string name="tv_position_jump">Auf einem anderen Gerät weitergehört.</string>
+    <string name="tv_position_jump_back">Zurück zu %1$s</string>
     <string name="tv_pin_delete">Löschen</string>
     <plurals name="tv_pin_entered">
         <item quantity="one">%d Ziffer eingegeben</item>
@@ -1300,6 +1306,7 @@
     <string name="tv_library_sort">Sortieren nach</string>
     <string name="tv_item_from_start">Von vorn</string>
     <string name="tv_item_offline">Der Server ist nicht erreichbar. Am Fernseher spielen Titel nur mit Verbindung.</string>
+    <string name="tv_item_offline_loaded">Der Server ist nicht erreichbar. Dieser Titel ist noch im Player und spielt, soweit er geladen ist.</string>
     <string name="tv_item_podcast">Podcasts gibt es am Fernseher noch nicht. Hör sie auf dem Handy.</string>
     <string name="tv_item_description">Beschreibung</string>
     <string name="tv_browse_empty">Hier ist nichts.</string>

@@ -424,4 +424,42 @@ class AddressResolverTest {
             cancelAndIgnoreRemainingEvents()
         }
     }
+
+    /** The TV on screen: the server goes while the network stays, and the pages hear of it. */
+    @Test
+    fun states_oneAddress_whileWatched_noticesThatTheServerWent() = runTest {
+        val probe = FakeProbe(mutableSetOf(public))
+        val r = AddressResolver(probe, FakeNet())
+        r.watched(true)
+        r.states(ServerAddresses(null, public)).test {
+            assertEquals(Online(public, Via.PUBLIC), awaitItem())
+            probe.reachable.clear()
+            testScheduler.advanceTimeBy(34_001)
+            testScheduler.runCurrent()
+            assertEquals(ConnectionState.Offline, awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    /** Back on screen it is asked at once; off screen it is left alone. */
+    @Test
+    fun states_oneAddress_isAskedAtOnceWhenTheScreenComesBack() = runTest {
+        val probe = FakeProbe(mutableSetOf(public))
+        val r = AddressResolver(probe, FakeNet())
+        r.states(ServerAddresses(null, public)).test {
+            assertEquals(Online(public, Via.PUBLIC), awaitItem())
+            testScheduler.advanceTimeBy(600_000)
+            testScheduler.runCurrent()
+            assertEquals(1, probe.probed.size)
+            r.watched(true)
+            testScheduler.runCurrent()
+            assertEquals(2, probe.probed.size)
+            r.watched(false)
+            testScheduler.advanceTimeBy(600_000)
+            testScheduler.runCurrent()
+            assertEquals("the pause under way ends, then nothing more", 3, probe.probed.size)
+            expectNoEvents()
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
 }

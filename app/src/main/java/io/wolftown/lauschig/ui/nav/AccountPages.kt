@@ -44,14 +44,25 @@ class AccountPagesScope @Inject constructor() : ViewModel() {
     /** The store for the pages of [owner] (null: nobody signed in). */
     internal fun storeFor(owner: String?): ViewModelStore = stores.getOrPut(owner) { ViewModelStore() }
 
+    private val replaced = mutableListOf<ViewModelStore>()
+
+    /** The pages of [owner] start anew: the next [storeFor] is an empty store, and the old one ends once they are on screen. */
+    internal fun renew(owner: String?) {
+        stores.remove(owner)?.let(replaced::add)
+    }
+
     /** The pages of [owner] are on screen: the view models of all others end. */
     internal fun settle(owner: String?) {
+        replaced.forEach { it.clear() }
+        replaced.clear()
         val others = stores.keys.filter { it != owner }
         others.forEach { stores.remove(it)?.clear() }
     }
 
     /** The activity ends for good. */
     internal fun ended() {
+        replaced.forEach { it.clear() }
+        replaced.clear()
         stores.values.forEach { it.clear() }
         stores.clear()
     }

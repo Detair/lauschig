@@ -1289,6 +1289,12 @@
     <string name="tv_home_empty">Your library is empty. Titles added on the server appear here.</string>
     <string name="tv_home_offline">The server cannot be reached, and nothing of your library is on this TV yet.</string>
     <string name="tv_retry">Try again</string>
+    <string name="tv_play_locked">First choose in Lauschig who is listening.</string>
+    <string name="tv_offline_hint">The server cannot be reached. Titles play again once it can.</string>
+    <string name="tv_now_playing">Now playing</string>
+    <string name="tv_player_other_title_error">“%1$s” does not start. %2$s</string>
+    <string name="tv_position_jump">Continued on another device.</string>
+    <string name="tv_position_jump_back">Go back to %1$s</string>
     <string name="tv_pin_delete">Delete</string>
     <plurals name="tv_pin_entered">
         <item quantity="one">%d digit entered</item>
@@ -1300,6 +1306,7 @@
     <string name="tv_library_sort">Sort by</string>
     <string name="tv_item_from_start">From the start</string>
     <string name="tv_item_offline">The server cannot be reached. On the TV, titles play only while it can.</string>
+    <string name="tv_item_offline_loaded">The server cannot be reached. This title is still in the player and plays as far as it is loaded.</string>
     <string name="tv_item_podcast">Podcasts are not on the TV yet. Listen to them on your phone.</string>
     <string name="tv_item_description">Description</string>
     <string name="tv_browse_empty">Nothing here.</string>

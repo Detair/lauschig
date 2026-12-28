@@ -22,6 +22,8 @@ class CarStarts(
     private val accountServer: suspend () -> String?,
     /** The title loaded in the player right now (ready or buffering), null if none. */
     private val current: suspend () -> CarNode.Title? = { null },
+    /** On a television: the active profile is protected and nobody has said yet who is listening (`TvSession.locked`). */
+    private val locked: suspend () -> Boolean = { false },
     /**
      * Marks a title the car (browse, search, voice) or playback resumption starts, before it is resolved: from then on
      * the automatic clean-up holds it ([io.wolftown.lauschig.cleanup.TitleHandover]).
@@ -35,8 +37,11 @@ class CarStarts(
         data class AlreadyLoaded(val title: CarNode.Title) : Outcome
     }
 
-    /** [SIGNED_OUT]: no account on the phone; nothing starts (the car shows the sign-in hint). */
-    enum class Reason { NOTHING_FOUND, NOT_FOUND, OFFLINE, LOCAL_UNAVAILABLE, NOT_PLAYABLE, NOTHING_TO_RESUME, SIGNED_OUT }
+    /**
+     * [SIGNED_OUT]: no account on the phone; nothing starts (the car shows the sign-in hint). [LOCKED]: a television whose
+     * "who is listening?" is still to be answered.
+     */
+    enum class Reason { NOTHING_FOUND, NOT_FOUND, OFFLINE, LOCAL_UNAVAILABLE, NOT_PLAYABLE, NOTHING_TO_RESUME, SIGNED_OUT, LOCKED }
 
     /** False when every item has a URI (the app's own queue, its in-place replacements): pass them through. */
     fun needsResolution(items: List<MediaItem>): Boolean = items.any { it.localConfiguration == null }
@@ -48,6 +53,7 @@ class CarStarts(
      */
     suspend fun forRequest(items: List<MediaItem>, startIndex: Int): Outcome {
         val account = accountServer() ?: return Outcome.Failed(Reason.SIGNED_OUT)
+        if (locked()) return Outcome.Failed(Reason.LOCKED)
         val item = items.getOrNull(if (startIndex == C.INDEX_UNSET) 0 else startIndex) ?: items.firstOrNull()
             ?: return Outcome.Failed(Reason.NOT_FOUND)
         val query = item.requestMetadata.searchQuery
@@ -62,6 +68,7 @@ class CarStarts(
 
     suspend fun forResumption(): Outcome {
         val account = accountServer() ?: return Outcome.Failed(Reason.SIGNED_OUT)
+        if (locked()) return Outcome.Failed(Reason.LOCKED)
         return start(lastTitle() ?: return Outcome.Failed(Reason.NOTHING_TO_RESUME), account)
     }
 

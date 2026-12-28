@@ -362,4 +362,137 @@ class TvRootTest {
         rule.setContent { TvTheme { TvUnlockedNotice(ProfileOutcome(ProfileOutcome.Kind.SWITCHED, "Ben", 1)) {} } }
         rule.onNodeWithTag(io.wolftown.lauschig.tv.profiles.TAG_OUTCOME_DIALOG).assertDoesNotExist()
     }
+
+    private val elapsed = mutableListOf(0L)
+
+    /** One process: its session outlives the activity. */
+    private var session = TvSession({ elapsed.single() })
+    private var anyProtected by mutableStateOf<Boolean?>(true)
+    private lateinit var asked: NavHostController
+
+    @Composable
+    private fun Protected() = TvAccountPages(pages, count, scope, session, anyProtected) { account, start ->
+        probes[pages.owner] = viewModel<Probe>(viewModelStoreOwner = account.models)
+        AccountNavHost(account, start) {
+            composable<TvProfiles> { Text("${pages.owner} who is listening") }
+            composable<TvHome> { Text("${pages.owner} home") }
+            composable<TvSettings> { Text("${pages.owner} settings") }
+        }
+        asked = account.controller
+    }
+
+    private fun choose() {
+        rule.runOnIdle { asked.navigate(TvHome) { popUpTo<TvProfiles> { inclusive = true } } }
+        rule.waitForIdle()
+    }
+
+    private fun away(ms: Long) = rule.runOnIdle {
+        session.hidden()
+        elapsed[0] += ms
+        session.shown()
+    }
+
+    @Test fun theAnswer_isNotedOnceThePagesAreThere() {
+        rule.setContent { Protected() }
+        rule.onNodeWithText("aaaa who is listening").assertExists()
+        rule.runOnIdle { assertEquals(false, session.answered) }
+        choose()
+        rule.onNodeWithText("aaaa home").assertExists()
+        rule.runOnIdle { assertTrue(session.answered) }
+    }
+
+    /** The parents' profile with a PIN, the TV switched off, the next day a child: the question, and nothing of the last page. */
+    @Test fun aLongTimeAway_withAProtectedProfile_asksAgain_andThePagesBeforeAreGone() {
+        rule.setContent { Protected() }
+        choose()
+        rule.runOnIdle { asked.navigate(TvSettings) }
+        rule.onNodeWithText("aaaa settings").assertExists()
+        val first = probes.getValue("aaaa")
+        away(TV_SESSION_AWAY_MS)
+        rule.onNodeWithText("aaaa who is listening").assertExists()
+        rule.onNodeWithText("aaaa settings").assertDoesNotExist()
+        rule.runOnIdle {
+            assertNull(asked.previousBackStackEntry)
+            assertTrue(first.cleared)
+        }
+        choose()
+        rule.onNodeWithText("aaaa home").assertExists()
+        rule.runOnIdle { assertTrue(session.answered) }
+    }
+
+    @Test fun aShortTimeAway_staysOnThePage() {
+        rule.setContent { Protected() }
+        choose()
+        rule.runOnIdle { asked.navigate(TvSettings) }
+        away(TV_SESSION_AWAY_MS - 1)
+        rule.onNodeWithText("aaaa settings").assertExists()
+    }
+
+    /** Nothing to protect: the question once per start is enough, and the page stays. */
+    @Test fun aLongTimeAway_withoutAProtection_staysOnThePage() {
+        anyProtected = false
+        rule.setContent { Protected() }
+        choose()
+        rule.runOnIdle { asked.navigate(TvSettings) }
+        away(TV_SESSION_AWAY_MS)
+        rule.onNodeWithText("aaaa settings").assertExists()
+        rule.runOnIdle { assertTrue(session.answered) }
+    }
+
+    /** Asked again, another profile chosen: its pages start on the start page and do not ask a third time. */
+    @Test fun askedAgain_aSwitch_startsAtHome() {
+        rule.setContent { Protected() }
+        choose()
+        away(TV_SESSION_AWAY_MS)
+        rule.onNodeWithText("aaaa who is listening").assertExists()
+        pages = AppPages("bbbb", Start)
+        rule.waitForIdle()
+        rule.onNodeWithText("bbbb home").assertExists()
+        rule.runOnIdle { assertTrue(session.answered) }
+    }
+
+    /** Android ended the process and brings the pages back from what was saved: another process, another person perhaps. */
+    @Test fun afterTheProcessEnded_aProtectedProfileIsAskedAgain() {
+        val tester = StateRestorationTester(rule)
+        tester.setContent { Protected() }
+        choose()
+        rule.onNodeWithText("aaaa home").assertExists()
+        session = TvSession({ elapsed.single() })
+        tester.emulateSavedInstanceStateRestore()
+        rule.onNodeWithText("aaaa who is listening").assertExists()
+        rule.onNodeWithText("aaaa home").assertDoesNotExist()
+    }
+
+    /** The activity alone is recreated (another display mode): the same process, so the answer holds. */
+    @Test fun aRecreation_inTheSameProcess_staysOnThePage_alsoWithAProtection() {
+        val tester = StateRestorationTester(rule)
+        tester.setContent { Protected() }
+        choose()
+        tester.emulateSavedInstanceStateRestore()
+        rule.onNodeWithText("aaaa home").assertExists()
+        rule.runOnIdle { assertTrue(session.answered) }
+    }
+
+    /** Left with Back and opened anew in the same process: the question is there again, so the answer before no longer counts. */
+    @Test fun aNewStart_inTheSameProcess_takesTheAnswerBack() {
+        session.answer()
+        rule.setContent { Protected() }
+        rule.onNodeWithText("aaaa who is listening").assertExists()
+        rule.runOnIdle { assertEquals(false, session.answered) }
+    }
+
+    /** After the process ended nothing of the old page shows until it is known whether to ask. */
+    @Test fun afterTheProcessEnded_nothingShows_untilTheProtectionIsRead() {
+        val tester = StateRestorationTester(rule)
+        tester.setContent { Protected() }
+        choose()
+        session = TvSession({ elapsed.single() })
+        anyProtected = null
+        tester.emulateSavedInstanceStateRestore()
+        rule.onNodeWithText("aaaa home").assertDoesNotExist()
+        rule.onNodeWithText("aaaa who is listening").assertDoesNotExist()
+        anyProtected = true
+        rule.waitForIdle()
+        rule.onNodeWithText("aaaa who is listening").assertExists()
+    }
 }

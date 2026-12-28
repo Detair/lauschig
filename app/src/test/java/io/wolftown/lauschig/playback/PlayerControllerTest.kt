@@ -1162,4 +1162,22 @@ class PlayerControllerTest {
     }
 
     private val httpStatus = androidx.media3.common.PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
+
+    /** Another title does not start: the loaded one stays, and the message says which one it is about. */
+    @Test fun play_anotherTitleFails_theErrorNamesIt_untilSomethingPlays() = runTest {
+        val f = FakeFacade()
+        val other = item(emptyList()).let { it.copy(item = it.item.copy(id = "b", title = "The Other")) }
+        var current = item(threeFiles)
+        val c = controller(f, { current }, base = "https://abs.example/", loadDetails = { _, _ -> })
+        c.play(s, "it")
+        current = other
+        c.play(s, "b")
+        assertEquals("it", c.state.value.itemId)
+        assertEquals(R.string.error_item_not_playable, c.state.value.error)
+        assertEquals("The Other", c.state.value.errorTitle)
+        c.togglePlayPause()
+        assertTrue(c.state.value.isPlaying)
+        assertNull(c.state.value.error)
+        assertNull(c.state.value.errorTitle)
+    }
 }

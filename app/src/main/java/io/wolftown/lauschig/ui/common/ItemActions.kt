@@ -100,6 +100,8 @@ class ItemActionsViewModel @Inject constructor(
         else serverId.flatMapLatest { sid -> if (sid == null) flowOf(null) else downloads.observe(sid, itemId) }.map { it.toQuick() }
 
     fun play(itemId: String) = withServer(itemId) { player.play(it, itemId) }
+    /** From the very start, whatever the saved position; also a title that has just ended. */
+    fun playFromStart(itemId: String) = withServer(itemId) { player.playAt(it, itemId, 0.0) }
     /** "Play next": appends the playable key to the device's queue (no duplicates); the queue is the account's, for every key. */
     fun enqueue(itemId: String) = withServer {
         queue.add(it, itemId, System.currentTimeMillis())
