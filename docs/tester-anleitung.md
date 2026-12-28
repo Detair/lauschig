@@ -1,6 +1,6 @@
 # Lauschig testen – Anleitung für Tester
 
-Stand: 2026-12-28. Teil A geht mit jeder Version ab 0.6.0. Teil B braucht Version 0.7.0 oder neuer. Der Abschnitt „Einrichten mit dem Handy“ braucht Version 0.8.0 oder neuer, am Handy und am Fernseher. Teil C braucht Version 0.9.0 oder neuer. Teil D, E und F gelten für die nächste Version.
+Stand: 2026-12-28. Teil A geht mit jeder Version ab 0.6.0. Teil B braucht Version 0.7.0 oder neuer. Der Abschnitt „Einrichten mit dem Handy“ braucht Version 0.8.0 oder neuer, am Handy und am Fernseher. Teil C braucht Version 0.9.0 oder neuer. Teil D, E und F brauchen Version 0.10.0 oder neuer.
 
 Fehler und Auffälligkeiten bitte als [Issue auf GitHub](https://github.com/Detair/lauschig/issues) melden oder direkt an Fabian. Hilfreich: Gerät, Android-Version, was du getan hast, was du erwartet hast, was passiert ist. Am Handy dazu das Diagnose-Log (Einstellungen → Über → Diagnose-Log teilen).
 
@@ -37,7 +37,7 @@ Die App ist noch nicht im Play Store. Am einfachsten:
 2. Im Downloader die Adresse der APK eingeben. Sie steht auf der [Release-Seite](https://github.com/Detair/lauschig/releases) unter „Assets“.
 3. Installieren, dann „Lauschig“ in der App-Reihe des Fernsehers öffnen.
 
-Mit einem Rechner geht es auch über `adb install lauschig-0.9.0.apk`.
+Mit einem Rechner geht es auch über `adb install lauschig-0.10.0.apk`.
 
 ### Was die App am Fernseher können soll
 
@@ -124,11 +124,11 @@ Bitte jede Zeile kurz beantworten.
 | C14 | Den lokalen Zugang wieder öffnen. Erwartet: nach spätestens etwa zwei Minuten wieder die lokale Adresse. | |
 | | Gerät und Android-Version | |
 
-## Teil D: Navigation, Laden und Suche (Handy oder Tablet, nächste Version)
+## Teil D: Navigation, Laden und Suche (Handy oder Tablet, ab Version 0.10.0)
 
 Du brauchst: ein Android-Gerät und ein Konto auf einem Audiobookshelf-Server. Für D9 ein zweites Gerät mit demselben Konto.
 
-Bitte jede Zeile kurz beantworten. Stand 2026-12-27: Diese Punkte laufen in automatischen Tests, auf einem echten Gerät sind sie ungeprüft.
+Bitte jede Zeile kurz beantworten. Stand 2026-12-28: Diese Punkte laufen in automatischen Tests und wurden im Emulator angesehen, auf einem echten Gerät fehlt die Prüfung noch.
 
 | Nr. | Was du tust und was passieren soll | Ergebnis |
 |---|---|---|
@@ -148,11 +148,11 @@ Bitte jede Zeile kurz beantworten. Stand 2026-12-27: Diese Punkte laufen in auto
 | D14 | Wie D11, dann auf der Startseite „Erneut versuchen“. Erwartet: genau ein Ladekreis, in der Mitte der Seite. | |
 | | Gerät und Android-Version | |
 
-## Teil E: Fernseher (Google TV oder Android TV, nächste Version)
+## Teil E: Fernseher (Google TV oder Android TV, ab Version 0.10.0)
 
 Du brauchst: einen Fernseher mit Lauschig und ein Konto auf einem Audiobookshelf-Server. Für E1 bis E5 zwei Profile, eines davon mit PIN. Für E8 ein zweites Gerät mit demselben Konto.
 
-Bitte jede Zeile kurz beantworten. Stand 2026-12-27: Diese Punkte laufen in automatischen Tests, auf einem echten Fernseher sind sie ungeprüft.
+Bitte jede Zeile kurz beantworten. Stand 2026-12-28: Diese Punkte laufen in automatischen Tests und wurden zum Teil im Emulator angesehen, auf einem echten Fernseher sind sie ungeprüft.
 
 | Nr. | Was du tust und was passieren soll | Ergebnis |
 |---|---|---|
@@ -171,13 +171,13 @@ Bitte jede Zeile kurz beantworten. Stand 2026-12-27: Diese Punkte laufen in auto
 | E13 | Einen Titel mindestens 30 Sekunden hören, Pause, den Server beenden, eine Minute warten, „Weiterhören“ drücken. Erwartet: Er springt ein paar Sekunden zurück und spielt weiter, soweit er geladen ist. | |
 | | Gerät und Android-Version | |
 
-## Teil F: Serveradresse ändern (Handy, Tablet oder Fernseher, nächste Version)
+## Teil F: Serveradresse ändern (Handy, Tablet oder Fernseher, ab Version 0.10.0)
 
 Du brauchst: ein Konto auf einem Audiobookshelf-Server, der unter zwei Adressen erreichbar ist (zum Beispiel lokal und öffentlich), einen geladenen Titel und einen angefangenen Titel. Am besten mit einem Testkonto.
 
 Der Weg: Einstellungen → Verbindungsstatus → „Serveradresse ändern“. Am Fernseher: Einstellungen → „Serveradresse ändern“.
 
-Bitte jede Zeile kurz beantworten. Stand 2026-12-28: Diese Punkte laufen in automatischen Tests, auf einem echten Gerät sind sie ungeprüft.
+Bitte jede Zeile kurz beantworten. Stand 2026-12-28: Diese Punkte laufen in automatischen Tests und im Emulator, auf einem echten Gerät sind sie ungeprüft.
 
 | Nr. | Was du tust und was passieren soll | Ergebnis |
 |---|---|---|
