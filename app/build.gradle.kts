@@ -93,8 +93,8 @@ android {
         applicationId = "io.wolftown.lauschig"
         minSdk = 28
         targetSdk = 37
-        versionCode = 12
-        versionName = "0.9.0"
+        versionCode = 13
+        versionName = "0.10.0"
         // Instrumented tests (app/src/androidTest): the media session as Android Auto and SystemUI see it.
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "LINK_HOSTS", "\"${linkHosts.joinToString(",")}\"")

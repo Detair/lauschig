@@ -922,6 +922,15 @@
         <item quantity="other">%1$d days in a row</item>
     </plurals>
     <string name="stats_card_open">Open statistics</string>
+    <string-array name="whatsnew_0_10_0">
+        <item>New: change the server address. Downloads and listening progress stay. In Settings, under \"Connection status\"</item>
+        <item>Android 17: Lauschig asks for access to your home network. Without it, the app only uses the address for on the go</item>
+        <item>Bound to your home Wi-Fi? The app now needs the precise location for that. The connection status shows what is missing</item>
+        <item>Pull down on the start page, the library and Discover to sync. If loading fails, the page says so</item>
+        <item>Listening progress: the place on the device you used last counts, even if it was offline</item>
+        <item>TV: the end of a book leads to the next volume. Profiles with a PIN ask again after a 15-minute break</item>
+        <item>TVs now only play from the server. Old downloads there are deleted, your listening progress stays</item>
+    </string-array>
     <string-array name="whatsnew_0_9_0">
         <item>New: listening log. It shows everything you heard and takes you back to the start of an entry. In the player, on a title and in Settings</item>
         <item>Entering an address: pick http or https and type only the address. The empty field shows an example</item>
