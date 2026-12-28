@@ -63,11 +63,14 @@ class LibraryCallback(
     private val onResumption: (ok: Boolean, message: String?) -> Unit = { _, _ -> },
     /** Media3 asks for a playback resumption for playing, so [onResumption] will answer. Main thread, before that answer. */
     private val onResumptionAsked: () -> Unit = {},
+    /** How many car hosts are connected now. Main thread. */
+    private val onCarConnection: (connected: Int) -> Unit = {},
     /** A loaded title must not play on now (`TvSession.lockedNow`); asked on the main thread, once per attempt. */
     private val playLocked: () -> Boolean = { false },
     private val callers: CallerCheck = CallerCheck(context),
 ) : MediaLibrarySession.Callback {
     private val own = context.packageName
+    private val cars = HashSet<MediaSession.ControllerInfo>()
     private val coverAuthority = CoverUris.authority(own)
 
     /** The caller's package name is its own: checked by Media3 or the system, or else by its uid. */
@@ -80,7 +83,12 @@ class LibraryCallback(
         else -> CarAccess.levelFor(controller.packageName, own, trusted = false, callers::isGenuine)
     }
 
+    override fun onDisconnected(session: MediaSession, controller: MediaSession.ControllerInfo) {
+        if (cars.remove(controller)) onCarConnection(cars.size)
+    }
+
     override fun onConnectAsync(session: MediaSession, controller: MediaSession.ControllerInfo): ListenableFuture<MediaSession.ConnectionResult> {
+        if (CarAccess.isCar(controller.packageName) && cars.add(controller)) onCarConnection(cars.size)
         if (level(controller) == CarAccess.Level.CONTROL) {
             // Play, pause and seek, but no library, no search, no car buttons and no queue of its own.
             Log.i(TAG, "playback control only for ${controller.packageName}")

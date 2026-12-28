@@ -66,7 +66,7 @@ class ResumeWithoutServerTest {
             .setLoadControl(streamLoadControl())
             .build()
         val settings = PlaybackSettings(PreferenceDataStoreFactory.create(scope = scope) { folder.newFile("s.preferences_pb").also { it.delete() } })
-        PlaybackComfort(exo, db.titleAudioDao(), settings, scope, scope).start()
+        PlaybackComfort(exo, exo, db.titleAudioDao(), settings, scope, scope).start()
     }
 
     @After fun tearDown() {

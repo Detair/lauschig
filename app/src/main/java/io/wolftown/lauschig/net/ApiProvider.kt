@@ -4,6 +4,7 @@ import io.wolftown.lauschig.absapi.AbsClientFactory
 import io.wolftown.lauschig.absapi.admin.AdminApi
 import io.wolftown.lauschig.absapi.library.LibraryApi
 import io.wolftown.lauschig.absapi.me.MeApi
+import io.wolftown.lauschig.absapi.playback.PlaybackSessionApi
 import io.wolftown.lauschig.account.Account
 import io.wolftown.lauschig.account.AccountStore
 import io.wolftown.lauschig.account.effectiveInsecureTls
@@ -128,6 +129,7 @@ class ApiProvider(
 
     fun meApi(serverId: String): Flow<MeApi?> = apiOf(serverId, MeApi::class.java)
     fun adminApi(serverId: String): Flow<AdminApi?> = apiOf(serverId, AdminApi::class.java)
+    fun playbackSessionApi(serverId: String): Flow<PlaybackSessionApi?> = apiOf(serverId, PlaybackSessionApi::class.java)
 
     private fun <T : Any> apiOf(serverId: String, type: Class<T>): Flow<T?> =
         retrofit.map { bound -> bound?.takeIf { it.owner == serverId }?.retrofit?.create(type) }
