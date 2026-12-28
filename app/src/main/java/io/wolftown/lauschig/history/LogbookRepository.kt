@@ -2,6 +2,7 @@ package io.wolftown.lauschig.history
 
 import androidx.compose.runtime.Immutable
 import io.wolftown.lauschig.absapi.me.MeApi
+import io.wolftown.lauschig.covers.CoverPathCache
 import io.wolftown.lauschig.db.dao.ChapterDao
 import io.wolftown.lauschig.db.dao.EpisodeDao
 import io.wolftown.lauschig.db.dao.HistoryDao
@@ -14,7 +15,6 @@ import io.wolftown.lauschig.db.entities.HistorySessionEntity
 import io.wolftown.lauschig.local.DeviceLibrary
 import io.wolftown.lauschig.net.ApiProvider
 import io.wolftown.lauschig.playback.PlayableKey
-import io.wolftown.lauschig.ui.common.CoverPathCache
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import io.wolftown.lauschig.db.entities.ListenLogEntity

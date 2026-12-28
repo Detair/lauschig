@@ -49,7 +49,7 @@ class LibraryRefreshViewModel(
     /** How such a sync is doing. */
     private val sync: Flow<NowSync>,
     /** Whether the account's library holds no title yet. */
-    libraryEmpty: Flow<Boolean>,
+    private val libraryEmpty: Flow<Boolean>,
     /** Whether the server answers right now. */
     private val connect: suspend () -> Boolean,
     private val messages: AppMessages,
@@ -96,7 +96,8 @@ class LibraryRefreshViewModel(
 
     /**
      * Asks the server whether it answers, says so if it does not (a sync would only wait for it), and else starts a library
-     * sync and shows it. One that is running already is shown and not restarted.
+     * sync and shows it. One that is running already is shown and not restarted. One that is not done in time is no longer
+     * shown, which is said too: it goes on in the background.
      */
     fun refreshLibrary() {
         if (_refreshing.value) return
@@ -109,8 +110,11 @@ class LibraryRefreshViewModel(
                 }
                 requestSync()
                 val result = withTimeoutOrNull(REFRESH_TIMEOUT_MS) { sync.first { it.tried } }
-                // A long sync, or a failed one: did the server go away during it?
-                if (result?.pending != false && !connect()) messages.show(R.string.library_refresh_offline)
+                // A long sync, or a failed one: did the server go away during it, or is it only too slow?
+                if (result?.pending != false) {
+                    if (!connect()) messages.show(R.string.library_refresh_offline)
+                    else if (!libraryEmpty.first()) messages.show(R.string.library_refresh_slow) // an empty page says it itself
+                }
             } finally {
                 _refreshing.value = false
             }
@@ -132,10 +136,15 @@ fun LibraryLoadFailed(onRetry: (() -> Unit)?, verticalPadding: Dp) = EmptyState(
     verticalPadding = verticalPadding,
 )
 
-/** A page of the library: pulling its list down fetches the library again. Without [onRefresh] just the page. */
+/**
+ * A page of the library: pulling its list down fetches the library again. Without [onRefresh] just the page. While the page
+ * itself says that it is [loading], the pull's own indicator stays away: one is enough.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PullToRefreshPage(refreshing: Boolean, onRefresh: (() -> Unit)?, modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
+fun PullToRefreshPage(
+    refreshing: Boolean, onRefresh: (() -> Unit)?, modifier: Modifier = Modifier, loading: Boolean = false, content: @Composable BoxScope.() -> Unit,
+) {
     if (onRefresh == null) Box(modifier, content = content)
-    else PullToRefreshBox(refreshing, onRefresh, modifier.testTag("pullToRefresh"), content = content)
+    else PullToRefreshBox(refreshing && !loading, onRefresh, modifier.testTag("pullToRefresh"), content = content)
 }

@@ -281,11 +281,16 @@ class RmabRepositoryTest {
         try {
             handler = { MockResponse().setResponseCode(302).setHeader("Location", other.url("/api/requests").toString()) }
             assertEquals(RmabRequestResult.Unreachable, repo.request(volume))
-            // The cleartext guard stops the hop; either way the foreign host never sees the token.
             assertEquals(0, other.requestCount)
         } finally {
             other.shutdown()
         }
+    }
+
+    @Test fun aRedirectedSignIn_doesNotSendThePasswordOn() = runBlocking {
+        handler = { if (it.path == "/api/auth/local/login") MockResponse().setResponseCode(307).setHeader("Location", "/elsewhere") else loginOk("") }
+        assertFalse(repo.connect(url, "fabi", "secret", allowCleartext = true) == RmabConnectResult.Ok)
+        assertEquals(listOf("/api/auth/local/login"), seen.map { it.path })
     }
 
     private val viewModels = io.wolftown.lauschig.TestViewModels()

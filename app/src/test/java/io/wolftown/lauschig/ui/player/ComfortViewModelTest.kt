@@ -7,8 +7,7 @@ import androidx.test.core.app.ApplicationProvider
 import io.wolftown.lauschig.TestViewModels
 import io.wolftown.lauschig.db.LauschigDatabase
 import io.wolftown.lauschig.net.FakeAccountStore
-import io.wolftown.lauschig.playback.PlayerController
-import io.wolftown.lauschig.playback.PlayerUiState
+import io.wolftown.lauschig.playback.IdlePlayer
 import io.wolftown.lauschig.playback.ShakeSource
 import io.wolftown.lauschig.playback.SleepMode
 import io.wolftown.lauschig.playback.SleepTimer
@@ -18,7 +17,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -36,17 +34,6 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-
-private class IdlePlayer : PlayerController {
-    override val state = MutableStateFlow(PlayerUiState())
-    override fun play(serverId: String, itemId: String, startSec: Double?) {}
-    override fun togglePlayPause() {}
-    override fun pause() {}
-    override fun seekBy(deltaSec: Int) {}
-    override fun seekTo(globalSec: Double) {}
-    override fun seekToChapter(index: Int) {}
-    override fun setSpeed(speed: Float) {}
-}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)

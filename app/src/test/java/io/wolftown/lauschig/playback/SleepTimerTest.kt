@@ -10,18 +10,11 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-private class VolumePlayer : PlayerController {
-    override val state = MutableStateFlow(PlayerUiState(itemId = "b1", isPlaying = true, durationSec = 3600.0))
+private class VolumePlayer : IdlePlayer(PlayerUiState(itemId = "b1", isPlaying = true, durationSec = 3600.0)) {
     val volumes = mutableListOf<Float>()
     var pauses = 0
     var refreshes = 0
-    override fun play(serverId: String, itemId: String, startSec: Double?) {}
-    override fun togglePlayPause() {}
     override fun pause() { pauses++; state.value = state.value.copy(isPlaying = false) }
-    override fun seekBy(deltaSec: Int) {}
-    override fun seekTo(globalSec: Double) {}
-    override fun seekToChapter(index: Int) {}
-    override fun setSpeed(speed: Float) {}
     override fun setVolume(volume: Float) { volumes += volume }
     override fun refreshNow() { refreshes++ }
 }

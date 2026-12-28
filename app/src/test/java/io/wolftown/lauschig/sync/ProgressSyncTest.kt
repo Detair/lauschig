@@ -11,7 +11,6 @@ import io.wolftown.lauschig.absapi.me.LocalSessionResult
 import io.wolftown.lauschig.absapi.me.LocalSessionsBody
 import io.wolftown.lauschig.absapi.me.LocalSessionsResult
 import io.wolftown.lauschig.absapi.me.MediaProgressDto
-import io.wolftown.lauschig.absapi.me.MeApi
 import io.wolftown.lauschig.absapi.me.ProgressUpdate
 import io.wolftown.lauschig.connection.ConnectionState
 import io.wolftown.lauschig.db.LauschigDatabase

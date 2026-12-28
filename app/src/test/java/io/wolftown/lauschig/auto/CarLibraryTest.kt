@@ -8,6 +8,7 @@ import io.wolftown.lauschig.auto.CarTestData.LOCAL_A
 import io.wolftown.lauschig.auto.CarTestData.LOCAL_B
 import io.wolftown.lauschig.auto.CarTestData.S
 import io.wolftown.lauschig.catalog.Catalog
+import io.wolftown.lauschig.covers.CoverRef
 import io.wolftown.lauschig.db.LauschigDatabase
 import io.wolftown.lauschig.db.entities.ItemEntity
 import io.wolftown.lauschig.local.DeviceLibrary

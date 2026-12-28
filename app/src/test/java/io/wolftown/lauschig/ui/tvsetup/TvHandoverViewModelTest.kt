@@ -8,6 +8,7 @@ import io.wolftown.lauschig.absapi.auth.LoginRequest
 import io.wolftown.lauschig.absapi.auth.LoginResponse
 import io.wolftown.lauschig.absapi.auth.StatusResponse
 import io.wolftown.lauschig.account.Account
+import io.wolftown.lauschig.account.LoginClient
 import io.wolftown.lauschig.account.cleartextKey
 import io.wolftown.lauschig.connection.ConnectionState
 import io.wolftown.lauschig.connection.ServerAddresses
@@ -16,7 +17,6 @@ import io.wolftown.lauschig.serverqr.ServerQr
 import io.wolftown.lauschig.tvsetup.PhoneHandover
 import io.wolftown.lauschig.tvsetup.SendResult
 import io.wolftown.lauschig.tvsetup.TvSetupCode
-import io.wolftown.lauschig.ui.setup.LoginClient
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi

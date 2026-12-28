@@ -1,4 +1,4 @@
-package io.wolftown.lauschig.ui.setup
+package io.wolftown.lauschig.account
 
 import dagger.Binds
 import dagger.Module
@@ -9,7 +9,6 @@ import io.wolftown.lauschig.absapi.auth.AuthApi
 import io.wolftown.lauschig.absapi.auth.LoginRequest
 import io.wolftown.lauschig.absapi.auth.LoginResponse
 import io.wolftown.lauschig.absapi.auth.StatusResponse
-import io.wolftown.lauschig.account.cleartextKey
 import io.wolftown.lauschig.net.CleartextNotConfirmedException
 import io.wolftown.lauschig.net.acceptingInsecureTls
 import okhttp3.HttpUrl

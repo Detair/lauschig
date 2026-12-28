@@ -19,13 +19,14 @@ import io.wolftown.lauschig.db.dao.AudioFileDao
 import io.wolftown.lauschig.db.dao.DownloadDao
 import io.wolftown.lauschig.db.entities.DownloadEntity
 import io.wolftown.lauschig.db.entities.DownloadState
+import io.wolftown.lauschig.device.isTelevision
+import io.wolftown.lauschig.scope.ApplicationScope
+import io.wolftown.lauschig.scope.guardedScope
 import io.wolftown.lauschig.sync.UnmeteredNetwork
-import io.wolftown.lauschig.tv.isTelevision
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
@@ -74,12 +75,13 @@ class DefaultDownloadManager(
     /** File deletion runs here: callers (view models) are on the main thread. */
     private val io: CoroutineDispatcher,
     unmetered: Flow<Boolean> = UnmeteredNetwork.observe(context),
+    scope: CoroutineScope = guardedScope(Dispatchers.Default),
     /** See [UnmeteredNetwork.hiddenByVpn]. */
     private val hiddenByVpn: () -> Boolean = { UnmeteredNetwork.hiddenByVpn(context) },
 ) : DownloadManager {
     /** One network callback for every download that is shown (the system allows an app only so many). */
     private val unmetered: Flow<Boolean> =
-        unmetered.shareIn(CoroutineScope(SupervisorJob() + Dispatchers.Default), SharingStarted.WhileSubscribed(5_000), replay = 1)
+        unmetered.shareIn(scope, SharingStarted.WhileSubscribed(5_000), replay = 1)
 
     @Inject constructor(
         @ApplicationContext context: Context,
@@ -87,7 +89,8 @@ class DefaultDownloadManager(
         audioFiles: AudioFileDao,
         files: DownloadFiles,
         settings: DownloadSettings,
-    ) : this(context, downloads, audioFiles, files, settings, Dispatchers.IO)
+        @ApplicationScope scope: CoroutineScope,
+    ) : this(context, downloads, audioFiles, files, settings, Dispatchers.IO, scope = scope)
 
     override suspend fun enqueue(serverId: String, itemId: String, network: NetworkType?) {
         if (DeviceLibrary.isLocal(serverId, itemId)) return // already on the device; no server has it

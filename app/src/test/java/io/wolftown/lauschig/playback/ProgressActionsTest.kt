@@ -19,7 +19,6 @@ import io.wolftown.lauschig.db.entities.ProgressEntity
 import io.wolftown.lauschig.sync.SyncTrigger
 import io.wolftown.lauschig.ui.common.ProgressEntry
 import io.wolftown.lauschig.ui.common.progressEntries
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
@@ -33,8 +32,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
-private class RecordingPlayer : PlayerController {
-    override val state = MutableStateFlow(PlayerUiState())
+private class RecordingPlayer : IdlePlayer() {
     val seeks = mutableListOf<Double>()
     val plays = mutableListOf<Pair<String, Double?>>()
     var pauses = 0
@@ -47,10 +45,7 @@ private class RecordingPlayer : PlayerController {
     override fun play(serverId: String, itemId: String, startSec: Double?) { plays += itemId to startSec; playWhenReady = true }
     override fun togglePlayPause() { if (state.value.isPlaying) pause() else playWhenReady = true }
     override fun pause() { pauses++; playWhenReady = false; state.value = state.value.copy(isPlaying = false, isLoading = false) }
-    override fun seekBy(deltaSec: Int) {}
     override fun seekTo(globalSec: Double) { seeks += globalSec; onSeek(globalSec) }
-    override fun seekToChapter(index: Int) {}
-    override fun setSpeed(speed: Float) {}
 
     fun load(itemId: String, isPlaying: Boolean = false, isLoading: Boolean = false, playWhenReady: Boolean = isPlaying || isLoading) {
         state.value = PlayerUiState(itemId = itemId, isPlaying = isPlaying, isLoading = isLoading)

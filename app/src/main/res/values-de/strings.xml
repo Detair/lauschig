@@ -109,6 +109,7 @@
     <string name="library_refresh">Bibliothek aktualisieren</string>
     <string name="library_refreshing">Bibliothek wird aktualisiert…</string>
     <string name="library_refresh_offline">Dein Server ist gerade nicht erreichbar.</string>
+    <string name="library_refresh_slow">Dein Server braucht gerade länger. Deine Bibliothek wird im Hintergrund weiter aktualisiert.</string>
     <string name="library_first_load">Deine Bibliothek wird geladen…</string>
     <string name="library_load_failed">Deine Bibliothek konnte nicht geladen werden</string>
     <string name="library_load_failed_hint">Dein Server hat nicht rechtzeitig oder nicht wie erwartet geantwortet. Lauschig versucht es im Hintergrund weiter.</string>

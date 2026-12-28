@@ -42,7 +42,12 @@ Alle unter `io.wolftown.lauschig`.
 | `cleanup` | Aufräum-Erinnerung und automatisches Löschen gehörter Downloads |
 | `connection` | Wahl der Adresse, Heimnetz-Regel, Erreichbarkeit, Verbindungsstatus |
 | `net` | HTTP-Clients, Anmeldung je Anfrage, Regeln für `http://` und Zertifikate |
-| `account` | Konten, Profile, PIN, Abmelden, verschlüsselte Tokens |
+| `account` | Konten, Profile, PIN, Anmelden, Abmelden, verschlüsselte Tokens |
+| `settings` | gespeicherte Einstellungen und ihre Seiten, Reihenfolge der Reiter |
+| `covers` | Cover laden, ablegen und an fremde Oberflächen weitergeben |
+| `search` | die zuletzt gesuchten Wörter |
+| `device` | Eigenschaften des Geräts: Ist es ein Fernseher? |
+| `scope` | Hintergrund-Arbeit, die so lange lebt wie die App |
 | `serverqr`, `tvsetup` | Adressen per QR-Code, Fernseher mit dem Handy einrichten |
 | `local` | Titel aus Ordnern auf dem Gerät |
 | `external` | fehlende Bände einer Serie aus dem Audible-Katalog, nur nach Zustimmung |
@@ -51,6 +56,13 @@ Alle unter `io.wolftown.lauschig`.
 | `admin` | kleines Menü für ABS-Admins |
 | `diagnostics` | Diagnose-Log mit Maskierung |
 | `rmab` | ReadMeABook, im normalen Build abgeschaltet |
+
+### Regeln zwischen den Paketen
+
+- **Oberfläche nutzt Fach-Pakete, nicht umgekehrt.** `account`, `playback`, `sync`, `download`, `connection`, `net`, `covers` und `queue` kennen weder `ui` noch `tv`. Was beide Seiten brauchen, liegt im Fach-Paket.
+- **Eine Startregel.** Ob ein Titel aus der Datei oder als Stream spielt und ab welcher Stelle, entscheidet nur `playback/TitleResolver`. Die App und der Dienst (Auto, Kopfhörer, Warteschlange) nutzen ihn beide.
+- **Ein Anmelde-Baustein.** `account/SignIn` prüft Adressen, fragt nach Zertifikaten und meldet an. Die Einrichtung am Handy und die Übergabe an den Fernseher nutzen ihn beide.
+- **Hintergrund-Arbeit ohne eigenes Ende** nimmt `@ApplicationScope` oder, wenn sie an den Haupt-Thread gebunden ist, `@MainScope`. Ein nicht abgefangener Fehler beendet dort nur diese eine Arbeit und steht im Diagnose-Log. Etwas mit eigenem Ende, etwa ein Dienst, nimmt `guardedScope`. Neue Klassen legen keinen eigenen `CoroutineScope` an.
 
 ### Gemeinsame Bausteine der Oberfläche
 
@@ -64,7 +76,7 @@ Sie liegen in `ui/common`. Neue Seiten nutzen sie, statt eigene Kopien anzulegen
 | `AppMessages` | kurze Meldungen am unteren Rand, auf Wunsch mit „Rückgängig“ |
 | `AnnouncedLine` | Zeile, die TalkBack vorliest, sobald sie sich ändert |
 | `LoadingState`, `LoadFailedHint` | „wird geladen“ und „ging nicht, erneut versuchen“. „Nicht verfügbar“ zeigt eine Seite erst, wenn die Datenbank gelesen ist |
-| `LibraryRefreshViewModel`, `PullToRefreshPage` | Ziehen zum Aktualisieren und der Hinweis auf den allerersten Abgleich. Scheitert dieser, steht dort „Deine Bibliothek konnte nicht geladen werden“ mit „Erneut versuchen“; im Hintergrund versucht es der Abgleich weiter |
+| `LibraryRefreshViewModel`, `PullToRefreshPage` | Ziehen zum Aktualisieren und der Hinweis auf den allerersten Abgleich. Scheitert dieser, steht dort „Deine Bibliothek konnte nicht geladen werden“ mit „Erneut versuchen“; im Hintergrund versucht es der Abgleich weiter. Braucht ein Abgleich nach dem Ziehen länger als 60 Sekunden, sagt eine Meldung, dass er im Hintergrund weiterläuft. Lädt die Seite selbst sichtbar, zeigt das Ziehen keinen zweiten Kreis |
 | `FacetChips` | lange Listen von Genres und Tags, zuerst nur zwölf |
 | `dropKeyboardOnDrag` | Rollen schließt die Tastatur |
 | `rememberMenuItem` | der Titel, dessen Menü offen ist, auch nach dem Drehen |

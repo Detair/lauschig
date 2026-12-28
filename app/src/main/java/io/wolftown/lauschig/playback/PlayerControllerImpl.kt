@@ -18,6 +18,7 @@ import io.wolftown.lauschig.download.DownloadFiles
 import io.wolftown.lauschig.download.PlayDownloadStarter
 import io.wolftown.lauschig.local.DeviceLibrary
 import io.wolftown.lauschig.net.ApiProvider
+import io.wolftown.lauschig.scope.MainScope
 import io.wolftown.lauschig.settings.PlaybackSettings
 import io.wolftown.lauschig.sync.LibrarySync
 import io.wolftown.lauschig.sync.ProgressSync
@@ -26,7 +27,6 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,14 +35,12 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl
 import java.io.File
 import javax.inject.Inject
@@ -75,8 +73,8 @@ class PlayerControllerImpl(
      * Ms to jump back when a title is loaded at its saved position after a pause of the given length (the service
      * may have been stopped meanwhile, so its own resume rewind cannot see that pause); see [rewindMs].
      */
-    private val rewindAfterPause: suspend (pauseMs: Long) -> Long = { 0 },
-    private val clock: () -> Long = System::currentTimeMillis,
+    rewindAfterPause: suspend (pauseMs: Long) -> Long = { 0 },
+    clock: () -> Long = System::currentTimeMillis,
     /** The online server's base URL as it changes (null while offline); a streamed queue follows it. */
     private val onlineBase: Flow<HttpUrl?> = emptyFlow(),
     /** The seek steps of the settings (back, forward seconds); shown as [PlayerUiState.seekBackSec] / `seekForwardSec`. */
@@ -98,8 +96,9 @@ class PlayerControllerImpl(
         monitor: StreamMonitor,
         playbackSettings: PlaybackSettings,
         accounts: AccountStore,
+        @MainScope scope: CoroutineScope,
     ) : this(
-        scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+        scope = scope,
         facade = facade,
         factory = factory,
         loadItem = { serverId, itemId -> loadPlayable(itemDao, episodeDao, serverId, itemId) },
@@ -135,6 +134,8 @@ class PlayerControllerImpl(
         /** [reloadReplacedFiles] has asked the server for this title. */
         var reloaded = false
     }
+
+    private val resolver = TitleResolver(loadItem, factory, onlineBaseUrl, loadDetails, io, rewindAfterPause, clock)
 
     /** The scope's dispatcher (main in the app): [stop] runs there like every other call. */
     private val mainContext = scope.coroutineContext.minusKey(Job)
@@ -215,7 +216,7 @@ class PlayerControllerImpl(
             }
             // A page that outlived a profile switch: its title would stream with the next account's token. A device title is anyone's.
             if (!DeviceLibrary.isLocal(serverId, itemId) && !isSignedIn(serverId)) return@launch
-            var item = loadItem(serverId, itemId) ?: return@launch
+            val item = loadItem(serverId, itemId) ?: return@launch
             // Feedback right away: details, connection and buffering can take a few seconds when streaming.
             val previous = current
             if (previous != null) {
@@ -236,54 +237,19 @@ class PlayerControllerImpl(
                 if (previous == null) _state.update { it.copy(isLoading = false, error = error) }
                 else { refresh(); watchDownloads(previous); _state.update { it.copy(error = error, errorTitle = failed) } }
             }
-            // A device title never touches a server: no base URL, no details, no download on play.
-            val deviceTitle = DeviceLibrary.isLocal(serverId, itemId)
-            val allLocal = withContext(io) { factory.isFullyLocal(item) }
-            if (deviceTitle && !allLocal) {
-                fail(R.string.error_local_unavailable)
-                return@launch
-            }
-            val base = if (allLocal) null else onlineBaseUrl()
-            if (item.audioFiles.isEmpty()) {
-                // The library list carries no audio files; they arrive with the details, which may not be loaded yet.
-                if (base == null) {
-                    fail(R.string.error_not_downloaded_offline)
+            val plan = when (val r = resolver.resolve(item, rewind = true, startSec)) {
+                is TitleResolver.Result.Ready -> r.plan
+                is TitleResolver.Result.Failed -> {
+                    fail(r.reason.text())
                     return@launch
                 }
-                item = try {
-                    loadDetails(serverId, itemId)
-                    loadItem(serverId, itemId)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Log.w(TAG, "loading details for playback failed", e)
-                    null
-                }?.takeIf { it.audioFiles.isNotEmpty() } ?: run {
-                    fail(R.string.error_item_not_playable)
-                    return@launch
-                }
-            } else if (base != null && !deviceTitle) {
-                item = withFreshDetails(item, loadDetails, loadItem)
             }
-            val items = try {
-                withContext(io) { factory.build(item, base) }
-            } catch (e: PlaybackUnavailableException) {
-                // A device title can only get here if its documents vanished since the check above.
-                fail(if (deviceTitle) R.string.error_local_unavailable else R.string.error_not_downloaded_offline)
-                return@launch
-            }
-            val mapper = TimelineMapper(item.audioFiles)
-            val start = startSec ?: item.progress?.takeUnless { it.isFinished }?.let { p ->
-                if (p.currentTimeSec <= 0) 0.0
-                else (p.currentTimeSec - rewindAfterPause(clock() - p.lastUpdate) / 1000.0).coerceAtLeast(0.0)
-            } ?: 0.0
-            val (index, offsetMs) = mapper.toFile(start)
             val coverPath = withContext(io) { coverFile(serverId, itemId)?.takeIf { it.isFile }?.path }
-            val started = Current(item, mapper, coverPath, streaming = !allLocal, base, items)
+            val started = Current(plan.item, TimelineMapper(plan.item.audioFiles), coverPath, plan.streaming, plan.base, plan.items)
             current = started
-            _state.value = freshState(itemId, item.item.title, isStreaming = !allLocal, isLoading = true)
+            _state.value = freshState(itemId, plan.item.item.title, isStreaming = plan.streaming, isLoading = true)
             try {
-                facade.setMediaItems(items, index, offsetMs)
+                facade.setMediaItems(plan.items, plan.index, plan.offsetMs)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -294,8 +260,14 @@ class PlayerControllerImpl(
             facade.play()
             refresh()
             watchDownloads(started)
-            if (!allLocal && !deviceTitle) onStreamStarted(serverId, itemId)
+            if (plan.streaming) onStreamStarted(serverId, itemId)
         }
+    }
+
+    private fun ServiceTitleStarter.Failure.text(): Int = when (this) {
+        ServiceTitleStarter.Failure.LOCAL_UNAVAILABLE -> R.string.error_local_unavailable
+        ServiceTitleStarter.Failure.OFFLINE -> R.string.error_not_downloaded_offline
+        ServiceTitleStarter.Failure.NOT_FOUND, ServiceTitleStarter.Failure.NOT_PLAYABLE -> R.string.error_item_not_playable
     }
 
     /**
@@ -506,7 +478,8 @@ class PlayerControllerImpl(
         seekGlobal(c, globalSec)
     }
 
-    override fun seekToAndPlay(globalSec: Double) {
+    /** Plays the loaded title from [globalSec]. */
+    private fun seekToAndPlay(globalSec: Double) {
         val c = current ?: return
         playJob?.cancel()
         seekGlobal(c, globalSec)

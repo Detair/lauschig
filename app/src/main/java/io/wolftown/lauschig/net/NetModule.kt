@@ -9,8 +9,6 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import io.wolftown.lauschig.account.ResilientTokenCipher
 import io.wolftown.lauschig.account.TinkTokenCipher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import dagger.hilt.components.SingletonComponent
 import io.wolftown.lauschig.account.AccountStore
 import io.wolftown.lauschig.account.DataStoreAccountStore
@@ -22,6 +20,7 @@ import io.wolftown.lauschig.connection.LocalAddressUse
 import io.wolftown.lauschig.connection.accountConnection
 import io.wolftown.lauschig.connection.NetworkInfo
 import io.wolftown.lauschig.connection.ReachabilityProbe
+import io.wolftown.lauschig.scope.ApplicationScope
 import okhttp3.OkHttpClient
 import javax.inject.Singleton
 
@@ -45,12 +44,12 @@ object NetModule {
         AddressResolver(probe, net, log = log, rule = rule)
 
     @Provides @Singleton
-    fun apiProvider(store: AccountStore, resolver: AddressResolver, rule: LocalAddressRule): ApiProvider {
+    fun apiProvider(store: AccountStore, resolver: AddressResolver, rule: LocalAddressRule, @ApplicationScope scope: CoroutineScope): ApiProvider {
         // A server switch resets the shared state to Offline/checking first (never the old server's Online).
         // ApiProvider adds the cleartext guard and the certificate exception of the signed-in account to this plain client.
         val connection = accountConnection(store.account, resolver::states)
         return ApiProvider(
-            connection, OkHttpClient(), store, CoroutineScope(SupervisorJob() + Dispatchers.Default),
+            connection, OkHttpClient(), store, scope,
             onLocalRefused = resolver::localRefused, localAllowed = { rule.use(it) == LocalAddressUse.USED },
         )
     }

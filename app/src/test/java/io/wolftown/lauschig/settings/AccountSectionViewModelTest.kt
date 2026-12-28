@@ -53,11 +53,10 @@ class AccountSectionViewModelTest {
             gate?.await()
             failure?.let { failure = null; throw it }
             changed?.let { changed = null; return SignOutResult.Changed(it) }
-            accounts.clear(keepDownloads)
+            accounts.clear()
             return SignOutResult.Done
         }
-        override suspend fun switchTo(next: Account, accessToken: String, refreshToken: String) = error("not used here")
-        override suspend fun signIn(next: Account, accessToken: String, refreshToken: String) = error("not used here")
+            override suspend fun signIn(next: Account, accessToken: String, refreshToken: String) = error("not used here")
     }
 
     private val signOut = FakeSignOut(accounts)

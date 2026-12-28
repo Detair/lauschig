@@ -67,19 +67,19 @@ class AccountStoreTest {
             setOf("http://10.0.0.2:13378"),
         )
         assertEquals(expected, store.account.first())
-        assertEquals("a1", store.accessToken())
-        assertEquals("r1", store.refreshToken())
+        assertEquals("a1", store.credentials()?.accessToken)
+        assertEquals("r1", store.credentials()?.refreshToken)
         assertEquals(Credentials("aaaaaaaaaaaaaaaa", "a1", "r1"), store.credentials())
         assertTrue(store.needsReauth.first())
         assertEquals(emptyList<Account>(), store.saved.first())
         // A refresh and a sign-out work on it as before; nothing new is written for a single account.
         store.updateTokens("aaaaaaaaaaaaaaaa", "a2", "r2")
         assertEquals(setOf("account_json", "access_token_enc", "refresh_token_enc", "needs_reauth"), rawKeys())
-        assertEquals("a2", store.accessToken())
+        assertEquals("a2", store.credentials()?.accessToken)
         assertFalse(store.needsReauth.first())
-        store.clear(keepDownloads = true)
+        store.clear()
         assertNull(store.account.first())
-        assertEquals(setOf("needs_reauth", "keep_downloads_on_clear"), rawKeys())
+        assertEquals(setOf("needs_reauth"), rawKeys())
     }
 
     @Test fun anAccountStoredBeforeTheCertificateException_readsWithoutOne() = runTest {
@@ -169,7 +169,7 @@ class AccountStoreTest {
     @Test fun activate_whileSignedOut_takesTheSavedAccount() = runTest {
         store.save(fabian, "a1", "r1")
         store.add(matthias, "a2", "r2")
-        store.clear(keepDownloads = false) // Matthias signs out; Fabian stays saved
+        store.clear() // Matthias signs out; Fabian stays saved
         assertNull(store.account.first())
         assertEquals(listOf(fabian), store.saved.first())
         assertTrue(store.activate(fabian.serverId))

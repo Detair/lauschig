@@ -19,7 +19,6 @@ import io.wolftown.lauschig.absapi.library.FileMetadataDto
 import io.wolftown.lauschig.absapi.library.LibrariesResponse
 import io.wolftown.lauschig.absapi.library.LibraryApi
 import io.wolftown.lauschig.absapi.library.LibraryItemDto
-import io.wolftown.lauschig.absapi.library.LibraryItemsPage
 import io.wolftown.lauschig.connection.ConnectionState
 import io.wolftown.lauschig.db.LauschigDatabase
 import io.wolftown.lauschig.db.entities.AudioFileEntity
@@ -27,6 +26,7 @@ import io.wolftown.lauschig.db.entities.DownloadEntity
 import io.wolftown.lauschig.db.entities.DownloadState
 import io.wolftown.lauschig.db.entities.ItemEntity
 import io.wolftown.lauschig.playback.StreamMonitor
+import io.wolftown.lauschig.scope.guardedScope
 import io.wolftown.lauschig.sync.LibrarySync
 import io.wolftown.lauschig.sync.OnlineGate
 import kotlinx.coroutines.Dispatchers
@@ -148,12 +148,10 @@ class DownloadWorkerTest {
         SwitchedDownloads(
             androidx.datastore.preferences.core.PreferenceDataStoreFactory.create(scope = switchedScope) { File(root, "switched-${System.nanoTime()}.preferences_pb") },
             db.downloadDao(),
-            object : DownloadManager {
+            object : IdleDownloads() {
                 override suspend fun enqueue(serverId: String, itemId: String, network: NetworkType?) {
                     resumed += itemId
                 }
-                override suspend fun cancel(serverId: String, itemId: String, deleteFiles: Boolean) {}
-                override fun observe(serverId: String, itemId: String) = flowOf<DownloadProgress?>(null)
             },
         )
     }
@@ -289,7 +287,7 @@ class DownloadWorkerTest {
         dispatch()
         run()
         WorkManagerTestInitHelper.initializeTestWorkManager(ctx)
-        val mgr = DefaultDownloadManager(ctx, db.downloadDao(), db.audioFileDao(), files, DownloadSettings(ctx))
+        val mgr = DefaultDownloadManager(ctx, db.downloadDao(), db.audioFileDao(), files, DownloadSettings(ctx), guardedScope(Dispatchers.Default))
         mgr.cancel(s, item, deleteFiles = true)
         assertNull(db.downloadDao().get(s, item))
         assertFalse(itemDir().exists())
@@ -299,7 +297,7 @@ class DownloadWorkerTest {
     @Test fun cancelKeepingFiles_pausesAndKeepsPart() = runBlocking {
         File(itemDir(), "0.mp3.part").also { it.parentFile!!.mkdirs() }.writeBytes(ByteArray(10))
         WorkManagerTestInitHelper.initializeTestWorkManager(ctx)
-        val mgr = DefaultDownloadManager(ctx, db.downloadDao(), db.audioFileDao(), files, DownloadSettings(ctx))
+        val mgr = DefaultDownloadManager(ctx, db.downloadDao(), db.audioFileDao(), files, DownloadSettings(ctx), guardedScope(Dispatchers.Default))
         mgr.cancel(s, item, deleteFiles = false)
         assertEquals(DownloadState.PAUSED, db.downloadDao().get(s, item)!!.state)
         assertTrue(File(itemDir(), "0.mp3.part").exists())
@@ -412,7 +410,7 @@ class DownloadWorkerTest {
         dispatch()
         run()
         WorkManagerTestInitHelper.initializeTestWorkManager(ctx)
-        val mgr = DefaultDownloadManager(ctx, db.downloadDao(), db.audioFileDao(), files, DownloadSettings(ctx))
+        val mgr = DefaultDownloadManager(ctx, db.downloadDao(), db.audioFileDao(), files, DownloadSettings(ctx), guardedScope(Dispatchers.Default))
         db.progressDao().saveLocal(s, item, 5.0, 20.0, false, 1)
         TvDownloads({ false }, db.downloadDao(), mgr).removeAll()
         assertTrue("a phone keeps them", File(itemDir(), "0.mp3").exists())
@@ -443,7 +441,7 @@ class DownloadWorkerTest {
     @Test fun observe_combinesStateAndBytes() = runBlocking {
         dispatch()
         run()
-        val mgr = DefaultDownloadManager(ctx, db.downloadDao(), db.audioFileDao(), files, DownloadSettings(ctx))
+        val mgr = DefaultDownloadManager(ctx, db.downloadDao(), db.audioFileDao(), files, DownloadSettings(ctx), guardedScope(Dispatchers.Default))
         val p = mgr.observe(s, item).first()
         assertEquals(DownloadProgress(DownloadState.COMPLETE, (a0.size + a1.size).toLong(), (a0.size + a1.size).toLong()), p)
     }
@@ -587,13 +585,13 @@ class DownloadWorkerTest {
     }
 
     @Test fun observe_neverQueued_emitsNull() = runBlocking {
-        val mgr = DefaultDownloadManager(ctx, db.downloadDao(), db.audioFileDao(), files, DownloadSettings(ctx))
+        val mgr = DefaultDownloadManager(ctx, db.downloadDao(), db.audioFileDao(), files, DownloadSettings(ctx), guardedScope(Dispatchers.Default))
         assertNull(mgr.observe(s, "other").first())
     }
 
     @Test fun observe_afterCancelDelete_emitsNull() = runBlocking {
         WorkManagerTestInitHelper.initializeTestWorkManager(ctx)
-        val mgr = DefaultDownloadManager(ctx, db.downloadDao(), db.audioFileDao(), files, DownloadSettings(ctx))
+        val mgr = DefaultDownloadManager(ctx, db.downloadDao(), db.audioFileDao(), files, DownloadSettings(ctx), guardedScope(Dispatchers.Default))
         mgr.cancel(s, item, deleteFiles = true)
         assertNull(mgr.observe(s, item).first())
     }

@@ -5,6 +5,7 @@ import androidx.media3.session.MediaConstants
 import androidx.test.core.app.ApplicationProvider
 import io.wolftown.lauschig.playback.SleepMode
 import androidx.media3.session.CommandButton
+import io.wolftown.lauschig.covers.CoverRef
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

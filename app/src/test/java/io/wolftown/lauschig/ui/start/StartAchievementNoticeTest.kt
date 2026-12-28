@@ -1,5 +1,6 @@
 package io.wolftown.lauschig.ui.start
 
+import io.wolftown.lauschig.playback.IdlePlayer
 import io.wolftown.lauschig.sync.InMemorySyncStamps
 import io.wolftown.lauschig.sync.NowSync
 import io.wolftown.lauschig.ui.common.AppMessages
@@ -19,13 +20,13 @@ import io.wolftown.lauschig.TestViewModels
 import io.wolftown.lauschig.account.Account
 import io.wolftown.lauschig.catalog.Catalog
 import io.wolftown.lauschig.connection.ServerAddresses
+import io.wolftown.lauschig.covers.CoverPathCache
 import io.wolftown.lauschig.db.LauschigDatabase
 import io.wolftown.lauschig.db.entities.AchievementSeenEntity
 import io.wolftown.lauschig.db.entities.ListeningSessionEntity
 import io.wolftown.lauschig.download.DownloadFiles
 import io.wolftown.lauschig.net.FakeAccountStore
-import io.wolftown.lauschig.playback.PlayerController
-import io.wolftown.lauschig.playback.PlayerUiState
+import io.wolftown.lauschig.scope.guardedScope
 import io.wolftown.lauschig.stats.CalendarNow
 import io.wolftown.lauschig.stats.FakeStatsCalendar
 import io.wolftown.lauschig.stats.ListeningDataSource
@@ -33,10 +34,8 @@ import io.wolftown.lauschig.stats.StatsSessions
 import io.wolftown.lauschig.sync.HistoryLoad
 import io.wolftown.lauschig.ui.LauschigTheme
 import io.wolftown.lauschig.ui.achievements.AchievementNoticeViewModel
-import io.wolftown.lauschig.ui.common.CoverPathCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
@@ -57,17 +56,6 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
-
-private class IdlePlayer : PlayerController {
-    override val state = MutableStateFlow(PlayerUiState())
-    override fun play(serverId: String, itemId: String, startSec: Double?) {}
-    override fun togglePlayPause() {}
-    override fun pause() {}
-    override fun seekBy(deltaSec: Int) {}
-    override fun seekTo(globalSec: Double) {}
-    override fun seekToChapter(index: Int) {}
-    override fun setSpeed(speed: Float) {}
-}
 
 /** Start as the app wires it: the notice view model, the app's snackbar host and „Ansehen“ to the achievements. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -122,7 +110,7 @@ class StartAchievementNoticeTest {
         val reviewCard = viewModels.own(
             YearReviewCardViewModel(accounts, StatsSessions(db.listeningSessionDao(), db.sessionDao()), calendar, InMemorySyncStamps(), { 0L }, UnconfinedTestDispatcher()),
         )
-        val library = viewModels.own(LibraryRefreshViewModel({}, flowOf(NowSync()), flowOf(false), { true }, AppMessages()))
+        val library = viewModels.own(LibraryRefreshViewModel({}, flowOf(NowSync()), flowOf(false), { true }, AppMessages(guardedScope(Dispatchers.Default))))
         var opened = 0
         rule.setContent {
             LauschigTheme {

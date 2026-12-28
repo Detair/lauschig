@@ -1,7 +1,8 @@
-package io.wolftown.lauschig.ui.nav
+package io.wolftown.lauschig.settings
 
 import androidx.compose.runtime.Immutable
-import io.wolftown.lauschig.ui.TopLevelTab
+import io.wolftown.lauschig.ui.nav.Start
+import io.wolftown.lauschig.ui.nav.back
 
 /**
  * Order, visibility and start screen of the top-level tabs (Einstellungen → Navigation anpassen). Every instance keeps
@@ -58,12 +59,4 @@ class TabLayout private constructor(val order: List<TopLevelTab>, val hidden: Se
             return start?.let(::tab)?.let(layout::withStart) ?: layout
         }
     }
-}
-
-/** The navigation route of a tab. */
-fun TopLevelTab.route(): Any = when (this) {
-    TopLevelTab.Start -> Start
-    TopLevelTab.Library -> Library
-    TopLevelTab.Discover -> Discover
-    TopLevelTab.Search -> Search
 }

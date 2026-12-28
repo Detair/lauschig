@@ -5,7 +5,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import io.wolftown.lauschig.db.dao.ItemWithDetails
 import io.wolftown.lauschig.db.entities.ChapterEntity
-import io.wolftown.lauschig.playback.MediaItemFactory
+import io.wolftown.lauschig.playback.playableKey
 import io.wolftown.lauschig.playback.TimelineMapper
 import io.wolftown.lauschig.playback.fileLengthsMs
 import io.wolftown.lauschig.playback.queueTimeline
@@ -76,10 +76,7 @@ class ChapterTracker(
 
     private fun positionSec(): Double? = mapper?.toGlobal(player.currentMediaItemIndex, player.currentPosition)
 
-    private fun currentKey(): Pair<String, String>? {
-        val extras = player.currentMediaItem?.mediaMetadata?.extras ?: return null
-        return (extras.getString(MediaItemFactory.EXTRA_SERVER_ID) ?: return null) to (extras.getString(MediaItemFactory.EXTRA_ITEM_ID) ?: return null)
-    }
+    private fun currentKey(): Pair<String, String>? = player.currentMediaItem?.playableKey()
 
     private fun titleChanged() {
         val k = currentKey()

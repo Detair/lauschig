@@ -19,12 +19,14 @@ import io.wolftown.lauschig.local.DeviceLibrary
 import io.wolftown.lauschig.net.ApiProvider
 import io.wolftown.lauschig.playback.PlayableKey
 import io.wolftown.lauschig.playback.PlayerController
+import io.wolftown.lauschig.scope.guardedScope
 import io.wolftown.lauschig.sync.SyncTrigger
 import io.wolftown.lauschig.ui.common.AppMessages
 import io.wolftown.lauschig.ui.logbook.LogbookJumps
 import javax.inject.Inject
 import kotlin.math.floor
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -56,8 +58,8 @@ class TitleExtrasViewModel(
     private val player: PlayerController,
     private val connection: Flow<ConnectionState>,
     private val sync: SyncTrigger,
-    private val jumps: LogbookJumps = LogbookJumps(player),
-    private val messages: AppMessages = AppMessages(),
+    private val jumps: LogbookJumps = LogbookJumps(player, guardedScope(Dispatchers.Main.immediate)),
+    private val messages: AppMessages = AppMessages(guardedScope(Dispatchers.Default)),
 ) : ViewModel() {
     @Inject constructor(
         accountStore: AccountStore,

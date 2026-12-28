@@ -3,7 +3,6 @@ package io.wolftown.lauschig.net
 import io.wolftown.lauschig.account.tlsKey
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
-import okhttp3.Response
 import java.io.IOException
 import java.net.Socket
 import java.security.KeyStore

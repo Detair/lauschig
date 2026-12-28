@@ -8,6 +8,14 @@ import io.wolftown.lauschig.absapi.auth.LoginResponse
 import io.wolftown.lauschig.absapi.auth.StatusResponse
 import io.wolftown.lauschig.account.Account
 import io.wolftown.lauschig.account.AccountSignOut
+import io.wolftown.lauschig.account.LoginClient
+import io.wolftown.lauschig.account.OidcCallback
+import io.wolftown.lauschig.account.OidcCallbackBus
+import io.wolftown.lauschig.account.OidcException
+import io.wolftown.lauschig.account.OidcFlowContext
+import io.wolftown.lauschig.account.OidcResult
+import io.wolftown.lauschig.account.OidcSignIn
+import io.wolftown.lauschig.account.OidcStart
 import io.wolftown.lauschig.account.SignOutCheck
 import io.wolftown.lauschig.account.SignOutResult
 import io.wolftown.lauschig.account.cleartextKey
@@ -119,15 +127,15 @@ private class FakeSignOut(private val store: FakeAccountStore) : AccountSignOut 
     override suspend fun check(): SignOutCheck? = null
     override suspend fun downloadBytes(): Long = 0
     override suspend fun execute(keepDownloads: Boolean, shownUnsynced: Int?): SignOutResult = error("not a sign-out")
-    override suspend fun switchTo(next: Account, accessToken: String, refreshToken: String) {
+    private suspend fun replace(next: Account, accessToken: String, refreshToken: String) {
         switched += store.acc.value!!.serverId to next.serverId
         store.save(next, accessToken, refreshToken)
     }
 
-    /** Like the real one (SignOutTest checks it): another account is switched to, the same one (or none) saved. */
+    /** Like the real one (SignOutTest checks it): another account takes its place, the same one (or none) saved. */
     override suspend fun signIn(next: Account, accessToken: String, refreshToken: String) {
         val previous = store.acc.value
-        if (previous != null && previous.serverId != next.serverId) switchTo(next, accessToken, refreshToken)
+        if (previous != null && previous.serverId != next.serverId) replace(next, accessToken, refreshToken)
         else store.save(next, accessToken, refreshToken)
     }
 }
@@ -404,7 +412,7 @@ class SetupViewModelTest {
         // and the new account takes its place in the same step.
         assertEquals(listOf(before.serverId to store.acc.value!!.serverId), signOut.switched)
         assertEquals("u2", store.acc.value!!.userId)
-        assertNull("never cleared", store.clearedKeeping)
+        assertFalse("never cleared", store.cleared)
         assertEquals("acc2", store.access)
     }
 

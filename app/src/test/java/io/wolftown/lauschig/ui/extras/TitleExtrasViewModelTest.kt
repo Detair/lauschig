@@ -10,12 +10,13 @@ import io.wolftown.lauschig.connection.ServerAddresses
 import io.wolftown.lauschig.db.LauschigDatabase
 import io.wolftown.lauschig.history.logbookRepository
 import io.wolftown.lauschig.net.FakeAccountStore
+import io.wolftown.lauschig.playback.IdlePlayer
 import io.wolftown.lauschig.playback.PlayerController
 import io.wolftown.lauschig.playback.PlayerUiState
+import io.wolftown.lauschig.scope.guardedScope
 import io.wolftown.lauschig.sync.SyncTrigger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -29,18 +30,12 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-private class Recorder : PlayerController {
-    override val state = MutableStateFlow(PlayerUiState())
+private class Recorder : IdlePlayer() {
     val calls = mutableListOf<String>()
     override fun play(serverId: String, itemId: String, startSec: Double?) { calls += "play $itemId $startSec" }
     override fun togglePlayPause() { calls += "toggle" }
-    override fun pause() {}
-    override fun seekBy(deltaSec: Int) {}
     override fun seekTo(globalSec: Double) { calls += "seek $globalSec" }
-    override fun seekToAndPlay(globalSec: Double) { calls += "seekAndPlay $globalSec" }
     override fun playAt(serverId: String, itemId: String, startSec: Double) { calls += "playAt $itemId $startSec" }
-    override fun seekToChapter(index: Int) {}
-    override fun setSpeed(speed: Float) {}
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -69,7 +64,7 @@ class TitleExtrasViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private fun vm(queue: io.wolftown.lauschig.db.dao.QueueDao = db.queueDao(), messages: io.wolftown.lauschig.ui.common.AppMessages = io.wolftown.lauschig.ui.common.AppMessages()): TitleExtrasViewModel {
+    private fun vm(queue: io.wolftown.lauschig.db.dao.QueueDao = db.queueDao(), messages: io.wolftown.lauschig.ui.common.AppMessages = io.wolftown.lauschig.ui.common.AppMessages(guardedScope(Dispatchers.Default))): TitleExtrasViewModel {
         val store = FakeAccountStore()
         store.acc.value = Account(s, "u", "n", false, ServerAddresses(null, null), emptySet())
         return viewModels.own(

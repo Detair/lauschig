@@ -8,6 +8,7 @@ import io.wolftown.lauschig.TestViewModels
 import io.wolftown.lauschig.account.Account
 import io.wolftown.lauschig.catalog.Catalog
 import io.wolftown.lauschig.connection.ServerAddresses
+import io.wolftown.lauschig.covers.CoverPathCache
 import io.wolftown.lauschig.db.LauschigDatabase
 import io.wolftown.lauschig.db.entities.ItemEntity
 import io.wolftown.lauschig.db.entities.LibraryEntity
@@ -21,7 +22,6 @@ import io.wolftown.lauschig.stats.ReviewSlide
 import io.wolftown.lauschig.stats.SlideKind
 import io.wolftown.lauschig.stats.StatsSessions
 import io.wolftown.lauschig.sync.HistoryLoad
-import io.wolftown.lauschig.ui.common.CoverPathCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow

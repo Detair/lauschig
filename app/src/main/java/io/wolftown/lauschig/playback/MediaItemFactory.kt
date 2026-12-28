@@ -8,8 +8,8 @@ import androidx.media3.common.MediaMetadata
 import io.wolftown.lauschig.absapi.library.audioFileBase
 import io.wolftown.lauschig.absapi.library.audioFileUrl
 import io.wolftown.lauschig.auto.CoverProvider
-import io.wolftown.lauschig.auto.CoverRef
-import io.wolftown.lauschig.auto.CoverUris
+import io.wolftown.lauschig.covers.CoverRef
+import io.wolftown.lauschig.covers.CoverUris
 import io.wolftown.lauschig.db.dao.ItemWithDetails
 import io.wolftown.lauschig.db.entities.AudioFileEntity
 import android.content.Context
@@ -142,4 +142,10 @@ class MediaItemFactory(
         /** Length of this file; lets the service step back across file boundaries (resume rewind). */
         const val EXTRA_FILE_DURATION_MS = "fileDurationMs"
     }
+}
+
+/** The title a queued file belongs to (server and playable key), as [MediaItemFactory] wrote it; null for anything else's item. */
+fun MediaItem.playableKey(): Pair<String, String>? {
+    val extras = mediaMetadata.extras ?: return null
+    return (extras.getString(MediaItemFactory.EXTRA_SERVER_ID) ?: return null) to (extras.getString(MediaItemFactory.EXTRA_ITEM_ID) ?: return null)
 }

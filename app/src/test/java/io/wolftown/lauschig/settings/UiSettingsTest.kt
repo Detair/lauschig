@@ -63,12 +63,12 @@ class UiSettingsTest {
     }
 
     @Test fun tabLayout_defaultAndStored() = runTest {
-        assertEquals(io.wolftown.lauschig.ui.nav.TabLayout.DEFAULT, settings.tabLayout.first())
-        val custom = io.wolftown.lauschig.ui.nav.TabLayout.DEFAULT
-            .moved(io.wolftown.lauschig.ui.TopLevelTab.Search, -2)
-            .withHidden(io.wolftown.lauschig.ui.TopLevelTab.Discover, true)
-            .withStart(io.wolftown.lauschig.ui.TopLevelTab.Library)
-        settings.setTabLayout(custom)
+        assertEquals(io.wolftown.lauschig.settings.TabLayout.DEFAULT, settings.tabLayout.first())
+        val custom = io.wolftown.lauschig.settings.TabLayout.DEFAULT
+            .moved(io.wolftown.lauschig.settings.TopLevelTab.Search, -2)
+            .withHidden(io.wolftown.lauschig.settings.TopLevelTab.Discover, true)
+            .withStart(io.wolftown.lauschig.settings.TopLevelTab.Library)
+        settings.updateTabLayout { custom }
         assertEquals(custom, UiSettings(store).tabLayout.first())
     }
 

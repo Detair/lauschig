@@ -12,6 +12,8 @@ import io.wolftown.lauschig.db.entities.ListeningSessionEntity
 import io.wolftown.lauschig.local.DeviceLibrary
 import io.wolftown.lauschig.net.ApiProvider
 import io.wolftown.lauschig.playback.PlayableKey
+import io.wolftown.lauschig.scope.ApplicationScope
+import io.wolftown.lauschig.scope.guardedScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -27,7 +29,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
@@ -102,12 +103,12 @@ class ListeningSessionSync(
     /** Rows that could not be read are tried again once this changes (an app update). */
     private val appVersion: Long = BuildConfig.VERSION_CODE.toLong(),
     /** Where [loadNow] runs: the app's lifetime, not a screen's. */
-    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    private val scope: CoroutineScope = guardedScope(Dispatchers.Default),
 ) {
     @Inject constructor(
         apiProvider: ApiProvider, dao: ListeningSessionDao, localSessions: SessionDao, stamps: SyncStamps,
-        @ApplicationContext context: Context,
-    ) : this(apiProvider::meApi, dao, localSessions, stamps, unmetered = { UnmeteredNetwork.isUnmetered(context) })
+        @ApplicationContext context: Context, @ApplicationScope scope: CoroutineScope,
+    ) : this(apiProvider::meApi, dao, localSessions, stamps, unmetered = { UnmeteredNetwork.isUnmetered(context) }, scope = scope)
 
     private val lock = Mutex()
     /** Full runs reading now, or asked for by [loadNow] and waiting for the connection or the lock. */

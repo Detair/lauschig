@@ -11,6 +11,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.wolftown.lauschig.account.AccountStore
+import io.wolftown.lauschig.covers.CoverPathCache
 import io.wolftown.lauschig.stats.ListeningData
 import io.wolftown.lauschig.stats.ListeningDataSource
 import io.wolftown.lauschig.stats.ReviewSlide
@@ -20,7 +21,6 @@ import io.wolftown.lauschig.stats.YearReview
 import io.wolftown.lauschig.stats.zones
 import io.wolftown.lauschig.sync.HistoryLoad
 import io.wolftown.lauschig.sync.ListeningSessionSync
-import io.wolftown.lauschig.ui.common.CoverPathCache
 import io.wolftown.lauschig.ui.nav.YearReviewPage
 import java.time.ZoneId
 import kotlinx.coroutines.CoroutineDispatcher

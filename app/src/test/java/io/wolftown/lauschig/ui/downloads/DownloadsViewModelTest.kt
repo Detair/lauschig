@@ -17,7 +17,7 @@ import io.wolftown.lauschig.db.entities.DownloadEntity
 import io.wolftown.lauschig.db.entities.DownloadState
 import io.wolftown.lauschig.db.entities.ItemEntity
 import io.wolftown.lauschig.download.DownloadManager
-import io.wolftown.lauschig.download.DownloadProgress
+import io.wolftown.lauschig.download.IdleDownloads
 import io.wolftown.lauschig.net.FakeAccountStore
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -61,11 +61,7 @@ class DownloadsViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private object NoOp : DownloadManager {
-        override suspend fun enqueue(serverId: String, itemId: String, network: androidx.work.NetworkType?) {}
-        override suspend fun cancel(serverId: String, itemId: String, deleteFiles: Boolean) {}
-        override fun observe(serverId: String, itemId: String): Flow<DownloadProgress?> = flowOf(null)
-    }
+    private object NoOp : IdleDownloads()
 
     private suspend fun DownloadsViewModel.await(p: (DownloadsUiState) -> Boolean) =
         withContext(Dispatchers.Default.limitedParallelism(1)) { withTimeout(10_000) { state.first(p) } }

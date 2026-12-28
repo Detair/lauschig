@@ -109,6 +109,7 @@
     <string name="library_refresh">Refresh library</string>
     <string name="library_refreshing">Refreshing library…</string>
     <string name="library_refresh_offline">Your server cannot be reached right now.</string>
+    <string name="library_refresh_slow">Your server is taking longer than usual. Your library keeps refreshing in the background.</string>
     <string name="library_first_load">Loading your library…</string>
     <string name="library_load_failed">Your library could not be loaded</string>
     <string name="library_load_failed_hint">Your server did not answer in time, or not as expected. Lauschig keeps trying in the background.</string>

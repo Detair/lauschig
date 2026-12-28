@@ -9,6 +9,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import io.wolftown.lauschig.R
 import io.wolftown.lauschig.account.AccountStore
 import io.wolftown.lauschig.connection.ConnectionState
+import io.wolftown.lauschig.covers.CoverPathCache
 import io.wolftown.lauschig.db.dao.CollectionDao
 import io.wolftown.lauschig.db.dao.CollectionWithCount
 import io.wolftown.lauschig.db.dao.DownloadDao
@@ -25,7 +26,6 @@ import io.wolftown.lauschig.playback.PlayableKey
 import io.wolftown.lauschig.playback.PlayerController
 import io.wolftown.lauschig.sync.CollectionSync
 import io.wolftown.lauschig.ui.common.AppMessages
-import io.wolftown.lauschig.ui.common.CoverPathCache
 import io.wolftown.lauschig.ui.common.ItemSummary
 import io.wolftown.lauschig.ui.common.toSummary
 import io.wolftown.lauschig.ui.nav.Collection

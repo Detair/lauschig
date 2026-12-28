@@ -1,4 +1,4 @@
-package io.wolftown.lauschig.tv
+package io.wolftown.lauschig.playback
 
 import android.os.SystemClock
 import androidx.compose.runtime.getValue
@@ -8,11 +8,11 @@ import io.wolftown.lauschig.account.AccountStore
 import io.wolftown.lauschig.account.ProfileLockKind
 import io.wolftown.lauschig.account.ProfileLocks
 import io.wolftown.lauschig.diagnostics.Log
-import io.wolftown.lauschig.playback.PlayerController
+import io.wolftown.lauschig.scope.MainScope
+import io.wolftown.lauschig.scope.guardedScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -37,7 +37,7 @@ internal const val TV_SESSION_AWAY_MS = 15 * 60_000L
  * Whether somebody has answered "who is listening?" on this television (TV spec E8). Only in memory, so the answer ends with
  * the process; it also ends when the app was away for [TV_SESSION_AWAY_MS] with nothing playing (HOME, the TV switched off).
  * Whoever comes back after that may be somebody else, and a PIN asked only at the first start would protect nothing. The pages
- * ([TvAccountPages]) ask again if a profile is protected, and a play key waits for the answer ([locked]).
+ * (`TvAccountPages`) ask again if a profile is protected, and a play key waits for the answer ([locked]).
  *
  * Main thread, except [locked] and [lockedNow].
  */
@@ -49,12 +49,12 @@ class TvSession(
     activeProtected: Flow<Boolean> = flowOf(false),
     /** One of the profiles is protected. */
     anyProtected: Flow<Boolean> = flowOf(false),
-    scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+    scope: CoroutineScope = guardedScope(Dispatchers.Main.immediate),
 ) {
-    @Inject constructor(player: PlayerController, accounts: AccountStore, locks: ProfileLocks) :
+    @Inject constructor(player: PlayerController, accounts: AccountStore, locks: ProfileLocks, @MainScope scope: CoroutineScope) :
         this(
             playing = player.state.map { it.isPlaying }, activeProtected = activeProfileProtected(accounts, locks),
-            anyProtected = anyProfileProtected(accounts, locks),
+            anyProtected = anyProfileProtected(accounts, locks), scope = scope,
         )
 
     var answered by mutableStateOf(false)

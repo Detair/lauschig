@@ -1,4 +1,4 @@
-package io.wolftown.lauschig.ui.common
+package io.wolftown.lauschig.covers
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
@@ -24,6 +24,7 @@ class CoverImageLoaderTest {
 
     private fun loader() = newCoverImageLoader(
         context, ApiProvider(flowOf(ConnectionState.Offline), OkHttpClient(), FakeAccountStore(), CoroutineScope(Dispatchers.Unconfined)),
+        CoroutineScope(Dispatchers.Unconfined),
     )
 
     @Test fun loader_hasExplicit150MbDiskCache_inCoverDir() {

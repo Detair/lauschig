@@ -30,13 +30,13 @@ class DataStoreAccountStoreTest {
 
     @Test fun aRefreshThatLandsAfterTheSignOut_writesNoTokens() = runTest {
         store.save(account, "a1", "r1")
-        store.clear(keepDownloads = false)
+        store.clear()
         // A request that was in flight during the sign-out got a 401 and refreshed: nothing comes back.
         store.updateTokens(account.serverId, "a2", "r2")
         store.markNeedsReauth(account.serverId)
         assertNull(store.account.first())
-        assertNull(store.accessToken())
-        assertNull(store.refreshToken())
+        assertNull(store.credentials()?.accessToken)
+        assertNull(store.credentials()?.refreshToken)
         assertEquals(false, store.needsReauth.first())
     }
 
@@ -55,8 +55,8 @@ class DataStoreAccountStoreTest {
     @Test fun whileSignedIn_refreshAndReauthWork() = runTest {
         store.save(account, "a1", "r1")
         store.updateTokens(account.serverId, "a2", "r2")
-        assertEquals("a2", store.accessToken())
-        assertEquals("r2", store.refreshToken())
+        assertEquals("a2", store.credentials()?.accessToken)
+        assertEquals("r2", store.credentials()?.refreshToken)
         store.markNeedsReauth(account.serverId)
         assertEquals(true, store.needsReauth.first())
         assertEquals(account, store.account.first())

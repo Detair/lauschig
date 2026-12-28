@@ -36,8 +36,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,7 +49,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.wolftown.lauschig.R
@@ -203,8 +201,8 @@ fun StartScreen(
     /** Pulling the page down fetches the library again; null: it cannot be pulled. */
     onRefresh: (() -> Unit)? = null,
     refreshing: Boolean = false,
-) = PullToRefreshPage(refreshing, onRefresh, modifier.fillMaxSize()) {
-    if (state.continueItems.isEmpty() && state.nextInSeries.isEmpty() && state.recentlyAdded.isEmpty() && state.downloaded.isEmpty() && state.newEpisodes.isEmpty()) {
+) = PullToRefreshPage(refreshing, onRefresh, modifier.fillMaxSize(), loading = state.nothing && (state.loading || firstLoad)) {
+    if (state.nothing) {
         StatePage { padding ->
             if (state.loading) {
                 LoadingState(verticalPadding = padding)
@@ -258,6 +256,10 @@ fun StartScreen(
         section("downloaded", R.string.start_downloaded, state.downloaded, null, onOpen, onPlay, onMenu)
     }
 }
+
+/** No section has a title. */
+private val StartUiState.nothing: Boolean
+    get() = continueItems.isEmpty() && nextInSeries.isEmpty() && recentlyAdded.isEmpty() && downloaded.isEmpty() && newEpisodes.isEmpty()
 
 /** A header (with an optional "See all" link) plus a tile row; empty sections are left out. */
 private fun LazyListScope.section(

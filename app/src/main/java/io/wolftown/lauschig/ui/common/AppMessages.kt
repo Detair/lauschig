@@ -13,10 +13,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.wolftown.lauschig.R
 import io.wolftown.lauschig.diagnostics.Log
+import io.wolftown.lauschig.scope.ApplicationScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,9 +32,7 @@ class AppMessage(@param:StringRes val text: Int, val undo: (suspend () -> Unit)?
  * newest replaces the one before.
  */
 @Singleton
-class AppMessages(private val scope: CoroutineScope) {
-    @Inject constructor() : this(CoroutineScope(SupervisorJob() + Dispatchers.Default))
-
+class AppMessages @Inject constructor(@param:ApplicationScope private val scope: CoroutineScope) {
     private val _current = MutableStateFlow<AppMessage?>(null)
     val current: StateFlow<AppMessage?> = _current.asStateFlow()
 

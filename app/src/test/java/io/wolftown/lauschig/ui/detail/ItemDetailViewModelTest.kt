@@ -8,20 +8,19 @@ import io.wolftown.lauschig.R
 import io.wolftown.lauschig.account.Account
 import io.wolftown.lauschig.connection.ConnectionState
 import io.wolftown.lauschig.connection.ServerAddresses
+import io.wolftown.lauschig.covers.CoverPathCache
 import io.wolftown.lauschig.db.LauschigDatabase
 import io.wolftown.lauschig.db.entities.*
 import io.wolftown.lauschig.download.DownloadFiles
 import io.wolftown.lauschig.download.DownloadManager
 import io.wolftown.lauschig.download.DownloadProgress
+import io.wolftown.lauschig.download.IdleDownloads
 import io.wolftown.lauschig.net.FakeAccountStore
-import io.wolftown.lauschig.playback.PlayerController
+import io.wolftown.lauschig.playback.IdlePlayer
 import io.wolftown.lauschig.playback.PlayerUiState
-import io.wolftown.lauschig.ui.common.CoverPathCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -45,25 +44,17 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-private class FakePlayer : PlayerController {
-    override val state = MutableStateFlow(PlayerUiState())
+private class FakePlayer : IdlePlayer() {
     val plays = mutableListOf<Triple<String, String, Double?>>()
     val startedAt = mutableListOf<Triple<String, String, Double>>()
     override fun play(serverId: String, itemId: String, startSec: Double?) { plays += Triple(serverId, itemId, startSec) }
-    override fun togglePlayPause() {}
-    override fun pause() {}
-    override fun seekBy(deltaSec: Int) {}
-    override fun seekTo(globalSec: Double) {}
-    override fun seekToChapter(index: Int) {}
     override fun playAt(serverId: String, itemId: String, startSec: Double) { startedAt += Triple(serverId, itemId, startSec) }
-    override fun setSpeed(speed: Float) {}
 }
 
-private class FakeDownloads : DownloadManager {
+private class FakeDownloads : IdleDownloads() {
     val calls = mutableListOf<String>()
     override suspend fun enqueue(serverId: String, itemId: String, network: androidx.work.NetworkType?) { calls += "enqueue" }
     override suspend fun cancel(serverId: String, itemId: String, deleteFiles: Boolean) { calls += "cancel:$deleteFiles" }
-    override fun observe(serverId: String, itemId: String): Flow<DownloadProgress?> = MutableStateFlow(null)
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)

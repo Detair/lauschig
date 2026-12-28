@@ -200,7 +200,7 @@ internal fun <T> TvCardRow(
 }
 
 /**
- * A page's message: loading, empty, offline, or a page still to come. It takes the focus when it appears (unless the rail has
+ * A page's message: loading, empty or offline. It takes the focus when it appears (unless the rail has
  * it), so a page with only a message has one thing in focus too: the [action], or else the text. [notice] says below the action
  * what became of it.
  */

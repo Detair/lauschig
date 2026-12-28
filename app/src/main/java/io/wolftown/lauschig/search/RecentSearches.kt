@@ -1,4 +1,4 @@
-package io.wolftown.lauschig.ui.search
+package io.wolftown.lauschig.search
 
 import android.content.Context
 import androidx.datastore.core.DataStore

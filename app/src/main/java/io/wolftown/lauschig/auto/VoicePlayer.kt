@@ -8,9 +8,8 @@ import io.wolftown.lauschig.connection.awaitConnectionAnswer
 import io.wolftown.lauschig.net.ApiProvider
 import io.wolftown.lauschig.playback.LastTitleStarter
 import io.wolftown.lauschig.playback.PlayerController
+import io.wolftown.lauschig.scope.MainScope
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -27,9 +26,8 @@ class VoicePlayer @Inject constructor(
     private val api: ApiProvider,
     private val lastTitle: LastTitleStarter,
     private val player: PlayerController,
+    @param:MainScope private val scope: CoroutineScope,
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-
     /**
      * [onPlaying]: once a title was found and handed to the player (the TV then opens its player page). [onNothing]: nothing
      * was found, with the words looked for (blank: just "play", and there is nothing to go on with).

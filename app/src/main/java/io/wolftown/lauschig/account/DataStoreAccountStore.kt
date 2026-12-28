@@ -141,13 +141,12 @@ class DataStoreAccountStore(
         }
     }
 
-    override suspend fun clear(keepDownloads: Boolean) {
+    override suspend fun clear() {
         store.edit {
             it.remove(ACCOUNT)
             it.remove(ACCESS)
             it.remove(REFRESH)
             it[NEEDS_REAUTH] = false
-            it[KEEP_DOWNLOADS_ON_CLEAR] = keepDownloads
         }
     }
 
@@ -208,7 +207,6 @@ class DataStoreAccountStore(
         val ACCESS = stringPreferencesKey("access_token_enc")
         val REFRESH = stringPreferencesKey("refresh_token_enc")
         val NEEDS_REAUTH = booleanPreferencesKey("needs_reauth")
-        val KEEP_DOWNLOADS_ON_CLEAR = booleanPreferencesKey("keep_downloads_on_clear")
         /** Saved accounts (JSON list); absent while there are none. */
         val SAVED = stringPreferencesKey("saved_accounts_json")
 

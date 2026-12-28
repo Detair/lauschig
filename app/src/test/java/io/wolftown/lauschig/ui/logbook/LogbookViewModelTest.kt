@@ -12,7 +12,7 @@ import io.wolftown.lauschig.db.entities.ItemEntity
 import io.wolftown.lauschig.db.entities.ListenLogEntity
 import io.wolftown.lauschig.history.logbookRepository
 import io.wolftown.lauschig.net.FakeAccountStore
-import io.wolftown.lauschig.playback.PlayerController
+import io.wolftown.lauschig.playback.IdlePlayer
 import io.wolftown.lauschig.playback.PlayerUiState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -36,8 +36,7 @@ import org.robolectric.annotation.Config
 import java.time.LocalDate
 import java.time.ZoneOffset
 
-private class JumpPlayer : PlayerController {
-    override val state = MutableStateFlow(PlayerUiState())
+private class JumpPlayer : IdlePlayer() {
     val calls = mutableListOf<String>()
     /** A start or seek takes: the state then shows the title playing there. */
     var works = true
@@ -46,13 +45,7 @@ private class JumpPlayer : PlayerController {
         if (works) state.value = PlayerUiState(itemId = itemId, positionSec = startSec, isPlaying = true)
     }
     override fun play(serverId: String, itemId: String, startSec: Double?) { calls += "play $serverId $itemId $startSec" }
-    override fun togglePlayPause() {}
-    override fun pause() {}
-    override fun seekBy(deltaSec: Int) {}
     override fun seekTo(globalSec: Double) { calls += "seek $globalSec" }
-    override fun seekToAndPlay(globalSec: Double) { calls += "seekAndPlay $globalSec" }
-    override fun seekToChapter(index: Int) {}
-    override fun setSpeed(speed: Float) {}
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)

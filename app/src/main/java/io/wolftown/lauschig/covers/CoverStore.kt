@@ -1,5 +1,6 @@
-package io.wolftown.lauschig.auto
+package io.wolftown.lauschig.covers
 
+import io.wolftown.lauschig.auto.CoverProvider
 import io.wolftown.lauschig.diagnostics.Log
 import io.wolftown.lauschig.local.DeviceLibrary
 import io.wolftown.lauschig.playback.PlayableKey

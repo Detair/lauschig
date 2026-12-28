@@ -42,8 +42,6 @@ import io.wolftown.lauschig.auto.CarNode
 import io.wolftown.lauschig.auto.CarSearch
 import io.wolftown.lauschig.auto.CarStarts
 import io.wolftown.lauschig.auto.ChapterTracker
-import io.wolftown.lauschig.auto.CoverStore
-import io.wolftown.lauschig.auto.CoverUris
 import io.wolftown.lauschig.auto.LibraryCallback
 import io.wolftown.lauschig.auto.MediaIds
 import io.wolftown.lauschig.auto.carLibraryChanges
@@ -60,9 +58,6 @@ import io.wolftown.lauschig.db.dao.EpisodeDao
 import io.wolftown.lauschig.db.dao.QueueDao
 import io.wolftown.lauschig.download.PlayDownloadStarter
 import io.wolftown.lauschig.local.DeviceLibrary
-import io.wolftown.lauschig.tv.TvSession
-import io.wolftown.lauschig.tv.isTelevision
-import io.wolftown.lauschig.tv.playerScreenIntent
 import io.wolftown.lauschig.queue.QueueAdvancer
 import io.wolftown.lauschig.queue.queueEntryState
 import io.wolftown.lauschig.queue.queueOwner
@@ -80,27 +75,31 @@ import io.wolftown.lauschig.db.dao.SessionDao
 import io.wolftown.lauschig.db.dao.TitleAudioDao
 import io.wolftown.lauschig.settings.PlaybackSettings
 import io.wolftown.lauschig.account.AccountStore
+import io.wolftown.lauschig.covers.CoverStore
+import io.wolftown.lauschig.covers.CoverUris
+import io.wolftown.lauschig.device.isTelevision
 import io.wolftown.lauschig.net.ApiProvider
+import io.wolftown.lauschig.playerScreenIntent
+import io.wolftown.lauschig.scope.ApplicationScope
+import io.wolftown.lauschig.scope.guardedScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl
 import javax.inject.Inject
+import kotlinx.coroutines.plus
 
 /**
  * Thin glue: ExoPlayer + MediaLibrarySession (notification, lock screen, media buttons come from Media3 defaults).
@@ -141,11 +140,13 @@ class PlaybackService : MediaLibraryService() {
     @Inject lateinit var widgetSource: WidgetSource
     /** Only asked on a television. */
     @Inject lateinit var tvSession: dagger.Lazy<TvSession>
+    @Inject @ApplicationScope lateinit var processScope: CoroutineScope
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = guardedScope(Dispatchers.Main.immediate)
+    /** What must end even when the service does not live to see it (the last position). */
+    private val appScope by lazy { processScope + Dispatchers.IO }
     /** Library requests of cars and browsers; never the main thread (see [LibraryCallback]). */
-    private val carScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val carScope = guardedScope(Dispatchers.Default)
     private var session: MediaLibrarySession? = null
     private var output: PlaybackOutput? = null
     /** What plays ([PlaybackOutput.player]); the session and everything that follows the playback use it. */
@@ -648,9 +649,7 @@ class PlaybackService : MediaLibraryService() {
         return object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState != Player.STATE_ENDED) return
-                val extras = p.currentMediaItem?.mediaMetadata?.extras ?: return
-                val serverId = extras.getString(MediaItemFactory.EXTRA_SERVER_ID) ?: return
-                val key = extras.getString(MediaItemFactory.EXTRA_ITEM_ID) ?: return
+                val (serverId, key) = currentKey(p) ?: return
                 scope.launch {
                     try {
                         // A device title ended: the queue it may belong to is the signed-in account's. Never another server's.
@@ -666,10 +665,7 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
-    private fun currentKey(p: Player): Pair<String, String>? {
-        val extras = p.currentMediaItem?.mediaMetadata?.extras ?: return null
-        return (extras.getString(MediaItemFactory.EXTRA_SERVER_ID) ?: return null) to (extras.getString(MediaItemFactory.EXTRA_ITEM_ID) ?: return null)
-    }
+    private fun currentKey(p: Player): Pair<String, String>? = p.currentMediaItem?.playableKey()
 
     /** Polls the player for [StreamMonitor] while it wants to play; reports the stream inactive once, then stops. */
     private fun watchStream(exo: ExoPlayer) {

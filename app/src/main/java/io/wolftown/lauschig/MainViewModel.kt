@@ -9,11 +9,11 @@ import io.wolftown.lauschig.account.AccountStore
 import io.wolftown.lauschig.playback.LastTitleStarter
 import io.wolftown.lauschig.settings.Appearance
 import io.wolftown.lauschig.settings.PlaybackSettings
+import io.wolftown.lauschig.settings.TabLayout
 import io.wolftown.lauschig.settings.UiSettings
 import io.wolftown.lauschig.ui.nav.ProfilePicker
 import io.wolftown.lauschig.ui.nav.Setup
 import io.wolftown.lauschig.ui.nav.Start
-import io.wolftown.lauschig.ui.nav.TabLayout
 import io.wolftown.lauschig.ui.nav.Welcome
 import io.wolftown.lauschig.ui.nav.route
 import io.wolftown.lauschig.ui.welcome.welcomeIsDue

@@ -301,10 +301,6 @@ interface SessionDao {
     @Query("SELECT MAX(updatedAt) FROM local_sessions WHERE serverId = :serverId AND itemId = :itemKey AND synced = 0")
     suspend fun newestUnsynced(serverId: String, itemKey: String): Long?
 
-    /** Every session of one playable recorded on this device (synced or not), for the history. */
-    @Query("SELECT * FROM local_sessions WHERE serverId = :serverId AND itemId = :itemKey")
-    fun observeForKey(serverId: String, itemKey: String): Flow<List<LocalSessionEntity>>
-
     /** Ids of this device's sessions of one account that reached the server (uploaded under the same id). */
     @Query("SELECT id FROM local_sessions WHERE serverId = :serverId AND synced = 1")
     suspend fun syncedIds(serverId: String): List<String>

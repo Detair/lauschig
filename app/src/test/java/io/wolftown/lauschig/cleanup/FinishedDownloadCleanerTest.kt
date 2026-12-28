@@ -24,6 +24,7 @@ import io.wolftown.lauschig.download.DownloadSettings
 import io.wolftown.lauschig.local.DeviceLibrary
 import io.wolftown.lauschig.net.FakeAccountStore
 import io.wolftown.lauschig.playback.LastPlayed
+import io.wolftown.lauschig.scope.guardedScope
 import io.wolftown.lauschig.settings.AppSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -90,7 +91,7 @@ class FinishedDownloadCleanerTest {
         files = DownloadFiles(root, db.audioFileDao())
         settings = DownloadSettings(ctx)
         app = AppSettings(ctx)
-        real = DefaultDownloadManager(ctx, db.downloadDao(), db.audioFileDao(), files, settings)
+        real = DefaultDownloadManager(ctx, db.downloadDao(), db.audioFileDao(), files, settings, guardedScope(Dispatchers.Default))
     }
 
     @After fun tearDown(): Unit = runBlocking {
@@ -110,6 +111,30 @@ class FinishedDownloadCleanerTest {
         loaded, { sid -> last?.takeIf { it.serverId == sid } }, queueOf, db.audioFileDao()::observeLocalBytes, questions, TitleHandover.state,
         clock = clock, recheckMs = recheckMs, graceMs = graceMs,
     )
+
+    /** Starts [c] on real threads until the test ends. */
+    private fun watch(c: FinishedDownloadCleaner): FinishedDownloadCleaner {
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.IO).also { c.start(it) }
+        return c
+    }
+
+    /** Runs [change] and waits until the watcher has looked at what it changed: a pass is over, and no other follows. */
+    private suspend fun FinishedDownloadCleaner.settledAfter(change: suspend () -> Unit = {}) {
+        val before = passes
+        change()
+        withTimeout(10_000) {
+            while (passes == before) delay(5)
+            do { val seen = passes; delay(100) } while (passes != seen)
+        }
+    }
+
+    /** The same right after the start, whose first pass may be over already. */
+    private suspend fun FinishedDownloadCleaner.settled() {
+        withTimeout(10_000) {
+            while (passes == 0) delay(5)
+            do { val seen = passes; delay(100) } while (passes != seen)
+        }
+    }
 
     /**
      * A download of [key] with [fileCount] files completed at [completedAt] (device clock, the files' times); its title
@@ -352,8 +377,10 @@ class FinishedDownloadCleanerTest {
      * little later. The finished title must not be deleted while the controller still holds it (its source re-pick would
      * replace the next title) – only once the controller moved on.
      */
-    @Test fun queueAdvance_theFinishedTitleGoes_onlyAfterThePlayerMovedOn() = runBlocking {
-        settings.setAutoDeleteFinished(s, AutoDeleteMode.IMMEDIATELY)
+    @Test fun queueAdvance_theFinishedTitleGoes_onlyAfterThePlayerMovedOn() = onVirtualTime { scheduler, virtual, pump ->
+        val base = now
+        val clock = { base + scheduler.currentTime }
+        TitleHandover.clock = clock
         val heldWhenDeleted = mutableListOf<Pair<String, String?>>()
         val recording = object : DownloadManager by real {
             override suspend fun cancel(serverId: String, itemId: String, deleteFiles: Boolean) {
@@ -363,71 +390,79 @@ class FinishedDownloadCleanerTest {
         }
         // A plays, B is queued; both downloaded long ago.
         loaded.value = "A"
-        last = LastPlayed(s, "A", now)
+        last = LastPlayed(s, "A", base)
         queue.value = listOf("B")
-        val a = downloaded("A", completedAt = now - day, seenAt = null)
-        downloaded("B", completedAt = now - day, seenAt = null)
-        scope = CoroutineScope(SupervisorJob() + Dispatchers.IO).also { cleaner(recording, recheckMs = 50, graceMs = 300).start(it) }
+        val a = runBlocking {
+            settings.setAutoDeleteFinished(s, AutoDeleteMode.IMMEDIATELY)
+            downloaded("B", completedAt = base - day, seenAt = null)
+            downloaded("A", completedAt = base - day, seenAt = null)
+        }
+        val c = cleaner(recording, clock = clock)
+        c.start(virtual)
+        pump(10_000) { c.passes > 0 }
         // A ends: the tracker saves it finished at its full length.
-        db.progressDao().replaceFromServer(ProgressEntity(s, "A", 100.0, 100.0, true, now))
-        delay(300)
+        runBlocking { db.progressDao().replaceFromServer(ProgressEntity(s, "A", 100.0, 100.0, true, base)) }
+        pump(500) { false }
+        scheduler.advanceTimeBy(5 * 60_000)
+        pump(200) { false }
         assertTrue("still loaded at its end", a.single().isFile)
         // The service took B from the queue and started it; the controller still shows A (adopt pending).
         queue.value = emptyList()
-        delay(300)
+        pump(200) { false }
+        scheduler.advanceTimeBy(5 * 60_000)
+        pump(200) { false }
         assertTrue("the controller still holds A", a.single().isFile)
         // The controller adopted B (the service still has A as its last played title until B pauses): A may go once its
         // grace after leaving the player is over.
         loaded.value = "B"
-        delay(100)
+        pump(200) { false }
+        scheduler.advanceTimeBy(TitleHandover.GRACE_MS - 1_000)
+        pump(200) { false }
         assertTrue("still within its grace", a.single().isFile)
-        withTimeout(10_000) { while (db.downloadDao().get(s, "A") != null || a.single().exists()) delay(20) }
-        assertEquals(listOf("A" to "B"), heldWhenDeleted)
-        assertTrue("its progress stays finished", db.progressDao().get(s, "A")!!.isFinished)
-        assertNotNull("the next title is untouched", db.downloadDao().get(s, "B"))
+        scheduler.advanceTimeBy(2_000)
+        pump(10_000) { !a.single().exists() }
+        assertFalse(a.single().exists())
+        runBlocking {
+            assertNull(db.downloadDao().get(s, "A"))
+            assertEquals(listOf("A" to "B"), heldWhenDeleted)
+            assertTrue("its progress stays finished", db.progressDao().get(s, "A")!!.isFinished)
+            assertNotNull("the next title is untouched", db.downloadDao().get(s, "B"))
+        }
     }
 
     @Test fun watcher_keepsWorkingAfterAFailedDeletion() = runBlocking {
         settings.setAutoDeleteFinished(s, AutoDeleteMode.IMMEDIATELY)
-        var fail = true
+        val failing = java.util.concurrent.atomic.AtomicBoolean(true)
         val flaky = object : DownloadManager by real {
             override suspend fun cancel(serverId: String, itemId: String, deleteFiles: Boolean) {
-                if (fail) { fail = false; throw IllegalStateException("disk") }
+                if (failing.getAndSet(false)) throw IllegalStateException("disk")
                 real.cancel(serverId, itemId, deleteFiles)
             }
         }
-        scope = CoroutineScope(SupervisorJob() + Dispatchers.IO).also { cleaner(flaky).start(it) }
+        watch(cleaner(flaky))
         downloaded("first", completedAt = now - day, seenAt = null)
         db.progressDao().replaceFromServer(ProgressEntity(s, "first", 100.0, 100.0, true, now))
-        delay(300)
+        withTimeout(10_000) { while (failing.get()) delay(5) }
         downloaded("second", completedAt = now - day, seenAt = null)
         db.progressDao().replaceFromServer(ProgressEntity(s, "second", 100.0, 100.0, true, now))
         withTimeout(10_000) { while (db.downloadDao().get(s, "second") != null || db.downloadDao().get(s, "first") != null) delay(20) }
     }
 
-    @Test fun watcher_deletesWhenTheWaitIsOver_onVirtualTime() = runBlocking {
-        // The watcher runs on a test dispatcher: its waits are virtual, the database answers on real threads.
-        val scheduler = kotlinx.coroutines.test.TestCoroutineScheduler()
-        val virtual = CoroutineScope(SupervisorJob() + kotlinx.coroutines.test.StandardTestDispatcher(scheduler))
-        fun pump(ms: Long, until: () -> Boolean = { false }) {
-            val end = System.currentTimeMillis() + ms
-            while (System.currentTimeMillis() < end && !until()) { scheduler.runCurrent(); Thread.sleep(10) }
-        }
+    @Test fun watcher_deletesWhenTheWaitIsOver_onVirtualTime() = onVirtualTime { scheduler, virtual, pump ->
         val base = now
-        settings.setAutoDeleteFinished(s, AutoDeleteMode.AFTER_3_DAYS)
-        downloaded("soon", completedAt = base - 10 * day, seenAt = base - 3 * day + 10 * 60_000) // due 10 minutes after base
-        cleaner(clock = { base + scheduler.currentTime }).start(virtual)
-        try {
-            pump(1_500)
-            scheduler.advanceTimeBy(9 * 60_000)
-            pump(500)
-            assertNotNull("one minute before it is due", db.downloadDao().get(s, "soon"))
-            scheduler.advanceTimeBy(2 * 60_000)
-            pump(10_000) { runBlocking { db.downloadDao().get(s, "soon") } == null }
-            assertNull(db.downloadDao().get(s, "soon"))
-        } finally {
-            virtual.cancel()
+        val file = runBlocking {
+            settings.setAutoDeleteFinished(s, AutoDeleteMode.AFTER_3_DAYS)
+            downloaded("soon", completedAt = base - 10 * day, seenAt = base - 3 * day + 10 * 60_000) // due 10 minutes after base
         }
+        val c = cleaner(clock = { base + scheduler.currentTime })
+        c.start(virtual)
+        pump(10_000) { c.passes > 0 }
+        scheduler.advanceTimeBy(9 * 60_000)
+        pump(500) { false }
+        assertTrue("one minute before it is due", file.single().isFile)
+        scheduler.advanceTimeBy(2 * 60_000)
+        pump(10_000) { !file.single().exists() }
+        assertNull(runBlocking { db.downloadDao().get(s, "soon") })
     }
 
     // --- round 2: hand-over, accounts, robustness
@@ -443,8 +478,8 @@ class FinishedDownloadCleanerTest {
         db.queueDao().add(s, "C", now)
         val queueRows = { sid: String -> db.queueDao().observe(sid).map { rows -> rows.map { it.itemKey } } }
         // No grace after leaving the queue: the pick alone must close the gap.
-        scope = CoroutineScope(SupervisorJob() + Dispatchers.IO).also { cleaner(queueOf = queueRows, recheckMs = 50, graceMs = 0).start(it) }
-        delay(300)
+        val watcher = watch(cleaner(queueOf = queueRows, recheckMs = 50, graceMs = 0))
+        watcher.settled()
         assertTrue("queued: held", c.single().isFile)
         val advancer = io.wolftown.lauschig.queue.QueueAdvancer(
             entries = { sid -> db.queueDao().entries(sid).map { it.itemKey } },
@@ -452,7 +487,7 @@ class FinishedDownloadCleanerTest {
             check = { _, _ -> io.wolftown.lauschig.queue.QueueEntryState.PLAYABLE },
             sleepEndOfChapter = { false },
             start = { _, key ->
-                delay(1_500) // resolve, setMediaItems, the controller's adopt: slow on purpose
+                watcher.settledAfter { db.queueDao().remove(s, key) } // a slow start: the watcher looks while only the pick holds it
                 assertTrue("never deleted on its way into the player", c.single().isFile)
                 TitleHandover.serviceHolds(key)
                 loaded.value = key
@@ -461,7 +496,7 @@ class FinishedDownloadCleanerTest {
             pick = { _, key -> TitleHandover.pick(key) },
         )
         assertEquals("C", advancer.onEnded(s, "A"))
-        delay(500)
+        watcher.settled()
         assertTrue("loaded now: it plays from its files", c.single().isFile)
         assertNotNull(db.downloadDao().get(s, "C"))
         assertTrue(db.queueDao().entries(s).isEmpty())
@@ -478,8 +513,8 @@ class FinishedDownloadCleanerTest {
         loaded.value = "A"
         db.queueDao().add(s, "C", now)
         val queueRows = { sid: String -> db.queueDao().observe(sid).map { rows -> rows.map { it.itemKey } } }
-        scope = CoroutineScope(SupervisorJob() + Dispatchers.IO).also { cleaner(queueOf = queueRows, recheckMs = 50, graceMs = 0).start(it) }
-        delay(300)
+        val watcher = watch(cleaner(queueOf = queueRows, recheckMs = 50, graceMs = 0))
+        watcher.settled()
         val advancer = io.wolftown.lauschig.queue.QueueAdvancer(
             entries = { sid -> db.queueDao().entries(sid).map { it.itemKey } },
             remove = db.queueDao()::remove,
@@ -591,14 +626,14 @@ class FinishedDownloadCleanerTest {
             assertEquals(AutoDeleteMode.NEVER, settings.autoDeleteFinished(b).first())
             // Switch to the child.
             accounts.acc.value = Account(b, "u2", "kid", false, ServerAddresses(null, null), emptySet())
-            scope = CoroutineScope(SupervisorJob() + Dispatchers.IO).also { cleaner(store = store).start(it) }
-            delay(800)
+            val watcher = watch(cleaner(store = store))
+            watcher.settled()
             assertTrue("nothing of the child goes", kid.single().isFile)
             assertEquals(emptyList<String>(), cleaner(store = store).runOnce())
             // The child turns it on (after its own question): now only the child's goes.
             settings.setAutoDeleteFinished(b, AutoDeleteMode.IMMEDIATELY)
             withTimeout(10_000) { while (kid.single().exists()) delay(20) }
-            delay(300)
+            watcher.settled()
             assertTrue("the parent's stays while the child is signed in", parents.single().isFile)
             assertNotNull(db.downloadDao().get(s, "parents"))
         } finally {
@@ -733,8 +768,8 @@ class FinishedDownloadCleanerTest {
             val bOld = downloaded("old", completedAt = now - 10 * day, seenAt = null, s = b)
             db.progressDao().replaceFromServer(ProgressEntity(b, "old", 100.0, 100.0, true, now - 9 * day))
             accounts.acc.value = Account(b, "u2", "kid", false, ServerAddresses(null, null), emptySet())
-            scope = CoroutineScope(SupervisorJob() + Dispatchers.IO).also { cleaner(store = store).start(it) }
-            delay(800)
+            val watcher = watch(cleaner(store = store))
+            watcher.settled()
             assertTrue("B's old finished download stays", bOld.single().isFile)
             // Finished after the switch: goes.
             val bNew = downloaded("new", completedAt = now - 10 * day, seenAt = null, s = b)
@@ -742,8 +777,8 @@ class FinishedDownloadCleanerTest {
             withTimeout(10_000) { while (bNew.single().exists()) delay(20) }
             assertTrue(bOld.single().isFile)
             // Back to A: its re-download is still judged by its old time, not stamped "now".
-            accounts.acc.value = Account(s, "u", "n", false, ServerAddresses(null, null), emptySet())
-            delay(800)
+            watcher.settled()
+            watcher.settledAfter { accounts.acc.value = Account(s, "u", "n", false, ServerAddresses(null, null), emptySet()) }
             assertTrue("A's re-download stays", again.single().isFile)
         } finally {
             store.forget(s); store.forget(b)
@@ -784,7 +819,7 @@ class FinishedDownloadCleanerTest {
             }
             override suspend fun forget(serverId: String) {}
         }
-        scope = CoroutineScope(SupervisorJob() + Dispatchers.IO).also { cleaner(store = flaky, recheckMs = 100).start(it) }
+        watch(cleaner(store = flaky, recheckMs = 100))
         withTimeout(10_000) { while (f.single().exists()) delay(20) }
         assertTrue(calls >= 2)
     }

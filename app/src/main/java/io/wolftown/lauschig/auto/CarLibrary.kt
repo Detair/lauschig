@@ -3,6 +3,7 @@ package io.wolftown.lauschig.auto
 import io.wolftown.lauschig.catalog.Catalog
 import io.wolftown.lauschig.catalog.Facet
 import io.wolftown.lauschig.catalog.SeriesEntry
+import io.wolftown.lauschig.covers.CoverRef
 import io.wolftown.lauschig.db.dao.CatalogDao
 import io.wolftown.lauschig.db.dao.DownloadDao
 import io.wolftown.lauschig.db.dao.EpisodeDao

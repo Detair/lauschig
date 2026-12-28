@@ -12,7 +12,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -22,6 +22,7 @@ import io.wolftown.lauschig.connection.ConnectionState
 import io.wolftown.lauschig.links.LinkTarget
 import io.wolftown.lauschig.links.LinkViewModel
 import io.wolftown.lauschig.settings.Appearance
+import io.wolftown.lauschig.settings.TopLevelTab
 import io.wolftown.lauschig.ui.adaptive.rememberNavigationRail
 import io.wolftown.lauschig.ui.common.AppMessageSnackbar
 import io.wolftown.lauschig.ui.common.AppMessagesHolder

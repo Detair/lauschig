@@ -4,7 +4,7 @@ import io.wolftown.lauschig.account.Account
 import io.wolftown.lauschig.account.cleartextKey
 import io.wolftown.lauschig.connection.ConnectionState
 import io.wolftown.lauschig.connection.ServerAddresses
-import io.wolftown.lauschig.ui.common.GuardedCallFactory
+import io.wolftown.lauschig.covers.GuardedCallFactory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation

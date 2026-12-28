@@ -33,9 +33,9 @@ import io.wolftown.lauschig.download.DefaultDownloadManager
 import io.wolftown.lauschig.download.DownloadFiles
 import io.wolftown.lauschig.download.DownloadSettings
 import io.wolftown.lauschig.net.FakeAccountStore
-import io.wolftown.lauschig.playback.PlayerController
-import io.wolftown.lauschig.playback.PlayerUiState
+import io.wolftown.lauschig.playback.IdlePlayer
 import io.wolftown.lauschig.playback.ProgressActions
+import io.wolftown.lauschig.scope.guardedScope
 import io.wolftown.lauschig.settings.AppSettings
 import io.wolftown.lauschig.sync.SyncTrigger
 import io.wolftown.lauschig.ui.LauschigTheme
@@ -94,16 +94,7 @@ class FinishedQuestionTest {
     private val scopes = mutableListOf<CoroutineScope>()
     private var keepFails = false
 
-    private val player = object : PlayerController {
-        override val state = MutableStateFlow(PlayerUiState())
-        override fun play(serverId: String, itemId: String, startSec: Double?) {}
-        override fun togglePlayPause() {}
-        override fun pause() {}
-        override fun seekBy(deltaSec: Int) {}
-        override fun seekTo(globalSec: Double) {}
-        override fun seekToChapter(index: Int) {}
-        override fun setSpeed(speed: Float) {}
-    }
+    private val player = IdlePlayer()
 
     private fun scope() = CoroutineScope(SupervisorJob() + Dispatchers.IO).also { scopes += it }
 
@@ -127,7 +118,7 @@ class FinishedQuestionTest {
         val files = DownloadFiles(root, db.audioFileDao())
         settings = DownloadSettings(ctx)
         app = AppSettings(ctx)
-        manager = DefaultDownloadManager(ctx, db.downloadDao(), db.audioFileDao(), files, settings)
+        manager = DefaultDownloadManager(ctx, db.downloadDao(), db.audioFileDao(), files, settings, guardedScope(Dispatchers.Default))
         questions = questions()
         db.itemDao().upsertDetails(ItemEntity(s, "b1", "l", "Book", durationSec = 100.0))
         file = File(File(File(root, s), "b1"), "1.mp3").apply { parentFile!!.mkdirs(); writeBytes(ByteArray(3)); setLastModified(System.currentTimeMillis() - 86_400_000) }
@@ -135,7 +126,7 @@ class FinishedQuestionTest {
         db.audioFileDao().setLocal(s, "b1", 1, file.absolutePath, 3)
         db.downloadDao().upsert(DownloadEntity(s, "b1", DownloadState.COMPLETE, 1))
         val actions = ProgressActions(db.progressDao(), db.itemDao(), db.episodeDao(), player, { flowOf(null) }, object : SyncTrigger { override fun syncNow() {} }, settleMs = 0)
-        vm = viewModels.own(ItemActionsViewModel(accounts, manager, player, actions, db.itemDao(), db.episodeDao(), db.queueDao(), questions, AppMessages()))
+        vm = viewModels.own(ItemActionsViewModel(accounts, manager, player, actions, db.itemDao(), db.episodeDao(), db.queueDao(), questions, AppMessages(guardedScope(Dispatchers.Default))))
     }
 
     @After fun tearDown(): Unit = runBlocking {
@@ -310,7 +301,7 @@ class FinishedQuestionTest {
     @Test fun neitherNoteNorKeep_theTitleIsNotMarkedFinished() = runBlocking {
         val q2 = FinishedQuestions(unwritable(), { true }, { throw java.io.IOException("disk full") }, { _, _ -> })
         val actions = ProgressActions(db.progressDao(), db.itemDao(), db.episodeDao(), player, { flowOf(null) }, object : SyncTrigger { override fun syncNow() {} }, settleMs = 0)
-        val vm2 = viewModels.own(ItemActionsViewModel(accounts, manager, player, actions, db.itemDao(), db.episodeDao(), db.queueDao(), q2, AppMessages()))
+        val vm2 = viewModels.own(ItemActionsViewModel(accounts, manager, player, actions, db.itemDao(), db.episodeDao(), db.queueDao(), q2, AppMessages(guardedScope(Dispatchers.Default))))
         vm2.markFinished("b1")
         delay(700)
         assertFalse("not finished without a stored question", finished())

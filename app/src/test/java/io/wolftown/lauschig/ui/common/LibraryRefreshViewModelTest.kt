@@ -4,6 +4,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import io.wolftown.lauschig.R
 import io.wolftown.lauschig.TestViewModels
+import io.wolftown.lauschig.scope.guardedScope
 import io.wolftown.lauschig.sync.NowSync
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -27,7 +28,7 @@ class LibraryRefreshViewModelTest {
     private val viewModels = TestViewModels()
     private val running = MutableStateFlow(NowSync())
     private val empty = MutableStateFlow(false)
-    private val messages = AppMessages()
+    private val messages = AppMessages(guardedScope(Dispatchers.Default))
     private var syncs = 0
 
     @Before fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
@@ -61,6 +62,19 @@ class LibraryRefreshViewModelTest {
         testScheduler.advanceTimeBy(LibraryRefreshViewModel.REFRESH_TIMEOUT_MS + 1)
         assertFalse(v.refreshing.value)
         assertEquals(R.string.library_refresh_offline, messages.current.value?.text)
+    }
+
+    /** The server is there but slow: the refresh is no longer shown, which must not look as if it were done. */
+    @Test fun refresh_ofASlowServer_saysThatItGoesOnInTheBackground() = runTest(UnconfinedTestDispatcher()) {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val v = vm()
+        v.refreshLibrary()
+        testScheduler.advanceTimeBy(LibraryRefreshViewModel.REFRESH_TIMEOUT_MS - 1)
+        assertTrue(v.refreshing.value)
+        assertNull(messages.current.value)
+        testScheduler.advanceTimeBy(2)
+        assertFalse(v.refreshing.value)
+        assertEquals(R.string.library_refresh_slow, messages.current.value?.text)
     }
 
     @Test fun refresh_whenTheServerDoesNotAnswer_saysSo_andStartsNoSync() = runTest {

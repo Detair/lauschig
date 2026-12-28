@@ -15,11 +15,10 @@ import io.wolftown.lauschig.R
 import io.wolftown.lauschig.local.DeviceLibrary
 import io.wolftown.lauschig.playback.PlayerController
 import io.wolftown.lauschig.playback.PlayerUiState
+import io.wolftown.lauschig.scope.MainScope
 import io.wolftown.lauschig.ui.detail.formatClock
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -52,7 +51,7 @@ class LogbookJumps(
     private val scope: CoroutineScope,
     private val confirmTimeoutMs: Long = CONFIRM_TIMEOUT_MS,
 ) {
-    @Inject constructor(player: PlayerController) : this(player, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
+    @Inject constructor(player: PlayerController, @MainScope scope: CoroutineScope) : this(player, scope, CONFIRM_TIMEOUT_MS)
 
     private val _pending = MutableStateFlow<LogbookJump?>(null)
     val pending: StateFlow<LogbookJump?> = _pending.asStateFlow()

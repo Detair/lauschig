@@ -10,13 +10,14 @@ import androidx.test.core.app.ApplicationProvider
 import io.wolftown.lauschig.account.Account
 import io.wolftown.lauschig.catalog.Catalog
 import io.wolftown.lauschig.connection.ServerAddresses
+import io.wolftown.lauschig.covers.CoverPathCache
 import io.wolftown.lauschig.db.LauschigDatabase
 import io.wolftown.lauschig.db.entities.ItemEntity
 import io.wolftown.lauschig.db.entities.LibraryEntity
 import io.wolftown.lauschig.db.entities.ProgressEntity
 import io.wolftown.lauschig.download.DownloadFiles
 import io.wolftown.lauschig.net.FakeAccountStore
-import io.wolftown.lauschig.ui.common.CoverPathCache
+import io.wolftown.lauschig.search.RecentSearches
 import io.wolftown.lauschig.ui.library.FilterPreferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

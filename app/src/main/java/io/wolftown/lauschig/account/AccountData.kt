@@ -4,10 +4,10 @@ import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
-import io.wolftown.lauschig.auto.CoverStore
 import io.wolftown.lauschig.bookmarks.BookmarkRules
 import io.wolftown.lauschig.cleanup.AutoDeleteAccountState
 import io.wolftown.lauschig.cleanup.FinishedSeenStore
+import io.wolftown.lauschig.covers.CoverStore
 import io.wolftown.lauschig.db.LauschigDatabase
 import io.wolftown.lauschig.db.dao.AccountDataDao
 import io.wolftown.lauschig.db.dao.BookmarkDao
