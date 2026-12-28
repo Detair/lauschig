@@ -62,6 +62,17 @@ class AccountIdentityTest {
         assertEquals(home.serverId, of(at(local = "http://nas.lan", public = "https://neu.example.org")))
     }
 
+    /** The certificate exception of the new sign-in must not stand in for the check the profile insists on. */
+    @Test fun anUncheckedCertificate_isNoProof_forAProfileThatChecksIt() {
+        val exception = setOf("https://alt.example.org".toHttpUrl().tlsKey())
+        val lax = old.copy(allowInsecureTls = exception)
+        store.aside.value = listOf(aside(old))
+        assertNull(of(lax))
+        assertEquals(old.serverId, of(lax, confirmed = true))
+        store.aside.value = listOf(aside(lax))
+        assertEquals("the profile has the exception itself", old.serverId, of(lax))
+    }
+
     @Test fun anotherUser_isNeverTheSame() {
         store.acc.value = old
         val other = at(public = "https://alt.example.org", user = "u2")

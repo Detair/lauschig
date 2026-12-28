@@ -33,7 +33,10 @@ class AccountIdentity(private val accounts: AccountStore, private val kept: susp
         val own = active.takeIf { activesForm }
         val match = sameServer.firstOrNull { it.serverId == next.serverId } ?: sameServer.firstOrNull() ?: here.firstOrNull { it.serverId == next.serverId } ?: own
         if (match != null) {
-            val proven = match == own || Account.idAt(answeredAt, next.userId) in match.addressIds || confirmed(match)
+            // Without a check of the certificate anyone can answer there: only as good as what the account itself accepts.
+            val lax = answeredAt.isHttps && answeredAt.tlsKey() in next.effectiveInsecureTls && answeredAt.tlsKey() !in match.effectiveInsecureTls
+            val atItsAddress = !lax && Account.idAt(answeredAt, next.userId) in match.addressIds
+            val proven = match == own || atItsAddress || confirmed(match)
             return match.serverId.takeIf { proven }
         }
         // The one signed out last: its data is the newest.
