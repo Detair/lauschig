@@ -4,6 +4,7 @@ import io.wolftown.lauschig.absapi.auth.AbsUser
 import io.wolftown.lauschig.absapi.auth.LoginRequest
 import io.wolftown.lauschig.absapi.auth.LoginResponse
 import io.wolftown.lauschig.absapi.auth.StatusResponse
+import io.wolftown.lauschig.account.AddressChange.Present
 import io.wolftown.lauschig.account.AddressChange.Reason
 import io.wolftown.lauschig.account.AddressChange.Result
 import io.wolftown.lauschig.connection.LocalAddressRule
@@ -69,7 +70,7 @@ class AddressChangeTest {
 
     private val store = FakeAccountStore()
     private val net = Net("HomeNet")
-    private var freshen: suspend (String) -> Boolean = { false }
+    private var freshen: suspend (String) -> Present = { Present.SILENT }
     private val change = AddressChange(store, client, LocalAddressRule(net)) { freshen(it) }
 
     private val oldLocal = "http://192.168.1.5:13378/".toHttpUrl()
@@ -125,16 +126,25 @@ class AddressChangeTest {
 
     /** The present server has just accepted the session, the new one does not: the refresh token never goes there. */
     @Test fun anotherServer_neverGetsTheRefreshToken() {
-        freshen = { true }
+        freshen = { Present.ACCEPTS }
         servers[newPublic] = Server(mutableSetOf(), mutableSetOf())
         assertEquals(Result.Failed(Reason.OTHER_SERVER), change(oldLocal, newPublic))
         assertEquals(listOf("me neu.example.org"), sent)
         assertUnchanged()
     }
 
+    /** The present server answers and refuses: the session has run out, and no other address gets the refresh token. */
+    @Test fun sessionRunOutAtThePresentServer_neverSendsTheRefreshToken() {
+        freshen = { Present.REFUSES }
+        servers[newPublic] = Server(mutableSetOf(), mutableSetOf("r0"))
+        assertEquals(Result.Failed(Reason.SESSION_REFUSED), change(oldLocal, newPublic))
+        assertEquals(listOf("me neu.example.org"), sent)
+        assertUnchanged()
+    }
+
     @Test fun accessTokenRunOut_isRenewedAtThePresentServer() {
         servers[newPublic] = Server(mutableSetOf("a9"))
-        freshen = { store.updateTokens(it, "a9", "r9"); true }
+        freshen = { store.updateTokens(it, "a9", "r9"); Present.ACCEPTS }
         assertEquals(Result.Saved, change(oldLocal, newPublic))
         assertEquals("a9" to "r9", store.access to store.refresh)
         assertTrue(sent.none { it.startsWith("refresh") })
@@ -215,7 +225,7 @@ class AddressChangeTest {
 
     @Test fun signedOutMeanwhile_bringsNoAccountBack() {
         servers[newPublic] = Server(mutableSetOf(), mutableSetOf("r0"))
-        freshen = { store.clear(); false }
+        freshen = { store.clear(); Present.SILENT }
         assertEquals(Result.Failed(Reason.SESSION_REFUSED), change(oldLocal, newPublic))
         assertNull(store.acc.value)
     }

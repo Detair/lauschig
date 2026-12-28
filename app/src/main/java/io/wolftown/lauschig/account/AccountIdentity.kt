@@ -1,6 +1,7 @@
 package io.wolftown.lauschig.account
 
 import kotlinx.coroutines.flow.first
+import okhttp3.HttpUrl
 
 /**
  * Which account of this device a sign-in belongs to. [Account.serverId] is computed once, from the address of the first
@@ -18,15 +19,23 @@ class AccountIdentity(private val accounts: AccountStore, private val kept: susp
      *    random (UUIDs), so it is the same person on the same server, moved;
      * 4. an account that was signed out keeping its data, by the addresses it had last;
      * 5. a new one: its own id.
+     *
+     * Which addresses a form names proves nothing, only the one that let the user in does ([answeredAt]): any server could
+     * claim to know this user, and would open a protected profile. So an account signed in here is only taken if it has that
+     * address, or if [confirmed] says that its own server accepts the new session. Null: neither, and the sign-in must not be
+     * stored. The active account's own form needs no such proof, whoever has it open is past the protection.
      */
-    suspend fun of(next: Account, activesForm: Boolean): String {
+    suspend fun of(next: Account, activesForm: Boolean, answeredAt: HttpUrl, confirmed: suspend (Account) -> Boolean): String? {
         val active = accounts.account.first()?.takeIf { it.userId == next.userId }
         val here = listOfNotNull(active) + accounts.saved.first().filter { it.userId == next.userId }
         val ids = next.addressIds
         val sameServer = here.filter { a -> a.addressIds.any { it in ids } }
-        (sameServer.firstOrNull { it.serverId == next.serverId } ?: sameServer.firstOrNull())?.let { return it.serverId }
-        if (here.any { it.serverId == next.serverId }) return next.serverId
-        if (activesForm && active != null) return active.serverId
+        val own = active.takeIf { activesForm }
+        val match = sameServer.firstOrNull { it.serverId == next.serverId } ?: sameServer.firstOrNull() ?: here.firstOrNull { it.serverId == next.serverId } ?: own
+        if (match != null) {
+            val proven = match == own || Account.idAt(answeredAt, next.userId) in match.addressIds || confirmed(match)
+            return match.serverId.takeIf { proven }
+        }
         // The one signed out last: its data is the newest.
         return kept().lastOrNull { k -> k.serverId == next.serverId || k.addressIds.any { it in ids } }?.serverId ?: next.serverId
     }

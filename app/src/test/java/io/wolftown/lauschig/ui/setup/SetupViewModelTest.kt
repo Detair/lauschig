@@ -7,6 +7,7 @@ import io.wolftown.lauschig.absapi.auth.AuthFormData
 import io.wolftown.lauschig.absapi.auth.LoginResponse
 import io.wolftown.lauschig.absapi.auth.StatusResponse
 import io.wolftown.lauschig.account.Account
+import io.wolftown.lauschig.account.AddressChange
 import io.wolftown.lauschig.account.KeptAccount
 import io.wolftown.lauschig.account.addressIds
 import io.wolftown.lauschig.account.AccountSignOut
@@ -442,7 +443,7 @@ class SetupViewModelTest {
 
     // --- Changing the server address ---
 
-    private fun addressVm(freshen: suspend (String) -> Boolean = { false }): SetupViewModel {
+    private fun addressVm(freshen: suspend (String) -> AddressChange.Present = { AddressChange.Present.SILENT }): SetupViewModel {
         store.acc.value = existingAccount()
         store.access = "acc0"
         store.refresh = "ref0"
@@ -502,7 +503,7 @@ class SetupViewModelTest {
     }
 
     @Test fun addresses_anotherServer_changesNothing() {
-        val v = addressVm(freshen = { true })
+        val v = addressVm(freshen = { AddressChange.Present.ACCEPTS })
         login.meBehaviour = { throw HttpException(Response.error<Any>(401, "".toResponseBody(null))) }
         v.onPublicChanged("https://fremd.example.net")
         v.login()
@@ -539,6 +540,23 @@ class SetupViewModelTest {
         v.login()
         assertTrue(v.state.value.done)
         assertEquals(moved.serverId, store.acc.value!!.serverId)
+    }
+
+    /** Another server lets "u1" in and the form also names the saved profile's address: that profile stays shut. */
+    @Test fun addingAProfile_atAForeignServer_doesNotOpenTheOneAtTheOtherAddress() {
+        val there = existingAccount()
+        store.aside.value = listOf(FakeAccountStore.Aside(there, "a0", "r0", false))
+        login.meBehaviour = { throw HttpException(Response.error<Any>(401, "".toResponseBody(null))) }
+        net.ssid = "HomeNet"
+        val v = addVm()
+        v.fill(local = "http://192.168.1.99", public = "https://abs.example.org")
+        login.behaviour = { url -> if (url.host == "192.168.1.99") ok() else throw IOException("no answer") }
+        v.login()
+        v.confirmCleartext()
+        assertEquals(SetupError.ADDRESS_TAKEN, v.state.value.error)
+        assertEquals(there, store.aside.value.single().account)
+        assertEquals("a0", store.aside.value.single().access)
+        assertNull(store.acc.value)
     }
 
     @Test fun signIn_keptAccountsUnreadable_isNoNewAccount() {

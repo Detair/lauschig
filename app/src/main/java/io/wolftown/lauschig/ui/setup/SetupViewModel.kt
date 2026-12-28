@@ -16,6 +16,7 @@ import io.wolftown.lauschig.account.AddressChange
 import io.wolftown.lauschig.account.KeptAccount
 import io.wolftown.lauschig.account.KeptAccountStore
 import io.wolftown.lauschig.account.LoginClient
+import io.wolftown.lauschig.account.effectiveInsecureTls
 import io.wolftown.lauschig.account.OidcCallback
 import io.wolftown.lauschig.account.OidcCallbackBus
 import io.wolftown.lauschig.account.OidcException
@@ -60,6 +61,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import retrofit2.HttpException
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 
@@ -226,7 +228,7 @@ fun setupUnlockTarget(savedState: SavedStateHandle): String? = savedState.toRout
 @HiltViewModel
 class SetupViewModel(
     private val accounts: AccountStore,
-    loginClient: LoginClient,
+    private val loginClient: LoginClient,
     private val network: NetworkInfo,
     private val sync: SyncTrigger,
     private val oidc: OidcSignIn,
@@ -248,7 +250,7 @@ class SetupViewModel(
     /** The accounts signed out keeping their data: one of them signing in again gets it back. */
     kept: suspend () -> List<KeptAccount> = { emptyList() },
     /** Uses the session at the account's present server; see [AddressChange]. */
-    freshen: suspend (serverId: String) -> Boolean = { false },
+    freshen: suspend (serverId: String) -> AddressChange.Present = { AddressChange.Present.SILENT },
 ) : ViewModel() {
     @Inject constructor(
         savedState: SavedStateHandle, accounts: AccountStore, loginClient: LoginClient, network: NetworkInfo, sync: SyncTrigger,
@@ -257,7 +259,7 @@ class SetupViewModel(
     ) : this(
         accounts, loginClient, network, sync, oidc, callbacks, signOut, operations::add, setupMode(savedState),
         setupUnlockTarget(savedState), operations::unlock, { account, refresh -> logout.logoutProfile(account, refresh) },
-        { Log.i(TAG, it) }, rule, settings::setLocalNetworkAsked, { kept.accounts.first() }, { sessionAccepted(api, it) },
+        { Log.i(TAG, it) }, rule, settings::setLocalNetworkAsked, { kept.accounts.first() }, { askPresent(api, it) },
     )
 
     private val signIn = SignIn(loginClient)
@@ -688,7 +690,7 @@ class SetupViewModel(
                 )
                 // Only what the attempt decided at its start, and only for its own https addresses.
                 val insecure = f.insecureTls intersect listOfNotNull(l, p).filter { it.isHttps }.map { it.tlsKey() }.toSet()
-                complete(s, l, p, result.response, insecure)?.let(::fail)
+                complete(s, l, p, result.response, result.baseUrl, insecure)?.let(::fail)
             } finally {
                 ssoFinishing = false
             }
@@ -743,7 +745,7 @@ class SetupViewModel(
         val here = local.takeIf { use == LocalAddressUse.USED }
         val insecure = insecureTls(s, local, public, here)
         when (val r = signIn.withPassword(listOfNotNull(here, public), request, insecure, exceptionOn = s.insecureTls)) {
-            is SignIn.Result.SignedIn -> complete(s, local, public, r.response, insecure)?.let(::fail)
+            is SignIn.Result.SignedIn -> complete(s, local, public, r.response, r.url, insecure)?.let(::fail)
             is SignIn.Result.Failed -> fail(r.reason.error().orLeftOut(use))
         }
     }
@@ -791,15 +793,16 @@ class SetupViewModel(
         val public = handover.public?.let { it.toHttpUrlOrNull() ?: return HandoverReply.FAILED }
         if (local == null && public == null) return HandoverReply.FAILED
         val here = local.takeIf { rule.use(ServerAddresses(local, public)) == LocalAddressUse.USED }
-        val response = when (val r = signIn.withHandedOver(listOfNotNull(here, public), handover.refresh)) {
-            is SignIn.Result.SignedIn -> r.response
+        val signedIn = when (val r = signIn.withHandedOver(listOfNotNull(here, public), handover.refresh)) {
+            is SignIn.Result.SignedIn -> r
             is SignIn.Result.Failed -> return if (r.reason == SignIn.Reason.WRONG_LOGIN) HandoverReply.SIGN_IN_REFUSED else HandoverReply.SERVER_UNREACHABLE
         }
+        val response = signedIn.response
         // No SSID binding: the TV cannot read the Wi-Fi's name, and the handover carries none.
         // Nor the certificate exception: whatever the form's switch says, a handover never brings it (E3).
         val form = s.copy(ssidBinding = false, keptSsids = emptySet(), currentSsid = null, insecureTls = false)
         val error = try {
-            complete(form, local, public, response, insecure = emptySet())
+            complete(form, local, public, response, signedIn.url, insecure = emptySet())
         } catch (e: CancellationException) {
             // Saving switches the active account, and on the TV the old account's pages go at once, the caller's scope
             // with them. The account is in once `done` is set (inside the save), and the phone must hear so.
@@ -830,9 +833,11 @@ class SetupViewModel(
 
     /**
      * Shared by every way of signing in: validates the tokens, saves the account and finishes setup. Null: done; otherwise
-     * what went wrong, for the caller to show or answer.
+     * what went wrong, for the caller to show or answer. [answeredAt]: the address that let the user in.
      */
-    private suspend fun complete(s: SetupUiState, local: HttpUrl?, public: HttpUrl?, response: LoginResponse, insecure: Set<String>): SetupError? {
+    private suspend fun complete(
+        s: SetupUiState, local: HttpUrl?, public: HttpUrl?, response: LoginResponse, answeredAt: HttpUrl, insecure: Set<String>,
+    ): SetupError? {
         val user = response.user
         val access = user.accessToken
         val refresh = user.refreshToken
@@ -841,11 +846,15 @@ class SetupViewModel(
         val serverId = try {
             // The way of a forgotten PIN is on the addresses of its account, so there the user alone says who it is.
             if (s.unlockServerId != null) unlockTarget(s.unlockServerId)?.takeIf { it.userId == user.id }?.serverId ?: signedIn.serverId
-            else identity.of(signedIn, activesForm = !s.addProfile)
+            else identity.of(signedIn, activesForm = !s.addProfile, answeredAt) { acceptedBy(it, access) }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             return SetupError.SAVE_FAILED // never a second, empty account because the first could not be read
+        }
+        if (serverId == null) {
+            withContext(NonCancellable) { endSession(signedIn, refresh) }
+            return SetupError.ADDRESS_TAKEN
         }
         val account = signedIn.copy(serverId = serverId)
         // The way of a forgotten PIN: exactly this account, on the addresses it has. Anyone else changes nothing.
@@ -884,6 +893,20 @@ class SetupViewModel(
         return if (saved) null else SetupError.SAVE_FAILED
     }
 
+    /** The server of [account], at one of the addresses it has, accepts the session just made elsewhere: it is the same server. */
+    private suspend fun acceptedBy(account: Account, access: String): Boolean {
+        val local = account.addresses.local.takeIf { rule.use(account.addresses) == LocalAddressUse.USED }
+        return listOfNotNull(account.addresses.public, local).any { url ->
+            try {
+                loginClient.me(url, access, account.effectiveInsecureTls).id == account.userId
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                false
+            }
+        }
+    }
+
     private fun fail(error: SetupError) {
         // The next try asks once more.
         if (error == SetupError.LOCAL_NOT_ALLOWED) localNetworkPut = false
@@ -911,13 +934,14 @@ class SetupViewModel(
         const val RESUME_GRACE_MS = 1_000L
         const val SESSION_CHECK_MS = 8_000L
 
-        /** The present server answers a request of [serverId] now, renewing the access token if it has run out. */
-        suspend fun sessionAccepted(api: ApiProvider, serverId: String): Boolean = try {
-            withTimeoutOrNull(SESSION_CHECK_MS) { api.meApi(serverId).first()?.me() } != null
+        /** What the present server says to a request of [serverId] now, renewing the access token if it has run out. */
+        suspend fun askPresent(api: ApiProvider, serverId: String): AddressChange.Present = try {
+            val me = withTimeoutOrNull(SESSION_CHECK_MS) { api.meApi(serverId).first()?.me() }
+            if (me != null) AddressChange.Present.ACCEPTS else AddressChange.Present.SILENT
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
-            false
+        } catch (e: Exception) {
+            if (e is HttpException && e.code() == 401) AddressChange.Present.REFUSES else AddressChange.Present.SILENT
         }
     }
 }

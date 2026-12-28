@@ -7,6 +7,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -22,7 +23,8 @@ class AccountIdentityTest {
 
     private fun Account.moved(to: Account) = copy(addresses = to.addresses)
     private fun aside(a: Account) = FakeAccountStore.Aside(a, "a", "r", false)
-    private fun of(next: Account, activesForm: Boolean = false) = runBlocking { identity.of(next, activesForm) }
+    private fun of(next: Account, activesForm: Boolean = false, at: String? = null, confirmed: Boolean = false) =
+        runBlocking { identity.of(next, activesForm, at?.toHttpUrl() ?: (next.addresses.local ?: next.addresses.public)!!) { confirmed } }
 
     private val old = at(public = "https://alt.example.org")
     private val new = at(public = "https://neu.example.org")
@@ -39,7 +41,18 @@ class AccountIdentityTest {
 
     @Test fun movedAccount_isFoundAtItsOldAddress() {
         store.acc.value = old.moved(new)
-        assertEquals(old.serverId, of(old))
+        assertEquals(old.serverId, of(old, confirmed = true))
+        assertNull("its own server did not say so", of(old))
+    }
+
+    /** A server of one's own that claims to know this user must not open a protected profile: naming its address is no proof. */
+    @Test fun aSignInAtAnotherAddress_opensNoProfile_unlessItsServerConfirms() {
+        store.aside.value = listOf(aside(old))
+        val forged = at(local = "http://evil.lan", public = "https://alt.example.org")
+        assertNull(of(forged, at = "http://evil.lan"))
+        assertNull("nor on the form of someone else", of(forged, activesForm = true, at = "http://evil.lan"))
+        assertEquals(old.serverId, of(forged, at = "http://evil.lan", confirmed = true))
+        assertEquals(old.serverId, of(forged, at = "https://alt.example.org"))
     }
 
     /** Set up at home first, the public address comes with a later sign-in. */

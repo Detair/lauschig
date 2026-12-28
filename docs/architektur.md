@@ -183,7 +183,7 @@ Ein abgelaufener Token wird zuerst an der öffentlichen `https`-Adresse erneuert
 Zieht der Server um, ändert „Serveradresse ändern“ (Verbindungsstatus, am Fernseher in den Einstellungen) die Adressen und die WLAN-Bindung des aktiven Profils. Das Konto bleibt dasselbe:
 
 - **Die `serverId` entsteht einmal**, aus der Adresse der ersten Anmeldung und der Benutzer-ID. Beim Ändern bleibt sie gleich. Deshalb bleiben Downloads, Hörfortschritt, noch nicht übertragene Änderungen und Einstellungen, wo sie sind.
-- **`AccountIdentity` erkennt ein Konto wieder.** Anmelden, „PIN vergessen“ und das Abmelden mit behaltenen Daten vergleichen Benutzer und Adressen, nicht nur die neu berechnete `serverId`.
+- **`AccountIdentity` erkennt ein Konto wieder.** Anmelden, „PIN vergessen“ und das Abmelden mit behaltenen Daten vergleichen Benutzer und Adressen, nicht nur die neu berechnete `serverId`. Ein angemeldetes Profil öffnet eine Anmeldung nur, wenn sie an einer seiner Adressen gelang oder sein Server sie bestätigt.
 - **`AddressChange` prüft, bevor etwas gespeichert wird:**
 
 | Lage | Ergebnis |
@@ -195,7 +195,7 @@ Zieht der Server um, ändert „Serveradresse ändern“ (Verbindungsstatus, am 
 | Die Anmeldung ist abgelaufen | „Neu anmelden“ mit den neuen Adressen; das Konto bleibt |
 | Ein anderes Profil ist derselbe Benutzer unter dieser Adresse | nichts geändert |
 
-Zuerst fragt die App ohne Zugangsdaten, ob dort Audiobookshelf antwortet. Das Token zum Erneuern geht nur an die neue Adresse, wenn der bisherige Server die Anmeldung nicht mehr bestätigen kann.
+Zuerst fragt die App ohne Zugangsdaten, ob dort Audiobookshelf antwortet. Das Token zum Erneuern geht nur dann an die neue Adresse, wenn unter der bisherigen nichts mehr antwortet.
 
 ## Wiedergabe und Downloads
 

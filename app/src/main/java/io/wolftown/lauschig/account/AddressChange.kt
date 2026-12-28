@@ -21,14 +21,19 @@ class AddressChange(
     private val accounts: AccountStore,
     private val client: LoginClient,
     private val rule: LocalAddressRule,
-    /**
-     * Uses the session at the account's present server, if that can be reached: true if it was accepted just now (the access
-     * token in the store is then a valid one).
-     */
-    private val freshen: suspend (serverId: String) -> Boolean = { false },
+    /** Uses the session at the account's present server; if it is accepted, the access token in the store is a valid one. */
+    private val freshen: suspend (serverId: String) -> Present = { Present.SILENT },
 ) {
     private val signIn = SignIn(client)
     private val identity = AccountIdentity(accounts)
+
+    /** What the account's present server says about the session. */
+    enum class Present {
+        ACCEPTS, REFUSES,
+
+        /** No answer, or none from Audiobookshelf: the server may have moved. */
+        SILENT,
+    }
 
     sealed interface Result {
         data object Saved : Result
@@ -108,8 +113,8 @@ class AddressChange(
 
     /** The account's session during one change. */
     private inner class Session(private val account: Account) {
-        /** The present server has accepted the session just now; null: not tried. */
-        private var fresh: Boolean? = null
+        /** Null: not asked yet. */
+        private var present: Present? = null
 
         /** Null: the account's server is at [url]. */
         suspend fun ask(url: HttpUrl, insecure: Set<String>): Reason? {
@@ -125,11 +130,15 @@ class AddressChange(
                 val sent = token() ?: return Reason.SESSION_REFUSED
                 user(url, sent, exception)?.let { return verdict(it) }
                 // Refused. An access token lives for an hour, so it may only have run out: the present server renews it.
-                if (fresh == null) fresh = freshen(account.serverId)
+                val said = present ?: freshen(account.serverId).also { present = it }
                 val now = token() ?: return Reason.SESSION_REFUSED
                 if (now != sent) user(url, now, exception)?.let { return verdict(it) }
-                // The account's server accepts what this one refuses: the refresh token must not go there.
-                if (fresh == true) Reason.OTHER_SERVER else renewAt(url, exception)
+                // The refresh token goes to the new address only when nothing answers at the present one.
+                when (said) {
+                    Present.ACCEPTS -> Reason.OTHER_SERVER // the account's server accepts what this one refuses
+                    Present.REFUSES -> Reason.SESSION_REFUSED // run out everywhere
+                    Present.SILENT -> renewAt(url, exception)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: IOException) {
@@ -161,7 +170,7 @@ class AddressChange(
             if (user.id != account.userId) return@withContext Reason.OTHER_SERVER
             // From here on only the new refresh token counts at the server, also if the change goes no further.
             user.accessToken?.let { accounts.updateTokens(account.serverId, it, user.refreshToken ?: refresh) }
-            fresh = true
+            present = Present.ACCEPTS
             null
         }
     }

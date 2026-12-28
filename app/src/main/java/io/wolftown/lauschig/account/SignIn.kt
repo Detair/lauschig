@@ -34,7 +34,8 @@ class SignIn(private val client: LoginClient) {
     enum class Reason { WRONG_LOGIN, CERTIFICATE, REDIRECT_TO_HTTPS, REDIRECT, TOO_MANY_TRIES, SERVER_ERROR, NOT_AUDIOBOOKSHELF, UNREACHABLE }
 
     sealed interface Result {
-        class SignedIn(val response: LoginResponse) : Result {
+        /** [url]: the address that let the user in. */
+        class SignedIn(val response: LoginResponse, val url: HttpUrl) : Result {
             override fun toString() = "SignedIn"
         }
 
@@ -140,7 +141,7 @@ class SignIn(private val client: LoginClient) {
         }
         for (url in ordered) {
             try {
-                return Result.SignedIn(ask(url))
+                return Result.SignedIn(ask(url), url)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: HttpException) {
