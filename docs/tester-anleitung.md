@@ -1,6 +1,6 @@
 # Lauschig testen – Anleitung für Tester
 
-Stand: 2026-12-27. Teil A geht mit jeder Version ab 0.6.0. Teil B braucht Version 0.7.0 oder neuer. Der Abschnitt „Einrichten mit dem Handy“ braucht Version 0.8.0 oder neuer, am Handy und am Fernseher. Teil C braucht Version 0.9.0 oder neuer. Teil D und E gelten für die nächste Version.
+Stand: 2026-12-28. Teil A geht mit jeder Version ab 0.6.0. Teil B braucht Version 0.7.0 oder neuer. Der Abschnitt „Einrichten mit dem Handy“ braucht Version 0.8.0 oder neuer, am Handy und am Fernseher. Teil C braucht Version 0.9.0 oder neuer. Teil D und E gelten für die nächste Version.
 
 Fehler und Auffälligkeiten bitte als [Issue auf GitHub](https://github.com/Detair/lauschig/issues) melden oder direkt an Fabian. Hilfreich: Gerät, Android-Version, was du getan hast, was du erwartet hast, was passiert ist. Am Handy dazu das Diagnose-Log (Einstellungen → Über → Diagnose-Log teilen).
 
@@ -144,6 +144,8 @@ Bitte jede Zeile kurz beantworten. Stand 2026-12-27: Diese Punkte laufen in auto
 | D10 | Ein Menü oder einen Filter öffnen und das Gerät drehen. Erwartet: Menü und Filter bleiben. | |
 | D11 | Neu anmelden, während der Server sehr langsam antwortet (über 60 Sekunden je Anfrage). Erwartet: Nach dem ersten Fehlschlag steht in Start, Bibliothek und Entdecken (am Fernseher in Start und Bibliothek) „Deine Bibliothek konnte nicht geladen werden“. „Erneut versuchen“ zeigt wieder das Laden. | |
 | D12 | Wie D11, aber mit etwa 25 Sekunden je Anfrage. Erwartet: „Deine Bibliothek wird geladen…“, bis die ersten Titel da sind, ohne Fehlermeldung. | |
+| D13 | Mit geladener Bibliothek bei sehr langsamem Server die Startseite nach unten ziehen. Erwartet: Nach 60 Sekunden verschwindet der Kreis und es erscheint „Dein Server braucht gerade länger. Deine Bibliothek wird im Hintergrund weiter aktualisiert.“ | |
+| D14 | Wie D11, dann auf der Startseite „Erneut versuchen“. Erwartet: genau ein Ladekreis, in der Mitte der Seite. | |
 | | Gerät und Android-Version | |
 
 ## Teil E: Fernseher (Google TV oder Android TV, nächste Version)

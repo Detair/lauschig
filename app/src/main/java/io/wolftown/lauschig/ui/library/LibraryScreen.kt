@@ -25,15 +25,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.wolftown.lauschig.R
 import io.wolftown.lauschig.db.entities.CollectionKind
@@ -167,7 +165,7 @@ fun LibraryScreen(
             }
         }
         val empty = if (state.tab == LibraryTab.Series) state.series.isEmpty() else state.items.isEmpty()
-        PullToRefreshPage(refreshing, onRefresh, Modifier.weight(1f).fillMaxWidth()) {
+        PullToRefreshPage(refreshing, onRefresh, Modifier.weight(1f).fillMaxWidth(), loading = empty && (!state.loaded || firstLoad)) {
             when {
                 empty && !state.loaded -> StatePage { LoadingState(verticalPadding = it) }
                 empty && firstLoad -> StatePage { LoadingState(verticalPadding = it, text = stringResource(R.string.library_first_load)) }

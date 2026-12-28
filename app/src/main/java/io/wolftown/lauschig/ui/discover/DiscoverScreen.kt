@@ -42,7 +42,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.wolftown.lauschig.R
 import io.wolftown.lauschig.db.entities.LibraryKind
@@ -111,10 +111,10 @@ fun DiscoverScreen(
     firstLoad: Boolean = false,
     /** Fetching it for the first time has failed: the page says so instead, with "try again". */
     firstLoadFailed: Boolean = false,
-) = PullToRefreshPage(refreshing, onRefresh, modifier.fillMaxSize()) {
+) = PullToRefreshPage(refreshing, onRefresh, modifier.fillMaxSize(), loading = state.loading || (state.nothing && firstLoad && !state.hiddenByFilter)) {
     var genresExpanded by rememberSaveable { mutableStateOf(false) }
     var tagsExpanded by rememberSaveable { mutableStateOf(false) }
-    val nothing = state.recent.isEmpty() && state.series.isEmpty() && state.genres.isEmpty() && state.tags.isEmpty() && state.authors.isEmpty() && state.all.isEmpty()
+    val nothing = state.nothing
     // On its way: in the middle of the page, as in the library.
     if (state.loading || (nothing && (firstLoad || firstLoadFailed) && !state.hiddenByFilter)) {
         Column(Modifier.fillMaxSize().padding(horizontal = Spacing.gutter).padding(top = Spacing.s)) {
@@ -260,3 +260,7 @@ private fun AuthorTileView(tile: AuthorTile, onClick: () -> Unit) {
         )
     }
 }
+
+/** There is no title at all, whatever the reason. */
+private val DiscoverUiState.nothing: Boolean
+    get() = recent.isEmpty() && series.isEmpty() && genres.isEmpty() && tags.isEmpty() && authors.isEmpty() && all.isEmpty()
