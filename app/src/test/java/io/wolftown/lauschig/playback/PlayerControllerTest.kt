@@ -946,6 +946,55 @@ class PlayerControllerTest {
         assertEquals(0, f.playCalls)
     }
 
+    /** After a profile switch the mini player shows the account's last title: a stream must not look downloaded. */
+    @Test fun showPaused_aTitleThatIsNotDownloaded_isShownAsAStream() = runTest {
+        val c = controller(FakeFacade(), item(listOf(file(0, 600.0), file(1, 300.0, path = null))))
+        c.showPaused(s, "it")
+        assertTrue("one file is missing", c.state.value.isStreaming)
+    }
+
+    @Test fun showPaused_aTitleWithoutKnownFiles_isShownAsAStream() = runTest {
+        val c = controller(FakeFacade(), item(emptyList()))
+        c.showPaused(s, "it")
+        assertTrue(c.state.value.isStreaming)
+    }
+
+    @Test fun showPaused_aDownloadedTitle_isNotShownAsAStream() = runTest {
+        val c = controller(FakeFacade(), item(threeFiles))
+        c.showPaused(s, "it")
+        assertFalse(c.state.value.isStreaming)
+    }
+
+    @Test fun showPaused_followsTheDownload_untilItIsStopped() = runTest {
+        var stored = item(listOf(file(0, 600.0, path = null)))
+        val local = MutableStateFlow(0)
+        val f = FakeFacade()
+        val c = controller(f, { stored }, localCount = { _, _ -> local })
+        c.showPaused(s, "it")
+        assertTrue(c.state.value.isStreaming)
+
+        stored = item(listOf(file(0, 600.0)))
+        local.value = 1
+        assertFalse("downloaded meanwhile", c.state.value.isStreaming)
+        assertEquals("nothing is loaded into the player", 0, f.setCalls)
+
+        c.stop()
+        stored = item(listOf(file(0, 600.0, path = null)))
+        local.value = 0
+        assertNull(c.state.value.itemId)
+        assertFalse(c.state.value.isStreaming)
+    }
+
+    @Test fun play_aStream_isShownAsOneWhileItIsPrepared() = runTest {
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val c = controller(FakeFacade(), { item(listOf(file(0, 600.0, path = null))) }, base = "https://abs.example/", loadDetails = { _, _ -> gate.await() })
+        c.play(s, "it")
+        assertTrue(c.state.value.isLoading)
+        assertTrue(c.state.value.isStreaming)
+        gate.complete(Unit)
+        assertTrue(c.state.value.isStreaming)
+    }
+
     @Test fun showPaused_thenPlay_startsItAtItsPosition() = runTest {
         val f = FakeFacade()
         val c = controller(f, item(threeFiles, ProgressEntity(s, "it", 700.0, 1800.0, false, 1)))

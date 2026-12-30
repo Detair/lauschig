@@ -217,6 +217,7 @@ class PlayerControllerImpl(
             // A page that outlived a profile switch: its title would stream with the next account's token. A device title is anyone's.
             if (!DeviceLibrary.isLocal(serverId, itemId) && !isSignedIn(serverId)) return@launch
             val item = loadItem(serverId, itemId) ?: return@launch
+            val streams = !withContext(io) { factory.isFullyLocal(item) }
             // Feedback right away: details, connection and buffering can take a few seconds when streaming.
             val previous = current
             if (previous != null) {
@@ -228,7 +229,7 @@ class PlayerControllerImpl(
             }
             starting = true
             last = serverId to itemId
-            _state.value = freshState(itemId, item.item.title, isLoading = true)
+            _state.value = freshState(itemId, item.item.title, isStreaming = streams, isLoading = true)
             val failed = item.item.title
             /** Start failed: the previous title (if any) stays loaded, the error is shown and names the one that failed. */
             fun fail(error: Int) {
@@ -532,15 +533,29 @@ class PlayerControllerImpl(
         playJob = scope.launch {
             val item = loadItem(serverId, itemId) ?: return@launch
             val coverPath = withContext(io) { coverFile(serverId, itemId)?.takeIf { it.isFile }?.path }
+            val streams = !withContext(io) { factory.isFullyLocal(item) }
             if (current != null || starting) return@launch
             // As after a stopped service: nothing is loaded, the play button starts [last] at its saved position.
             last = serverId to itemId
             val progress = item.progress
-            _state.value = freshState(itemId, item.item.title).copy(
+            _state.value = freshState(itemId, item.item.title, isStreaming = streams).copy(
                 coverPath = coverPath,
                 positionSec = progress?.currentTimeSec ?: 0.0,
                 durationSec = progress?.durationSec?.takeIf { it > 0 } ?: item.item.durationSec,
             )
+            watchShownSource(serverId, itemId)
+        }
+    }
+
+    /** While a title is only shown ([showPaused]), a finished or deleted download changes the source it would play from. */
+    private fun watchShownSource(serverId: String, itemId: String) {
+        localJob?.cancel()
+        localJob = scope.launch {
+            localCount(serverId, itemId).distinctUntilChanged().collect {
+                val item = loadItem(serverId, itemId) ?: return@collect
+                val streams = !withContext(io) { factory.isFullyLocal(item) }
+                if (current == null && !starting && last == serverId to itemId) _state.update { it.copy(isStreaming = streams) }
+            }
         }
     }
 
