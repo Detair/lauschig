@@ -17,7 +17,7 @@ import androidx.compose.ui.unit.dp
 import io.wolftown.lauschig.ui.theme.Spacing
 
 /** Large enough to tell apart and to hit half asleep, in the dark. */
-val ChoiceTileHeight = 88.dp
+val ChoiceTileHeight = 72.dp
 
 /** One choice of a sheet: a large tile, filled in the accent colour while [selected]. TalkBack reads [description]. */
 @Composable

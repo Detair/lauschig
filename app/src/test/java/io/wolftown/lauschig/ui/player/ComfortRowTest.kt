@@ -98,7 +98,7 @@ class ComfortRowTest {
         }
         rule.onNodeWithTag("sleep:30").assertIsSelected().assertContentDescriptionEquals("30 min")
         rule.onNodeWithTag("sleep:45").assertIsNotSelected().assertContentDescriptionEquals("45 min")
-        rule.onNodeWithTag("sleepCancel").performScrollTo().assertHeightIsAtLeast(56.dp)
+        rule.onNodeWithTag("sleepCancel").performScrollTo().assertHeightIsAtLeast(48.dp)
     }
 
     @Test fun audioSheet_skipSilenceAndBoost() {

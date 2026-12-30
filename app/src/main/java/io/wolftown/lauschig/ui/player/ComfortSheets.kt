@@ -28,7 +28,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -119,7 +121,7 @@ fun RowScope.ComfortButtons(
         modifier = Modifier.testTag("audioButton").semantics { contentDescription = soundLabel },
     )
     if (showSleep) {
-        ScrollingSheet(stringResource(R.string.player_sleep_timer), onDismiss = { showSleep = false }, contentPadding = Spacing.l, fullHeight = true) {
+        ScrollingSheet(stringResource(R.string.player_sleep_timer), onDismiss = { showSleep = false }, contentPadding = Spacing.xl, fullHeight = true) {
             SleepSheet(
                 state.sleep, state.sleepChime, onStart = { onStartSleep(it); showSleep = false }, onCancel = { onCancelSleep(); showSleep = false },
                 onChime = onSleepChime,
@@ -148,13 +150,13 @@ fun ShakeHint(state: ComfortUiState, modifier: Modifier = Modifier) {
 private fun SleepSheet(sleep: SleepTimerUi?, chime: Boolean, onStart: (SleepMode) -> Unit, onCancel: () -> Unit, onChime: (Boolean) -> Unit) {
     Column(Modifier.fillMaxWidth().testTag("sleepSheet")) {
         if (sleep != null) {
-            Text(sleepDescription(sleep), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp))
+            Text(sleepDescription(sleep), style = MaterialTheme.typography.bodyLarge)
         }
         Text(
             stringResource(R.string.sleep_sheet_hint),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(vertical = 8.dp),
+            modifier = Modifier.padding(top = Spacing.xs, bottom = Spacing.l),
         )
         val rows = SleepTimerMachine.DURATIONS_MIN.chunked(SLEEP_COLUMNS)
         BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -170,8 +172,8 @@ private fun SleepSheet(sleep: SleepTimerUi?, chime: Boolean, onStart: (SleepMode
                                 onClick = { onStart(SleepMode.Minutes(min)) },
                                 modifier = Modifier.width(tileWidth).testTag("sleep:$min"),
                             ) {
-                                Text(min.toString(), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, maxLines = 1)
-                                Text(stringResource(R.string.sleep_minutes_unit), style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                                Text(min.toString(), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, maxLines = 1)
+                                Text(stringResource(R.string.sleep_minutes_unit), style = MaterialTheme.typography.labelLarge, maxLines = 1)
                             }
                         }
                         // The end of the chapter takes what the minutes leave of the last row.
@@ -182,24 +184,33 @@ private fun SleepSheet(sleep: SleepTimerUi?, chime: Boolean, onStart: (SleepMode
                                 description = label,
                                 onClick = { onStart(SleepMode.EndOfChapter) },
                                 modifier = Modifier.weight(1f).testTag("sleep:chapter"),
-                            ) { Text(label, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center) }
+                            ) { Text(label, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center) }
                         }
                     }
                 }
             }
         }
         if (sleep != null) {
-            OutlinedButton(onClick = onCancel, modifier = Modifier.fillMaxWidth().padding(top = Spacing.l).heightIn(min = 56.dp).testTag("sleepCancel")) {
-                Text(stringResource(R.string.sleep_cancel), style = MaterialTheme.typography.titleMedium)
+            OutlinedButton(onClick = onCancel, modifier = Modifier.fillMaxWidth().padding(top = Spacing.l).heightIn(min = 48.dp).testTag("sleepCancel")) {
+                Text(stringResource(R.string.sleep_cancel), style = MaterialTheme.typography.titleSmall)
             }
         }
-        ListItem(
-            headlineContent = { Text(stringResource(R.string.settings_sleep_chime)) },
-            supportingContent = { Text(stringResource(R.string.settings_sleep_chime_hint)) },
-            trailingContent = { Switch(checked = chime, onCheckedChange = null) },
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp).toggleable(value = chime, role = Role.Switch, onValueChange = onChime)
-                .testTag("sleepChimeSwitch"),
-        )
+        Row(
+            Modifier.fillMaxWidth().padding(top = Spacing.l).clip(MaterialTheme.shapes.medium)
+                .toggleable(value = chime, role = Role.Switch, onValueChange = onChime).padding(vertical = Spacing.s).testTag("sleepChimeSwitch"),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.l),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.settings_sleep_chime), style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    stringResource(R.string.settings_sleep_chime_hint),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(checked = chime, onCheckedChange = null)
+        }
     }
 }
 
