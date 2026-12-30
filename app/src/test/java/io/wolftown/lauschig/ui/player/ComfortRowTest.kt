@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import io.wolftown.lauschig.playback.SleepTimerMachine
 import io.wolftown.lauschig.playback.SleepTimerUi
 import io.wolftown.lauschig.ui.LauschigTheme
+import io.wolftown.lauschig.ui.common.ChoiceTileHeight
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -93,7 +94,7 @@ class ComfortRowTest {
         rule.setContent { LauschigTheme { ComfortRowForTest(ComfortUiState(sleep = SleepTimerUi(SleepMode.Minutes(30), 754_200, false)), {}, {}, {}, {}) } }
         rule.onNodeWithTag("sleepButton").performClick()
         (SleepTimerMachine.DURATIONS_MIN.map { "sleep:$it" } + "sleep:chapter").forEach { tag ->
-            rule.onNodeWithTag(tag).performScrollTo().assertHeightIsAtLeast(SleepTileHeight).assertWidthIsAtLeast(88.dp).assertIsDisplayed()
+            rule.onNodeWithTag(tag).performScrollTo().assertHeightIsAtLeast(ChoiceTileHeight).assertWidthIsAtLeast(88.dp).assertIsDisplayed()
         }
         rule.onNodeWithTag("sleep:30").assertIsSelected().assertContentDescriptionEquals("30 min")
         rule.onNodeWithTag("sleep:45").assertIsNotSelected().assertContentDescriptionEquals("45 min")

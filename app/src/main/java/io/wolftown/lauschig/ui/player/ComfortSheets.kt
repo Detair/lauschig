@@ -3,12 +3,10 @@ package io.wolftown.lauschig.ui.player
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -23,7 +21,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,12 +28,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -47,6 +42,7 @@ import io.wolftown.lauschig.playback.SleepMode
 import io.wolftown.lauschig.playback.SleepTimerMachine
 import io.wolftown.lauschig.playback.SleepTimerUi
 import io.wolftown.lauschig.settings.PlaybackSettings
+import io.wolftown.lauschig.ui.common.ChoiceTile
 import io.wolftown.lauschig.ui.common.ScrollingSheet
 import io.wolftown.lauschig.ui.detail.formatClock
 import io.wolftown.lauschig.ui.theme.Spacing
@@ -168,7 +164,7 @@ private fun SleepSheet(sleep: SleepTimerUi?, chime: Boolean, onStart: (SleepMode
                     // As high as the highest tile of the row, also with large text.
                     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(Spacing.tileGap)) {
                         row.forEach { min ->
-                            SleepTile(
+                            ChoiceTile(
                                 selected = (sleep?.mode as? SleepMode.Minutes)?.minutes == min,
                                 description = stringResource(R.string.sleep_minutes, min),
                                 onClick = { onStart(SleepMode.Minutes(min)) },
@@ -181,7 +177,7 @@ private fun SleepSheet(sleep: SleepTimerUi?, chime: Boolean, onStart: (SleepMode
                         // The end of the chapter takes what the minutes leave of the last row.
                         if (i == rows.lastIndex) {
                             val label = stringResource(R.string.sleep_end_of_chapter)
-                            SleepTile(
+                            ChoiceTile(
                                 selected = sleep?.mode == SleepMode.EndOfChapter,
                                 description = label,
                                 onClick = { onStart(SleepMode.EndOfChapter) },
@@ -209,30 +205,6 @@ private fun SleepSheet(sleep: SleepTimerUi?, chime: Boolean, onStart: (SleepMode
 
 /** Minutes per row of the sleep sheet. */
 private const val SLEEP_COLUMNS = 3
-
-/** Large enough to tell apart and to hit half asleep, in the dark. */
-internal val SleepTileHeight = 88.dp
-
-/** One choice of the sleep sheet: a large tile, filled in the accent colour while its timer runs. TalkBack reads [description]. */
-@Composable
-private fun SleepTile(selected: Boolean, description: String, onClick: () -> Unit, modifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    Surface(
-        selected = selected,
-        onClick = onClick,
-        modifier = modifier.fillMaxHeight().heightIn(min = SleepTileHeight),
-        shape = MaterialTheme.shapes.large,
-        color = if (selected) scheme.primary else scheme.surfaceContainerHighest,
-        contentColor = if (selected) scheme.onPrimary else scheme.onSurface,
-    ) {
-        Column(
-            Modifier.padding(Spacing.s).clearAndSetSemantics { contentDescription = description },
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-            content = content,
-        )
-    }
-}
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable

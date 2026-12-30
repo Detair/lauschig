@@ -1,6 +1,6 @@
 # Lauschig testen – Anleitung für Tester
 
-Stand: 2026-12-28. Teil A geht mit jeder Version ab 0.6.0. Teil B braucht Version 0.7.0 oder neuer. Der Abschnitt „Einrichten mit dem Handy“ braucht Version 0.8.0 oder neuer, am Handy und am Fernseher. Teil C braucht Version 0.9.0 oder neuer. Teil D, E und F brauchen Version 0.10.0 oder neuer.
+Stand: 2026-12-30. Teil A geht mit jeder Version ab 0.6.0. Teil B braucht Version 0.7.0 oder neuer. Der Abschnitt „Einrichten mit dem Handy“ braucht Version 0.8.0 oder neuer, am Handy und am Fernseher. Teil C braucht Version 0.9.0 oder neuer. Teil D, E und F brauchen Version 0.10.0 oder neuer, Teil G die Version danach.
 
 Fehler und Auffälligkeiten bitte als [Issue auf GitHub](https://github.com/Detair/lauschig/issues) melden oder direkt an Fabian. Hilfreich: Gerät, Android-Version, was du getan hast, was du erwartet hast, was passiert ist. Am Handy dazu das Diagnose-Log (Einstellungen → Über → Diagnose-Log teilen).
 
@@ -190,4 +190,12 @@ Bitte jede Zeile kurz beantworten. Stand 2026-12-28: Diese Punkte laufen in auto
 | F7 | Nach F1 abmelden, Downloads behalten, mit der neuen Adresse wieder anmelden. Erwartet: Downloads und Hörfortschritt sind wieder da. | |
 | F8 | Mit zwei Profilen die Adresse des einen ändern. Erwartet: Das andere Profil hat noch seine alte Adresse. | |
 | F9 | Am Fernseher die Adresse mit der Fernbedienung ändern. Erwartet: Jedes Feld und „Speichern“ sind erreichbar, der Fokus ist immer zu sehen. | |
+| | Gerät und Android-Version | |
+
+## Teil G: Sleep-Timer im Dunkeln (Handy oder Tablet, ab der Version nach 0.10.0)
+
+| Nr. | Was du tust und was passieren soll | Ergebnis |
+|---|---|---|
+| G1 | Abends im dunklen Zimmer den Sleep-Timer öffnen. Erwartet: Alle Auswahlen sind sofort zu sehen, 30 und 45 Minuten sind auf einen Blick zu unterscheiden und sicher zu treffen. | |
+| G2 | Einen Timer starten und das Blatt wieder öffnen. Erwartet: Die laufende Auswahl ist farbig gefüllt, „Timer ausschalten“ ist ein großer Knopf. | |
 | | Gerät und Android-Version | |
