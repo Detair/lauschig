@@ -425,6 +425,7 @@
     <string name="player_sleep_active">Sleep-Timer: noch %1$s</string>
     <string name="player_sleep_chapter_active">Sleep-Timer: Kapitelende, noch %1$s</string>
     <string name="sleep_minutes">%1$d Min.</string>
+    <string name="sleep_minutes_unit">Min.</string>
     <string name="sleep_end_of_chapter">Ende des Kapitels</string>
     <string name="sleep_cancel">Timer ausschalten</string>
     <string name="sleep_shake_hint">Schütteln zum Verlängern</string>

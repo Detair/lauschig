@@ -7,7 +7,14 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -15,6 +22,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.hasText
 import io.wolftown.lauschig.playback.SleepMode
+import androidx.compose.ui.unit.dp
+import io.wolftown.lauschig.playback.SleepTimerMachine
 import io.wolftown.lauschig.playback.SleepTimerUi
 import io.wolftown.lauschig.ui.LauschigTheme
 import org.junit.Assert.assertEquals
@@ -72,6 +81,23 @@ class ComfortRowTest {
         rule.onNodeWithTag("sleepButton").performClick()
         rule.onNodeWithTag("sleepCancel").performClick()
         assertEquals(1, cancels)
+    }
+
+    /** At night the choices must be easy to tell apart and to hit: large tiles, also with large text, none cut off. */
+    @Test fun sleepSheet_choicesAreLargeTiles() = largeTiles(1f)
+
+    @Test fun sleepSheet_choicesAreLargeTiles_withLargeText() = largeTiles(2f)
+
+    private fun largeTiles(fontScale: Float) {
+        org.robolectric.RuntimeEnvironment.setFontScale(fontScale) // the sheet is a window of its own: it takes the device's
+        rule.setContent { LauschigTheme { ComfortRowForTest(ComfortUiState(sleep = SleepTimerUi(SleepMode.Minutes(30), 754_200, false)), {}, {}, {}, {}) } }
+        rule.onNodeWithTag("sleepButton").performClick()
+        (SleepTimerMachine.DURATIONS_MIN.map { "sleep:$it" } + "sleep:chapter").forEach { tag ->
+            rule.onNodeWithTag(tag).performScrollTo().assertHeightIsAtLeast(SleepTileHeight).assertWidthIsAtLeast(88.dp).assertIsDisplayed()
+        }
+        rule.onNodeWithTag("sleep:30").assertIsSelected().assertContentDescriptionEquals("30 min")
+        rule.onNodeWithTag("sleep:45").assertIsNotSelected().assertContentDescriptionEquals("45 min")
+        rule.onNodeWithTag("sleepCancel").performScrollTo().assertHeightIsAtLeast(56.dp)
     }
 
     @Test fun audioSheet_skipSilenceAndBoost() {
