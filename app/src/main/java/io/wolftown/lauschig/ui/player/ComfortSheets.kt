@@ -1,11 +1,17 @@
 package io.wolftown.lauschig.ui.player
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bedtime
@@ -14,26 +20,31 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.wolftown.lauschig.R
 import io.wolftown.lauschig.playback.SleepMode
 import io.wolftown.lauschig.playback.SleepTimerMachine
 import io.wolftown.lauschig.playback.SleepTimerUi
 import io.wolftown.lauschig.settings.PlaybackSettings
+import io.wolftown.lauschig.ui.common.ChoiceTile
 import io.wolftown.lauschig.ui.common.ScrollingSheet
 import io.wolftown.lauschig.ui.detail.formatClock
 import io.wolftown.lauschig.ui.theme.Spacing
@@ -110,7 +121,7 @@ fun RowScope.ComfortButtons(
         modifier = Modifier.testTag("audioButton").semantics { contentDescription = soundLabel },
     )
     if (showSleep) {
-        ScrollingSheet(stringResource(R.string.player_sleep_timer), onDismiss = { showSleep = false }, contentPadding = Spacing.l) {
+        ScrollingSheet(stringResource(R.string.player_sleep_timer), onDismiss = { showSleep = false }, contentPadding = Spacing.xl, fullHeight = true) {
             SleepSheet(
                 state.sleep, state.sleepChime, onStart = { onStartSleep(it); showSleep = false }, onCancel = { onCancelSleep(); showSleep = false },
                 onChime = onSleepChime,
@@ -131,51 +142,80 @@ fun ShakeHint(state: ComfortUiState, modifier: Modifier = Modifier) {
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.primary,
         modifier = modifier.fillMaxWidth().padding(top = 8.dp).testTag("shakeHint"),
-        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        textAlign = TextAlign.Center,
     )
 }
 
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun SleepSheet(sleep: SleepTimerUi?, chime: Boolean, onStart: (SleepMode) -> Unit, onCancel: () -> Unit, onChime: (Boolean) -> Unit) {
     Column(Modifier.fillMaxWidth().testTag("sleepSheet")) {
         if (sleep != null) {
-            Text(sleepDescription(sleep), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 8.dp))
+            Text(sleepDescription(sleep), style = MaterialTheme.typography.bodyLarge)
         }
         Text(
             stringResource(R.string.sleep_sheet_hint),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(vertical = 8.dp),
+            modifier = Modifier.padding(top = Spacing.xs, bottom = Spacing.l),
         )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SleepTimerMachine.DURATIONS_MIN.forEach { min ->
-                FilterChip(
-                    selected = (sleep?.mode as? SleepMode.Minutes)?.minutes == min,
-                    onClick = { onStart(SleepMode.Minutes(min)) },
-                    label = { Text(stringResource(R.string.sleep_minutes, min)) },
-                    modifier = Modifier.testTag("sleep:$min"),
+        val rows = SleepTimerMachine.DURATIONS_MIN.chunked(SLEEP_COLUMNS)
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val tileWidth = (maxWidth - Spacing.tileGap * (SLEEP_COLUMNS - 1)) / SLEEP_COLUMNS
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.tileGap)) {
+                rows.forEachIndexed { i, row ->
+                    // As high as the highest tile of the row, also with large text.
+                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(Spacing.tileGap)) {
+                        row.forEach { min ->
+                            ChoiceTile(
+                                selected = (sleep?.mode as? SleepMode.Minutes)?.minutes == min,
+                                description = stringResource(R.string.sleep_minutes, min),
+                                onClick = { onStart(SleepMode.Minutes(min)) },
+                                modifier = Modifier.width(tileWidth).testTag("sleep:$min"),
+                            ) {
+                                Text(min.toString(), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, maxLines = 1)
+                                Text(stringResource(R.string.sleep_minutes_unit), style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                            }
+                        }
+                        // The end of the chapter takes what the minutes leave of the last row.
+                        if (i == rows.lastIndex) {
+                            val label = stringResource(R.string.sleep_end_of_chapter)
+                            ChoiceTile(
+                                selected = sleep?.mode == SleepMode.EndOfChapter,
+                                description = label,
+                                onClick = { onStart(SleepMode.EndOfChapter) },
+                                modifier = Modifier.weight(1f).testTag("sleep:chapter"),
+                            ) { Text(label, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center) }
+                        }
+                    }
+                }
+            }
+        }
+        if (sleep != null) {
+            OutlinedButton(onClick = onCancel, modifier = Modifier.fillMaxWidth().padding(top = Spacing.l).heightIn(min = 48.dp).testTag("sleepCancel")) {
+                Text(stringResource(R.string.sleep_cancel), style = MaterialTheme.typography.titleSmall)
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(top = Spacing.l).clip(MaterialTheme.shapes.medium)
+                .toggleable(value = chime, role = Role.Switch, onValueChange = onChime).padding(vertical = Spacing.s).testTag("sleepChimeSwitch"),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.l),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.settings_sleep_chime), style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    stringResource(R.string.settings_sleep_chime_hint),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            FilterChip(
-                selected = sleep?.mode == SleepMode.EndOfChapter,
-                onClick = { onStart(SleepMode.EndOfChapter) },
-                label = { Text(stringResource(R.string.sleep_end_of_chapter)) },
-                modifier = Modifier.testTag("sleep:chapter"),
-            )
-        }
-        ListItem(
-            headlineContent = { Text(stringResource(R.string.settings_sleep_chime)) },
-            supportingContent = { Text(stringResource(R.string.settings_sleep_chime_hint)) },
-            trailingContent = { Switch(checked = chime, onCheckedChange = null) },
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp).toggleable(value = chime, role = Role.Switch, onValueChange = onChime)
-                .testTag("sleepChimeSwitch"),
-        )
-        if (sleep != null) {
-            TextButton(onClick = onCancel, modifier = Modifier.padding(top = 8.dp).testTag("sleepCancel")) { Text(stringResource(R.string.sleep_cancel)) }
+            Switch(checked = chime, onCheckedChange = null)
         }
     }
 }
+
+/** Minutes per row of the sleep sheet. */
+private const val SLEEP_COLUMNS = 3
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable

@@ -11,6 +11,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
@@ -28,9 +29,12 @@ fun ScrollingSheet(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     contentPadding: Dp = 0.dp,
+    /** Opens at its full height at once instead of halfway up the screen. */
+    fullHeight: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss, modifier = modifier) { SheetColumn(title, contentPadding = contentPadding, content = content) }
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = fullHeight)
+    ModalBottomSheet(onDismissRequest = onDismiss, modifier = modifier, sheetState = state) { SheetColumn(title, contentPadding = contentPadding, content = content) }
 }
 
 /**

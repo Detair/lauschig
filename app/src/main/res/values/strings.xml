@@ -425,6 +425,7 @@
     <string name="player_sleep_active">Sleep timer: %1$s left</string>
     <string name="player_sleep_chapter_active">Sleep timer: end of chapter, %1$s left</string>
     <string name="sleep_minutes">%1$d min</string>
+    <string name="sleep_minutes_unit">min</string>
     <string name="sleep_end_of_chapter">End of chapter</string>
     <string name="sleep_cancel">Turn off timer</string>
     <string name="sleep_shake_hint">Shake to extend</string>
